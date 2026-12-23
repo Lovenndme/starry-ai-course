@@ -1,0 +1,1164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>第 3 课 · 把绘本变成动画</title>
+  <link rel="icon" href="./lesson3/icons/clapper.webp" type="image/webp">
+  <link rel="stylesheet" href="./shared/deck-engine.css">
+  <style>
+    /* =================================================================
+     * 第 3 课 · 造梦片场。画面全部由 shared/starry-stage.js 现场演出。
+     * 适配 1440×900、1280×720（扣掉 69px 顶栏后高 651）、390×844
+     * ================================================================= */
+
+    [hidden] {
+      display: none !important;
+    }
+
+    /* ---------- 通用骨架 ---------- */
+    .sd-subtitle { text-wrap: balance; }
+    .sd-stage > .sd-scene { justify-content: center; }
+    .l3-two { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(290px, 1fr); grid-template-rows: minmax(0, 1fr); gap: clamp(16px, 2.4vw, 34px); align-items: center; }
+    .l3-pair { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); gap: clamp(14px, 2.2vw, 30px); }
+    .l3-col { min-width: 0; min-height: 0; max-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: clamp(9px, 1.6vh, 18px); }
+    .l3-side { min-width: 0; min-height: 0; max-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: clamp(10px, 1.7vh, 20px); }
+
+    /* 画面先按列宽取满，地方不够高时整个缩小，比例不变 */
+    .l3-fit { --r: 1.7778; flex: 0 1 auto; min-width: 0; min-height: 0; max-height: 100%; width: 100%; aspect-ratio: var(--r); container-type: size; display: grid; place-items: center; }
+    .l3-fit > * { position: relative; width: min(100cqw, calc(100cqh * var(--r))); aspect-ratio: var(--r); }
+    .l3-screen { border-radius: clamp(12px, 1.5vw, 20px); overflow: hidden; background: #e9f2f9; box-shadow: 0 0 0 1.5px #d2e4f4, 0 0 0 7px #ffffff, 0 0 0 8.5px #dbe9f5, 0 16px 34px rgba(36, 59, 85, 0.15); margin: 9px; }
+    .l3-fit > .l3-screen { width: min(100cqw - 18px, calc((100cqh - 18px) * var(--r))); }
+    .l3-screen canvas, .l3-screen video { display: block; width: 100%; height: 100%; }
+
+    .l3-ask { margin: 0; font-size: clamp(18px, 1.8vw, 25px); font-weight: 900; line-height: 1.36; color: #243b55; text-wrap: balance; }
+    .l3-note { margin: 0; font-size: clamp(13.5px, 1.18vw, 15.5px); font-weight: 600; line-height: 1.6; color: #546b82; text-wrap: pretty; }
+    .l3-say { flex: 0 0 auto; margin: 0; min-height: 1.5em; text-align: center; font-size: clamp(15px, 1.4vw, 19px); font-weight: 800; line-height: 1.5; color: #2f4963; text-wrap: balance; }
+    .l3-say b, .l3-note b { color: #1d6ea6; }
+    .l3-say.is-new { animation: l3Pop 320ms var(--sd-ease) both; }
+    .l3-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: clamp(8px, 1.1vw, 14px); flex-wrap: wrap; }
+    @keyframes l3Pop { from { opacity: 0; transform: translateY(7px); } to { opacity: 1; transform: none; } }
+
+    .l3-chip { appearance: none; border: 1.5px solid #cfe0ef; background: #f6fafd; color: #2f4963; font: 800 clamp(13px, 1.12vw, 15px)/1.2 var(--sd-font); padding: 8px 15px; border-radius: 999px; cursor: pointer; white-space: nowrap; transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease; }
+    .l3-chip:hover { background: #e8f5fd; border-color: #96ccf0; }
+    .l3-chip:active { transform: scale(0.97); }
+    .l3-chip.is-on { background: #243b55; border-color: #243b55; color: #ffffff; }
+    .l3-label { font-size: clamp(12px, 1.02vw, 13.5px); font-weight: 800; color: #5a748c; white-space: nowrap; }
+    .sd-btn.l3-go { padding: clamp(9px, 1.3vh, 12px) clamp(18px, 1.8vw, 26px); border-radius: 999px; }
+    .sd-btn.l3-go::before { content: ""; width: 0; height: 0; border: solid transparent; border-width: 6px 0 6px 10px; border-left-color: currentColor; }
+    .sd-btn.l3-go.is-stop::before { width: 10px; height: 11px; border-width: 0 3px; border-color: currentColor; }
+    .sd-btn.l3-go.is-plain::before { content: none; }
+    .l3-chip:focus-visible, .sd-btn:focus-visible, .l3-flag:focus-visible, .l3-finder:focus-visible, .l3-book:focus-visible, .l3-sheets button:focus-visible, .l3-turn:focus-visible { outline: 3px solid #ffd04b; outline-offset: 3px; }
+
+    .l3-range { -webkit-appearance: none; appearance: none; display: block; width: 100%; height: 30px; margin: 0; background: transparent; cursor: pointer; --c: #56b4e9; --v: 0%; touch-action: pan-y; }
+    .l3-range::-webkit-slider-runnable-track { height: 10px; border-radius: 99px; background: linear-gradient(90deg, var(--c) var(--v), #dde9f3 var(--v)); }
+    .l3-range::-moz-range-track { height: 10px; border-radius: 99px; background: linear-gradient(90deg, var(--c) var(--v), #dde9f3 var(--v)); }
+    .l3-range::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -8px; border-radius: 50%; background: #ffffff; border: 5px solid var(--c); box-shadow: 0 3px 9px rgba(36, 59, 85, 0.24); }
+    .l3-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: #ffffff; border: 5px solid var(--c); box-shadow: 0 3px 9px rgba(36, 59, 85, 0.24); }
+    .l3-range:focus-visible { outline: none; }
+    .l3-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgba(255, 208, 75, 0.75); }
+
+    /* 结论：上面画面还在演，下面一张大字卡 */
+    .l3-end { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: clamp(10px, 1.8vh, 20px); }
+    .l3-end .sd-focal-card { padding: clamp(14px, 2.3vh, 24px) clamp(18px, 2.4vw, 32px); }
+    .l3-end .sd-focal-text { font-size: clamp(17px, 1.9vw, 26px); line-height: 1.45; text-wrap: balance; }
+
+    /* ---------- 第 1 页：手翻书 ---------- */
+    .l3-fit.is-book { --r: 1.55; }
+    .l3-fit > .l3-book { width: min(100cqw - 26px, calc((100cqh - 26px) * var(--r))); }
+    .l3-book { appearance: none; display: block; padding: 0; border: 0; background: transparent; cursor: pointer; perspective: 2300px; user-select: none; -webkit-user-select: none; touch-action: manipulation; --gone: 0; }
+    .l3-book::before { content: ""; position: absolute; inset: 7px -9px -11px 4px; border-radius: 6px 16px 16px 6px; background: repeating-linear-gradient(90deg, #efe3cb 0 1.5px, #fffaf0 1.5px 4px); box-shadow: 0 20px 34px rgba(60, 52, 40, 0.24); transform: scaleX(calc(1 - var(--gone) * 0.008)); transform-origin: left; }
+    .l3-sheet { position: absolute; inset: 0; display: block; width: 100%; height: 100%; border-radius: 4px 14px 14px 4px; background: #fffdf6; box-shadow: 0 0 0 1px rgba(120, 98, 60, 0.14); }
+    .l3-leaf { position: absolute; inset: 0; transform-origin: 0 50%; transform-style: preserve-3d; pointer-events: none; }
+    .l3-leaf .l3-sheet { backface-visibility: hidden; }
+    .l3-leaf i { position: absolute; inset: 0; border-radius: 14px 4px 4px 14px; background: linear-gradient(90deg, #f3e9d3, #fffaf0 30%, #efe4cc); transform: rotateY(180deg); backface-visibility: hidden; }
+    .l3-book-bind { position: absolute; left: -15px; top: -7px; bottom: -12px; width: 36px; border-radius: 10px; background: linear-gradient(90deg, #4a8bd0, #6aabeb 45%, #4f90d6); box-shadow: 3px 4px 10px rgba(36, 59, 85, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.4); display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; }
+    .l3-book-bind i { width: 13px; height: 13px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #fff4cf, #f0c04a 70%); box-shadow: 0 1.5px 3px rgba(20, 40, 70, 0.35); }
+    .l3-book-corner { position: absolute; right: 0; bottom: 0; width: 17%; aspect-ratio: 1; border-radius: 100% 0 14px 0; background: linear-gradient(135deg, #f3e6cb 0%, #fffaf0 55%, #eadcbd 100%); clip-path: polygon(100% 0, 100% 100%, 0 100%); box-shadow: -4px -4px 10px rgba(80, 64, 32, 0.2); transition: width 180ms var(--sd-ease); }
+    .l3-book:hover .l3-book-corner { width: 21%; }
+    .l3-riffle { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 200ms ease; transform-style: preserve-3d; }
+    .l3-riffle i { position: absolute; inset: 0; transform-origin: 0 50%; border-radius: 4px 14px 14px 4px; background: linear-gradient(90deg, rgba(255, 250, 238, 0.92), rgba(255, 253, 246, 0.55)); animation: l3Riffle 0.42s linear infinite; opacity: 0; }
+    .l3-riffle i:nth-child(2) { animation-delay: -0.14s; }
+    .l3-riffle i:nth-child(3) { animation-delay: -0.28s; }
+    .l3-book.is-fast .l3-riffle { opacity: 1; }
+    @keyframes l3Riffle { 0% { transform: rotateY(-62deg); opacity: 0; } 18% { opacity: 0.85; } 100% { transform: rotateY(-128deg); opacity: 0; } }
+
+    .l3-meter { display: flex; align-items: baseline; gap: 8px; font-size: clamp(15px, 1.35vw, 19px); font-weight: 800; color: #3d5672; }
+    .l3-meter strong { min-width: 1.35em; text-align: center; font-size: clamp(44px, 5.2vw, 76px); line-height: 0.95; font-weight: 900; font-variant-numeric: tabular-nums; color: #2f96d1; letter-spacing: -0.03em; }
+    .l3-speed { display: flex; flex-direction: column; gap: 3px; }
+    .l3-ends { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 800; color: #6b8299; }
+    .l3-state { margin: 0; align-self: flex-start; padding: 9px 17px; border-radius: 6px 18px 18px 18px; background: #eef6fd; border: 1.5px solid #cde3f4; color: #2f5578; font-size: clamp(14.5px, 1.3vw, 17.5px); font-weight: 800; transition: background 200ms ease, border-color 200ms ease, color 200ms ease; }
+    .l3-state.is-hot { background: #fff5d6; border-color: #f0cf6c; color: #6d4b00; }
+
+    .l3-sheets { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(0, clamp(80px, 13.4vh, 122px))); gap: clamp(7px, 1vh, 12px) clamp(8px, 0.9vw, 13px); }
+    .l3-sheets button { appearance: none; position: relative; min-height: 0; padding: 0; border: 0; border-radius: 7px; overflow: hidden; background: #fffdf6; cursor: pointer; box-shadow: 0 0 0 1.5px #e3d9c3, 0 4px 10px rgba(60, 52, 40, 0.13); transition: transform 160ms var(--sd-ease), box-shadow 160ms ease; }
+    .l3-sheets button:nth-child(odd) { transform: rotate(-0.9deg); }
+    .l3-sheets button:nth-child(3n) { transform: rotate(0.9deg); }
+    .l3-sheets button:hover { transform: translateY(-3px); }
+    .l3-sheets canvas { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 60%; }
+    .l3-sheets .is-on { box-shadow: 0 0 0 3.5px #56b4e9, 0 8px 18px rgba(47, 150, 209, 0.3); z-index: 2; }
+    .l3-sheets .is-next { box-shadow: 0 0 0 3.5px #ffb93f, 0 6px 14px rgba(214, 150, 20, 0.24); z-index: 1; }
+
+    .l3-strip { flex: 0 0 auto; position: relative; height: clamp(64px, 12vh, 108px); margin: 0 -8px; padding: 11px 0; overflow: hidden; border-radius: 14px; background: #2b3a52; }
+    .l3-strip::before, .l3-strip::after { content: ""; position: absolute; left: 0; right: 0; height: 5px; background: repeating-linear-gradient(90deg, #eaf4fb 0 9px, transparent 9px 20px); opacity: 0.8; }
+    .l3-strip::before { top: 3px; }
+    .l3-strip::after { bottom: 3px; }
+    .l3-strip-run { display: flex; gap: 7px; height: 100%; width: max-content; animation: l3Strip 13s linear infinite; }
+    .l3-strip-run canvas { height: 100%; aspect-ratio: 16 / 9; border-radius: 5px; background: #fff; }
+    @keyframes l3Strip { from { transform: translateX(-50%); } to { transform: none; } }
+
+    /* ---------- 第 2 页：放录像 / 现场演 ---------- */
+    .l3-show { margin: 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: clamp(5px, 1vh, 12px); }
+    .l3-show figcaption { flex: 0 0 auto; display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 30px; font-size: clamp(13px, 1.15vw, 15.5px); font-weight: 700; color: #546b82; text-align: center; }
+    .l3-show figcaption b { flex: 0 0 auto; padding: 4px 14px; border-radius: 999px; font-size: clamp(13.5px, 1.2vw, 16px); font-weight: 900; background: #ece6f5; color: #594672; }
+    .l3-show.is-live figcaption b { background: #ffe9e6; color: #a93b37; }
+    .l3-fit.is-frame { --r: 1.46341; }
+    .l3-frame > canvas, .l3-frame > video { position: absolute; left: 8.333%; top: 13.414%; width: 83.334%; height: 68.6%; object-fit: cover; background: #f7f3e8; }
+    .l3-frame > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+    .l3-frame.is-live { cursor: pointer; }
+    .l3-frame.is-nudge { animation: l3Nudge 340ms ease; }
+    @keyframes l3Nudge { 0%, 100% { transform: none; } 25% { transform: translateX(-3px); } 75% { transform: translateX(3px); } }
+    .l3-paper { flex: 0 0 auto; position: relative; display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px clamp(10px, 1.2vw, 18px); padding: clamp(9px, 1.5vh, 15px) clamp(16px, 1.8vw, 26px); border-radius: 14px; background: #fffaf0; box-shadow: 0 0 0 1.5px #eadbbb, 0 8px 20px rgba(94, 74, 34, 0.1); color: #4d3f28; font-size: clamp(14.5px, 1.35vw, 18px); font-weight: 800; }
+    .l3-paper > .l3-tab { padding: 3px 11px; border-radius: 7px; background: #ecc994; color: #5b3f12; font-size: 0.8em; font-weight: 900; letter-spacing: 0.08em; }
+    .l3-word { display: inline-block; min-width: 3.4em; padding: 1px 8px; margin: 0 3px; border-radius: 7px; text-align: center; background: #ffe08a; color: #5a3d00; }
+    .l3-word.is-new { animation: l3Word 460ms var(--sd-ease); }
+    @keyframes l3Word { 0% { transform: rotateX(90deg) scale(1.12); } 60% { transform: rotateX(-12deg) scale(1.08); } 100% { transform: none; } }
+
+    .l3-turns { flex: 0 1 470px; min-height: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(12px, 1.8vw, 24px); perspective: 1600px; }
+    .l3-turn { appearance: none; position: relative; min-height: 0; padding: 0; border: 0; background: transparent; cursor: pointer; font-family: inherit; color: #243b55; text-align: center; }
+    .l3-turn > span { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(6px, 1.3vh, 14px); padding: clamp(12px, 1.6vw, 24px); border-radius: 22px; background: #ffffff; border: 2px solid var(--line, #d2e4f4); box-shadow: 0 12px 26px rgba(36, 59, 85, 0.1); backface-visibility: hidden; transition: transform 560ms cubic-bezier(0.3, 0.9, 0.3, 1); }
+    .l3-turn > .is-front { background: linear-gradient(180deg, #ffffff, var(--tint, #f3f9fe)); }
+    .l3-turn > .is-back { transform: rotateY(180deg); background: var(--tint, #f3f9fe); }
+    .l3-turn.is-open > .is-front { transform: rotateY(-180deg); }
+    .l3-turn.is-open > .is-back { transform: none; }
+    .l3-turn img { width: auto; height: clamp(84px, 27vh, 250px); max-width: 100%; object-fit: contain; }
+    .l3-turn .is-back img { height: clamp(56px, 14vh, 128px); }
+    .l3-turn strong { font-size: clamp(20px, 2.1vw, 30px); font-weight: 900; line-height: 1.2; }
+    .l3-turn small { font-size: clamp(12.5px, 1.05vw, 14px); font-weight: 800; color: #6b8299; }
+    .l3-turn em { font-style: normal; font-size: clamp(14.5px, 1.4vw, 19px); font-weight: 700; line-height: 1.55; color: #48617a; text-wrap: balance; }
+
+    /* ---------- 第 3 页：说戏 ---------- */
+    .l3-four { min-height: 0; max-height: 100%; display: grid; grid-auto-rows: minmax(0, clamp(84px, 12.6vh, 112px)); gap: clamp(8px, 1.3vh, 14px); }
+    .l3-knob { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto auto; column-gap: clamp(12px, 1.2vw, 18px); align-content: center; align-items: center; padding: clamp(7px, 1.2vh, 14px) clamp(12px, 1.3vw, 20px); border-radius: 18px; background: #f8fbff; border: 1.5px solid #dceaf6; transition: border-color 160ms ease, background 160ms ease, box-shadow 160ms ease; }
+    .l3-knob.is-on { background: #ffffff; border-color: var(--c); box-shadow: 0 8px 20px rgba(36, 59, 85, 0.1); }
+    .l3-knob > button { grid-row: 1 / 3; appearance: none; width: clamp(48px, 4.4vw, 62px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 16px; background: var(--c); color: #ffffff; cursor: pointer; box-shadow: 0 4px 0 var(--d); transition: transform 120ms ease; }
+    .l3-knob > button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--d); }
+    .l3-knob svg { display: block; width: 100%; height: 100%; }
+    .l3-knob > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .l3-knob strong { font-size: clamp(16px, 1.5vw, 20px); font-weight: 900; color: #243b55; }
+    .l3-knob span { font-size: clamp(12px, 1.02vw, 13.5px); font-weight: 700; color: #6b8299; }
+
+    .l3-flag { appearance: none; position: absolute; bottom: 3.5%; width: 9.5%; padding: 0; border: 0; background: transparent; cursor: grab; transform: translateX(-27%); touch-action: none; filter: drop-shadow(0 4px 5px rgba(40, 50, 60, 0.2)); }
+    .l3-flag:active { cursor: grabbing; }
+    .l3-flag img { display: block; width: 100%; pointer-events: none; }
+    .l3-flag span { position: absolute; left: 27%; bottom: 104%; transform: translateX(-50%); padding: 4px 11px; border-radius: 999px; background: #243b55; color: #ffffff; font-size: clamp(12px, 1.05vw, 14px); font-weight: 800; white-space: nowrap; }
+    .l3-flag.is-key span { background: #ffd04b; color: #4a3300; animation: l3Pop 300ms var(--sd-ease) both; }
+
+    .l3-lane { min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 9px; }
+    .l3-lane > header { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .l3-lane h3 { margin: 0; font-size: clamp(16px, 1.55vw, 21px); font-weight: 900; color: #243b55; }
+    .l3-lane.is-picked .l3-screen { box-shadow: 0 0 0 1.5px #d2e4f4, 0 0 0 7px #ffffff, 0 0 0 10px #3fc5a5, 0 16px 34px rgba(36, 59, 85, 0.15); }
+
+    .l3-ai { border-radius: 20px; background: #f8fbff; border: 1.5px solid #dceaf6; padding: clamp(10px, 1.5vh, 16px) clamp(12px, 1.3vw, 18px); }
+    .l3-bubble { flex: 0 0 auto; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 14px; min-height: clamp(104px, 14.5vh, 130px); padding: 10px 14px; border-radius: 6px 18px 18px 18px; background: #ffffff; border: 1.5px solid #d6e6f4; font-size: clamp(15px, 1.4vw, 19px); font-weight: 800; color: #243b55; }
+    .l3-slots { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 7px; }
+    .l3-slot { display: inline-flex; flex-direction: column; gap: 2px; font-size: 11.5px; font-weight: 800; color: #6b8299; }
+    .l3-slot button { appearance: none; border: 0; border-bottom: 3px solid var(--c); background: color-mix(in srgb, var(--c) 17%, #ffffff); color: #243b55; font: 800 clamp(13.5px, 1.2vw, 16px)/1.2 var(--sd-font); padding: 6px 10px; border-radius: 9px; cursor: pointer; white-space: nowrap; }
+    .l3-slot button:hover { filter: brightness(0.97); }
+
+    /* ---------- 第 4 页：镜头和转场 ---------- */
+    .l3-finder { appearance: none; position: absolute; left: 0; top: 0; padding: 0; border: 0; border-radius: 10px; background: transparent; cursor: move; touch-action: none; box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #ff7f73, 0 0 0 2000px rgba(24, 38, 60, 0.46); }
+    .l3-finder::before, .l3-finder::after { content: ""; position: absolute; left: 50%; top: 50%; background: rgba(255, 255, 255, 0.9); transform: translate(-50%, -50%); border-radius: 2px; }
+    .l3-finder::before { width: 18px; height: 2.5px; }
+    .l3-finder::after { width: 2.5px; height: 18px; }
+    .l3-pick { flex: 0 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; align-items: center; padding: clamp(12px, 2vh, 20px) clamp(14px, 1.4vw, 20px); border-radius: 20px; background: #f8fbff; border: 2px solid #dceaf6; transition: border-color 160ms ease, box-shadow 160ms ease; }
+    .l3-pick > img { grid-row: 1 / 3; width: clamp(54px, 6vw, 84px); }
+    .l3-pick h3 { margin: 0; font-size: clamp(16px, 1.55vw, 21px); font-weight: 900; color: #243b55; }
+    .l3-pick .l3-bar { justify-content: flex-start; }
+    .l3-pick.is-picked { border-color: #3fc5a5; box-shadow: 0 8px 20px rgba(63, 197, 165, 0.18); }
+    .l3-beats { flex: 0 1 auto; min-height: 0; display: grid; grid-auto-rows: minmax(0, auto); gap: clamp(8px, 1.3vh, 14px); }
+    .l3-beat { min-height: 0; display: grid; grid-template-columns: clamp(92px, 9.5vw, 138px) minmax(0, 1fr); gap: 4px clamp(12px, 1.2vw, 18px); align-items: center; padding: 9px clamp(11px, 1.1vw, 16px); border-radius: 18px; background: #f8fbff; border: 1.5px solid #dceaf6; }
+    .l3-beat.is-on { background: #ffffff; border-color: var(--c); box-shadow: 0 6px 16px rgba(36, 59, 85, 0.1); }
+    .l3-beat canvas { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 9px; background: #e9f2f9; }
+    .l3-beat > div > div { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+    .l3-beat strong { font-size: clamp(14px, 1.25vw, 17px); font-weight: 900; color: #243b55; }
+    .l3-beat span { font-size: clamp(15px, 1.35vw, 19px); font-weight: 900; color: var(--c); font-variant-numeric: tabular-nums; white-space: nowrap; }
+    .l3-track { flex: 0 0 auto; position: relative; display: flex; gap: 4px; height: clamp(26px, 4vh, 34px); }
+    .l3-track i { flex: 1 1 0; display: grid; place-items: center; min-width: 0; border-radius: 9px; background: var(--c); color: #ffffff; font-style: normal; font-size: 13px; font-weight: 900; transition: flex-grow 220ms var(--sd-ease); }
+    .l3-track b { position: absolute; top: -4px; bottom: -4px; left: 0; width: 4px; margin-left: -2px; border-radius: 9px; background: #243b55; box-shadow: 0 0 0 2px #ffffff; transition: left 90ms linear; }
+    .l3-jobs { flex: 0 0 auto; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(10px, 1.6vw, 22px); }
+    .l3-jobs > div { display: flex; align-items: center; justify-content: center; gap: 12px; padding: clamp(8px, 1.3vh, 14px); border-radius: 18px; background: #f8fbff; border: 1.5px solid #dceaf6; font-size: clamp(14px, 1.3vw, 17.5px); font-weight: 800; color: #2f4963; }
+    .l3-jobs img { width: clamp(44px, 5vw, 70px); }
+
+    /* ---------- 第 5 页：彩排 ---------- */
+    .l3-cut { appearance: none; flex: 0 0 auto; align-self: center; display: inline-flex; align-items: center; gap: 12px; padding: 6px 28px 6px 12px; border: 0; border-radius: 999px; background: linear-gradient(180deg, #ff9187, #f4695c); color: #ffffff; font: 900 clamp(24px, 2.6vw, 36px)/1 var(--sd-font); letter-spacing: 0.04em; cursor: pointer; box-shadow: 0 6px 0 #cf4a3f, 0 14px 26px rgba(207, 74, 63, 0.3); transition: transform 90ms ease, box-shadow 90ms ease; }
+    .l3-cut:active { transform: translateY(5px); box-shadow: 0 1px 0 #cf4a3f, 0 6px 12px rgba(207, 74, 63, 0.3); }
+    .l3-cut:focus-visible { outline: 3px solid #ffd04b; outline-offset: 4px; }
+    .l3-cut img { width: clamp(50px, 5.4vw, 74px); margin: -6px 0; }
+    .l3-shout { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(28, 36, 56, 0.34); color: #ffffff; font-size: clamp(46px, 8vw, 104px); font-weight: 900; text-shadow: 0 4px 0 #d5483d, 0 10px 26px rgba(20, 24, 40, 0.5); animation: l3Shout 420ms cubic-bezier(0.2, 1.5, 0.4, 1) both; pointer-events: none; }
+    @keyframes l3Shout { from { opacity: 0; transform: scale(1.7) rotate(-7deg); } to { opacity: 1; transform: rotate(-4deg); } }
+    .l3-log { display: flex; flex-direction: column; gap: clamp(8px, 1.3vh, 13px); padding: clamp(14px, 2.2vh, 24px) clamp(16px, 1.6vw, 24px); border-radius: 16px; background: #fffaf0; box-shadow: 0 0 0 1.5px #eadbbb, 0 10px 24px rgba(94, 74, 34, 0.12); }
+    .l3-log h3 { margin: 0; font-size: clamp(16px, 1.55vw, 21px); font-weight: 900; color: #5b3f12; }
+    .l3-log ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: clamp(7px, 1.2vh, 12px); }
+    .l3-log li { min-height: clamp(48px, 8.4vh, 68px); display: flex; flex-direction: column; justify-content: center; padding: 6px 14px; border-radius: 11px; border: 1.5px dashed #dcc89d; color: #ab9468; font-size: clamp(13.5px, 1.2vw, 16px); font-weight: 700; line-height: 1.45; }
+    .l3-log li.is-found { border: 1.5px solid #ffb3aa; background: #fff1ee; color: #7c3029; font-weight: 800; animation: l3Pop 320ms var(--sd-ease) both; }
+    .l3-lines { display: flex; flex-direction: column; gap: clamp(7px, 1.2vh, 12px); }
+    .l3-line { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; min-height: clamp(46px, 7.6vh, 62px); padding: 7px 14px; border-radius: 12px; background: #fffaf0; border: 1.5px solid #eadbbb; color: #4d3f28; font-size: clamp(14px, 1.28vw, 17px); font-weight: 800; line-height: 1.4; transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease; }
+    .l3-line > b { color: #a5834a; font-size: 0.86em; white-space: nowrap; }
+    .l3-line > i { min-width: 3.6em; text-align: center; font-style: normal; font-size: 12.5px; font-weight: 900; padding: 3px 9px; border-radius: 999px; background: #e7faf3; color: #1d7a63; }
+    .l3-line > i:empty { visibility: hidden; }
+    .l3-line.is-changed { background: #fff1ee; border-color: #ffb3aa; }
+    .l3-line.is-changed > i { background: #ffdeda; color: #a93b37; }
+    .l3-line.is-fixed { background: #e9f9f3; border-color: #8adbc7; }
+    .l3-line.is-fixed > i { background: #3fc5a5; color: #ffffff; }
+    .l3-line.is-now { box-shadow: 0 0 0 3px rgba(86, 180, 233, 0.5); }
+    .l3-line u { text-decoration: none; padding: 1px 5px; border-radius: 6px; background: rgba(255, 208, 75, 0.55); }
+    .l3-talk { appearance: none; width: 100%; text-align: left; padding: clamp(9px, 1.5vh, 14px) 16px; border-radius: 18px 18px 6px 18px; border: 2px solid #b9dcf4; background: #eef7fe; color: #1c4f75; font: 800 clamp(14px, 1.28vw, 17px)/1.45 var(--sd-font); cursor: pointer; transition: background 140ms ease, border-color 140ms ease, transform 120ms ease; }
+    .l3-talk:hover { background: #e0f1fd; border-color: #7cc4ee; }
+    .l3-talk:active { transform: scale(0.99); }
+    .l3-talk.is-on { background: #3b9ae1; border-color: #3b9ae1; color: #ffffff; }
+    .l3-talk:focus-visible { outline: 3px solid #ffd04b; outline-offset: 2px; }
+    .l3-fit > .l3-easel { --r: 1.72; width: min(100cqw - 18px, calc((100cqh - 18px) * var(--r))); }
+    .l3-easel { border-radius: 14px; padding: clamp(10px, 1.2vw, 18px); background: linear-gradient(160deg, #d8a26c, #b9774a); box-shadow: 0 16px 34px rgba(80, 48, 24, 0.24), inset 0 2px 0 rgba(255, 236, 206, 0.6); }
+        .l3-easel canvas { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 5px; background: #fffaf0; box-shadow: inset 0 0 0 2px rgba(90, 60, 30, 0.12); }
+
+    /* ---------- 第 6 页：收束 ---------- */
+    .l3-props { min-height: 0; max-height: 100%; display: grid; grid-auto-rows: minmax(0, clamp(70px, 11vh, 98px)); gap: clamp(7px, 1.1vh, 12px); perspective: 1400px; }
+        .l3-props .l3-turn > span { flex-direction: row; justify-content: flex-start; gap: 14px; padding: 6px 18px 6px 12px; border-radius: 17px; text-align: left; transform-origin: 50% 50%; }
+    .l3-props .l3-turn > .is-back { transform: rotateX(180deg); }
+    .l3-props .l3-turn.is-open > .is-front { transform: rotateX(-180deg); }
+    .l3-props .l3-turn.is-open > .is-back { transform: none; }
+    .l3-props .l3-turn img { flex: 0 0 auto; height: auto; width: clamp(48px, 5vw, 70px); }
+    .l3-props .l3-turn strong { font-size: clamp(15.5px, 1.4vw, 19px); }
+    .l3-props .l3-turn em { font-size: clamp(13.5px, 1.18vw, 16px); font-weight: 800; color: #2f4963; }
+    .l3-last { flex: 0 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(300px, 1fr); grid-template-rows: minmax(0, 1fr); gap: clamp(18px, 3vw, 44px); align-items: center; }
+    .l3-call { display: flex; flex-direction: column; align-items: flex-start; gap: clamp(14px, 2.4vh, 26px); }
+    .l3-call > img { width: clamp(84px, 9vw, 132px); }
+    .l3-call h2 { margin: 0; font-size: clamp(24px, 2.7vw, 38px); font-weight: 900; line-height: 1.32; color: #243b55; text-wrap: balance; }
+    .l3-call p { margin: 0; font-size: clamp(15px, 1.4vw, 19px); font-weight: 700; line-height: 1.6; color: #48617a; }
+    .l3-call .sd-btn { padding: clamp(12px, 1.9vh, 17px) clamp(28px, 3vw, 44px); font-size: clamp(18px, 1.7vw, 23px); border-radius: 999px; }
+
+    /* ---------- 矮屏幕：1280×720，以及嵌在宿主里只剩 651 高 ---------- */
+    @media (max-height: 760px) {
+      .l3-side { gap: 11px; }
+      .l3-ask { font-size: clamp(17px, 1.65vw, 21px); }
+      .l3-note { font-size: 13.5px; line-height: 1.5; }
+      .l3-meter strong { font-size: 54px; }
+      .l3-knob { padding: 6px 14px; }
+      .l3-knob > button { width: 50px; }
+      .l3-bubble { min-height: 122px; padding: 7px 12px; }
+      .l3-pick { padding: 11px 14px; }
+      .l3-beat { padding: 7px 12px; }
+      .l3-turn img { height: clamp(84px, 24vh, 160px); }
+      .l3-props .l3-turn > span { padding: 4px 16px 4px 10px; }
+      .l3-props .l3-turn img { width: 52px; }
+      .l3-log li { min-height: 46px; }
+      .l3-cut { padding: 4px 22px 4px 10px; }
+    }
+
+    /* ---------- 手机竖屏 390×844 ---------- */
+    @media (max-width: 820px) {
+      .l3-two, .l3-pair, .l3-last { grid-template-columns: minmax(0, 1fr); }
+      .l3-two, .l3-pair, .l3-last { grid-template-rows: none; }
+      .l3-fit, .l3-fit.is-book, .l3-fit.is-frame { container-type: inline-size; aspect-ratio: auto; flex: 0 0 auto; }
+      .l3-fit > * { width: 100cqw; }
+      .l3-fit > .l3-screen { width: calc(100cqw - 18px); }
+      .l3-fit > .l3-book { width: calc(100cqw - 30px); margin: 6px 0 14px 8px; }
+      .l3-fit > .l3-easel { width: calc(100cqw - 12px); }
+      .l3-turns { grid-template-columns: minmax(0, 1fr); }
+      .l3-turns .l3-turn { min-height: 208px; }
+      .l3-turns .l3-turn img { height: 104px; }
+      .l3-turns .l3-turn .is-back img { height: 56px; }
+      .l3-sheets { grid-template-rows: none; }
+      .l3-sheets canvas { height: auto; aspect-ratio: 16 / 9; }
+      .l3-four, .l3-beats, .l3-props { grid-auto-rows: auto; }
+      .l3-turns { flex: 0 0 auto; }
+      .l3-props .l3-turn { min-height: 78px; }
+      .l3-jobs { grid-template-columns: minmax(0, 1fr); }
+      .l3-jobs > div { justify-content: flex-start; }
+      .l3-flag { width: 13%; }
+      .l3-paper { justify-content: flex-start; }
+      .sd-focal-card, .sd-focal-main { flex-direction: column; align-items: flex-start; }
+      .l3-call { align-items: center; text-align: center; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .l3-strip-run, .l3-riffle i, .l3-say.is-new, .l3-word.is-new, .l3-shout, .l3-frame.is-nudge { animation: none; }
+      .l3-turn > span { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="sd-bg-decor" aria-hidden="true">
+    <div class="sd-bg-cloud" style="top:6%;left:4%;width:150px;height:46px"></div>
+    <div class="sd-bg-cloud" style="top:12%;right:6%;width:170px;height:52px"></div>
+    <div class="sd-bg-star is-yellow" style="top:18%;left:3%;width:16px;height:16px"></div>
+    <div class="sd-bg-star is-blue" style="top:22%;right:4%;width:14px;height:14px"></div>
+    <div class="sd-bg-star is-mint" style="bottom:18%;left:5%;width:15px;height:15px"></div>
+    <div class="sd-bg-star is-purple" style="bottom:14%;right:5%;width:16px;height:16px"></div>
+    <div class="sd-bg-dot" style="top:40%;left:2%;width:8px;height:8px"></div>
+    <div class="sd-bg-dot" style="top:60%;right:3%;width:10px;height:10px"></div>
+  </div>
+
+  <div class="sd-app">
+    <main class="sd-deck" aria-label="第 3 课 把绘本变成动画">
+
+      <!-- ===== 第 1 页 · 画是怎么动起来的？ ===== -->
+      <section class="sd-slide is-active" data-slide="0" aria-labelledby="s1Title">
+        <header class="sd-header">
+          <h1 class="sd-title" id="s1Title">画是怎么动起来的？</h1>
+          <p class="sd-subtitle" id="s1Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="flip">
+            <div class="l3-two">
+              <div class="l3-fit is-book">
+                <button type="button" class="l3-book" id="flipBook" aria-label="手翻书：点一下翻一张，按住连着翻">
+                  <canvas class="l3-sheet" id="flipUnder"></canvas>
+                  <span class="l3-riffle" aria-hidden="true"><i></i><i></i><i></i></span>
+                  <span class="l3-leaf" id="flipLeaf" hidden><canvas class="l3-sheet"></canvas><i></i></span>
+                  <span class="l3-book-corner" aria-hidden="true"></span>
+                  <span class="l3-book-bind" aria-hidden="true"><i></i><i></i><i></i></span>
+                </button>
+              </div>
+              <div class="l3-side">
+                <p class="l3-ask">这本手翻书里，每一页都是一张不会动的画。</p>
+                <p class="l3-note">点一下书角翻一张，按住就连着翻。也可以拖动速度条，让它自己翻。</p>
+                <div class="l3-meter"><span>每秒翻</span><strong id="flipNum">0</strong><span>张</span></div>
+                <label class="l3-speed">
+                  <input class="l3-range" id="flipSpeed" type="range" min="0" max="24" step="1" value="0" aria-label="每秒翻几张">
+                  <span class="l3-ends"><span>停</span><span>慢慢翻</span><span>飞快地翻</span></span>
+                </label>
+                <p class="l3-state" id="flipState" aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="spread">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="onion"></canvas></div></div>
+                <p class="l3-say" id="onionSay" aria-live="polite"></p>
+              </div>
+              <div class="l3-col">
+                <div class="l3-sheets" id="sheets"></div>
+                <div class="l3-bar"><button type="button" class="sd-btn sd-btn-blue l3-go" id="sheetsPlay">把 12 张连着放</button></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="end">
+            <div class="l3-end">
+              <div class="l3-fit"><div class="l3-screen"><canvas id="s1End"></canvas></div></div>
+              <div class="l3-strip" aria-hidden="true"><div class="l3-strip-run" id="strip"></div></div>
+              <div id="s1Focal"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 第 2 页 · 放录像和现场演 ===== -->
+      <section class="sd-slide" data-slide="1" aria-labelledby="s2Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s2Title">AI 怎么让一本绘本动起来？</h1>
+          <p class="sd-subtitle" id="s2Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="pair,end">
+            <div class="l3-pair">
+              <figure class="l3-show">
+                <div class="l3-fit is-frame">
+                  <div class="l3-frame" id="tvBox">
+                    <video id="tv" src="./lesson3/walk.mp4" poster="./lesson3/walk.webp" muted playsinline preload="auto" aria-label="录好的小猫走路视频"></video>
+                    <img src="./lesson3/icons/frame-tv.webp" alt="">
+                  </div>
+                </div>
+                <figcaption><b>放录像</b><span id="tvSay" aria-live="polite"></span></figcaption>
+              </figure>
+              <figure class="l3-show is-live">
+                <div class="l3-fit is-frame">
+                  <div class="l3-frame is-live" id="liveBox">
+                    <canvas id="live" aria-label="小猫照着剧本现场演"></canvas>
+                    <img src="./lesson3/icons/frame-theater.webp" alt="">
+                  </div>
+                </div>
+                <figcaption><b>现场演</b><span id="liveSay" aria-live="polite"></span></figcaption>
+              </figure>
+            </div>
+            <div class="l3-paper" id="s2Paper" hidden>
+              <span class="l3-tab">剧本</span>
+              <span>小猫<span class="l3-word" id="s2Word">慢慢走</span>到画面中间。</span>
+              <span class="l3-bar" id="s2Words" role="group" aria-label="换一个动作"></span>
+            </div>
+            <div class="l3-bar" id="s2Bar">
+              <button type="button" class="sd-btn sd-btn-blue l3-go" id="s2Both">两边一起放</button>
+            </div>
+            <p class="l3-say" id="s2Say" aria-live="polite"></p>
+            <div id="s2Focal" hidden></div>
+          </div>
+
+          <div class="sd-scene" data-scene="who">
+            <div class="l3-turns" id="s2Who"></div>
+            <p class="l3-say" id="s2WhoSay" aria-live="polite"></p>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 第 3 页 · 当导演：说戏 ===== -->
+      <section class="sd-slide" data-slide="2" aria-labelledby="s3Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s3Title">剧本怎么写，AI 才知道谁怎么动？</h1>
+          <p class="sd-subtitle" id="s3Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="knobs">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="knobView"></canvas></div></div>
+                <p class="l3-say" id="knobSay" aria-live="polite"></p>
+              </div>
+              <div class="l3-four" id="knobs"></div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="flags">
+            <div class="l3-fit">
+              <div class="l3-screen" id="flagBox">
+                <canvas id="flagView"></canvas>
+                <button type="button" class="l3-flag" id="flagA" aria-label="起点旗，左右拖动"><img src="./lesson3/icons/flag-start.webp" alt=""><span>从这里开始</span></button>
+                <button type="button" class="l3-flag" id="flagB" aria-label="终点旗，左右拖动"><img src="./lesson3/icons/flag-end.webp" alt=""><span>到这里结束</span></button>
+              </div>
+            </div>
+            <div class="l3-bar">
+              <span class="l3-label">用几秒</span>
+              <span class="l3-bar" id="flagSecs" role="group" aria-label="用几秒"></span>
+              <button type="button" class="sd-btn sd-btn-blue l3-go" id="flagGo">开演</button>
+            </div>
+            <p class="l3-say" id="flagSay" aria-live="polite"></p>
+          </div>
+
+          <div class="sd-scene" data-scene="ease">
+            <div class="l3-pair">
+              <section class="l3-lane" id="laneA">
+                <header><h3>从头到尾一样快</h3><button type="button" class="l3-chip" data-lane="0">这个更像真的在走</button></header>
+                <div class="l3-fit"><div class="l3-screen"><canvas></canvas></div></div>
+              </section>
+              <section class="l3-lane" id="laneB">
+                <header><h3>先慢后快，到了再慢慢停</h3><button type="button" class="l3-chip" data-lane="1">这个更像真的在走</button></header>
+                <div class="l3-fit"><div class="l3-screen"><canvas></canvas></div></div>
+              </section>
+            </div>
+            <div class="l3-bar"><button type="button" class="sd-btn sd-btn-blue l3-go" id="easeGo">一起出发</button></div>
+            <p class="l3-say" id="easeSay" aria-live="polite"></p>
+          </div>
+
+          <div class="sd-scene" data-scene="ask">
+            <div class="l3-pair">
+              <section class="l3-lane l3-ai">
+                <div class="l3-bubble"><span>让小猫动一动</span><button type="button" class="sd-btn sd-btn-blue l3-go" id="vagueGo">演</button></div>
+                <div class="l3-fit"><div class="l3-screen"><canvas id="vagueView"></canvas></div></div>
+                <p class="l3-say" id="vagueSay" aria-live="polite"></p>
+              </section>
+              <section class="l3-lane l3-ai">
+                <div class="l3-bubble"><span class="l3-slots" id="slots"></span><button type="button" class="sd-btn sd-btn-blue l3-go" id="clearGo">演</button></div>
+                <div class="l3-fit"><div class="l3-screen"><canvas id="clearView"></canvas></div></div>
+                <p class="l3-say" id="clearSay" aria-live="polite"></p>
+              </section>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="end">
+            <div class="l3-end">
+              <div class="l3-fit"><div class="l3-screen"><canvas id="s3End"></canvas></div></div>
+              <div id="s3Focal"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 第 4 页 · 当导演：镜头和转场 ===== -->
+      <section class="sd-slide" data-slide="3" aria-labelledby="s4Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s4Title">镜头和转场，怎么连成故事？</h1>
+          <p class="sd-subtitle" id="s4Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="lens">
+            <div class="l3-pair">
+              <section class="l3-lane">
+                <header><h3>整幅画</h3><span class="l3-label">拖动取景框</span></header>
+                <div class="l3-fit">
+                  <div class="l3-screen" id="wholeBox">
+                    <canvas id="wholeView"></canvas>
+                    <button type="button" class="l3-finder" id="finder" aria-label="取景框，拖动它换个地方拍"></button>
+                  </div>
+                </div>
+              </section>
+              <section class="l3-lane">
+                <header><h3>观众看到的</h3></header>
+                <div class="l3-fit"><div class="l3-screen"><canvas id="lensView"></canvas></div></div>
+              </section>
+            </div>
+            <div class="l3-bar" id="lensBar" role="group" aria-label="镜头">
+              <button type="button" class="l3-chip" data-lens="push">推近</button>
+              <button type="button" class="l3-chip" data-lens="pull">拉远</button>
+              <button type="button" class="l3-chip" data-lens="pan">平移</button>
+            </div>
+            <p class="l3-say" id="lensSay" aria-live="polite"></p>
+          </div>
+
+          <div class="sd-scene" data-scene="turn">
+            <div class="l3-two">
+              <div class="l3-fit"><div class="l3-screen"><canvas id="turnView"></canvas></div></div>
+              <div class="l3-side" id="turnPicks">
+                <p class="l3-ask">故事从白天走到了夜晚，哪一种换法更合适？</p>
+                <div class="l3-pick" data-turn="cut">
+                  <img src="./lesson3/icons/clapper.webp" alt="">
+                  <h3>直接切换</h3>
+                  <div class="l3-bar"><button type="button" class="l3-chip" data-act="see">放给我看</button><button type="button" class="l3-chip" data-act="pick">我选它</button></div>
+                </div>
+                <div class="l3-pick" data-turn="fade">
+                  <img src="./lesson3/icons/curtain.webp" alt="">
+                  <h3>淡出淡入</h3>
+                  <div class="l3-bar"><button type="button" class="l3-chip" data-act="see">放给我看</button><button type="button" class="l3-chip" data-act="pick">我选它</button></div>
+                </div>
+                <p class="l3-note" id="turnSay" aria-live="polite"></p>
+              </div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="pace">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="paceView"></canvas></div></div>
+                <div class="l3-track" id="paceTrack" aria-hidden="true"></div>
+              </div>
+              <div class="l3-col">
+                <div class="l3-beats" id="paceRows"></div>
+                <div class="l3-bar"><button type="button" class="sd-btn sd-btn-blue l3-go" id="paceGo">放一遍</button></div>
+              </div>
+            </div>
+            <p class="l3-say" id="paceSay" aria-live="polite"></p>
+          </div>
+
+          <div class="sd-scene" data-scene="end">
+            <div class="l3-end">
+              <div class="l3-fit"><div class="l3-screen"><canvas id="s4End"></canvas></div></div>
+              <div class="l3-jobs">
+                <div><img src="./lesson3/icons/megaphone.webp" alt="">演员怎么演</div>
+                <div><img src="./lesson3/icons/camera.webp" alt="">镜头怎么拍</div>
+                <div><img src="./lesson3/icons/curtain.webp" alt="">一页一页怎么接</div>
+              </div>
+              <div id="s4Focal"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 第 5 页 · 先彩排，再修改 ===== -->
+      <section class="sd-slide" data-slide="4" aria-labelledby="s5Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s5Title">做好的动画能直接用吗？</h1>
+          <p class="sd-subtitle" id="s5Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="spot">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="spotView"></canvas><div class="l3-shout" id="spotShout" hidden>卡！</div></div></div>
+                <p class="l3-say" id="spotSay" aria-live="polite"></p>
+              </div>
+              <div class="l3-side">
+                <div class="l3-log"><h3>导演记录本</h3><ol id="spotLog"></ol></div>
+                <button type="button" class="l3-cut" id="spotCut"><img src="./lesson3/icons/clapper.webp" alt="">卡！</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="fix">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="fixView"></canvas></div></div>
+                <p class="l3-say" id="fixSay" aria-live="polite"></p>
+              </div>
+              <div class="l3-side">
+                <div class="l3-lines" id="fixLines"></div>
+                <span class="l3-label">选一句话发给 AI</span>
+                <button type="button" class="l3-talk" data-fix="vague">帮我改好一点</button>
+                <button type="button" class="l3-talk" data-fix="clear">只把第 2 页小猫走路改成用 4 秒，其他不变</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="origin">
+            <div class="l3-pair">
+              <section class="l3-lane">
+                <header><h3>原画</h3></header>
+                <div class="l3-fit"><div class="l3-easel"><canvas id="originPic"></canvas></div></div>
+              </section>
+              <section class="l3-lane">
+                <header><h3>动画</h3></header>
+                <div class="l3-fit"><div class="l3-screen"><canvas id="originView"></canvas></div></div>
+              </section>
+            </div>
+            <div class="l3-bar" id="originBar" role="group" aria-label="试着改一改动画"></div>
+            <p class="l3-say" id="originSay" aria-live="polite"></p>
+          </div>
+
+          <div class="sd-scene" data-scene="end">
+            <div class="l3-end">
+              <div class="l3-fit"><div class="l3-screen"><canvas id="s5End"></canvas></div></div>
+              <div class="l3-jobs">
+                <div><img src="./lesson3/icons/clapper.webp" alt="">先彩排，找问题</div>
+                <div><img src="./lesson3/icons/script.webp" alt="">一次只改一处</div>
+                <div><img src="./lesson3/icons/painting.webp" alt="">原画始终保留</div>
+              </div>
+              <div id="s5Focal"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== 第 6 页 · 收束，交给实践 ===== -->
+      <section class="sd-slide" data-slide="5" aria-labelledby="s6Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s6Title"></h1>
+          <p class="sd-subtitle" id="s6Sub"></p>
+        </header>
+        <div class="sd-stage">
+          <div class="sd-scene is-active" data-scene="recap">
+            <div class="l3-two">
+              <div class="l3-col">
+                <div class="l3-fit"><div class="l3-screen"><canvas id="showView" aria-label="小绘本动画《小橘猫摘月亮》"></canvas></div></div>
+                <div class="l3-bar"><button type="button" class="sd-btn sd-btn-blue l3-go" id="showGo">开演《小橘猫摘月亮》</button><button type="button" class="l3-chip" id="showSound" aria-pressed="true">声音：开</button></div>
+              </div>
+              <div class="l3-props" id="props"></div>
+            </div>
+          </div>
+
+          <div class="sd-scene" data-scene="call">
+            <div class="l3-last">
+              <div class="l3-fit is-frame"><div class="l3-frame"><canvas id="callView"></canvas><img src="./lesson3/icons/frame-theater.webp" alt=""></div></div>
+              <div class="l3-call">
+                <img src="./lesson3/icons/clapper.webp" alt="">
+                <h2>现在你就是导演了。</h2>
+                <p>拿出你第 2 课画的绘本，把它演成一段动画吧。</p>
+                <button type="button" class="sd-btn sd-btn-blue" id="enterBuildBtn">动手造梦</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <nav class="sd-nav-wrap" id="sdNav" aria-label="课件翻页导航"></nav>
+  </div>
+
+  <script src="./shared/deck-engine.js" defer></script>
+  <script src="./shared/starry-stage.js" defer></script>
+  <script src="./shared/starry-sound.js" defer></script>
+  <script src="./lesson3/pack-cat.js" defer></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      'use strict';
+      const SD = window.StarryDeck, ST = window.StarryStage, SOUND = window.StarrySound;
+      const $ = (id) => document.getElementById(id), all = (q, root = document) => Array.from(root.querySelectorAll(q));
+      const { min, max, round, floor, PI, sin } = Math;
+      const clamp = (v, a, b) => min(b, max(a, v)), lerp = (a, b, u) => a + (b - a) * u, soft = (u) => ((u = clamp(u, 0, 1)), u * u * (3 - 2 * u));
+      const quiet = SD.prefersReducedMotion(); // 系统设了「减少动态效果」：不自动播，等学生自己点
+
+      /* ================= 公用的小工具 ================= */
+      const h = (tag, props, ...kids) => {
+        const e = document.createElement(tag);
+        for (const [k, v] of Object.entries(props || {})) { if (k === 'style' || k.startsWith('data-') || k.startsWith('aria-')) e.setAttribute(k, v); else e[k] = v; }
+        e.append(...kids.flat().filter((x) => x !== null && x !== undefined));
+        return e;
+      };
+      function say(id, ...parts) { // 数组里的字加重
+        const e = $(id), old = e.textContent;
+        e.replaceChildren(...parts.map((p) => (Array.isArray(p) ? h('b', { textContent: p[0] }) : p)));
+        if (old !== e.textContent) { e.classList.remove('is-new'); void e.offsetWidth; e.classList.add('is-new'); }
+      }
+      function range(input, v) { if (v !== undefined) input.value = v; input.style.setProperty('--v', ((input.value - input.min) / (input.max - input.min)) * 100 + '%'); }
+      function goBtn(id, busy, idleText, busyText) { const b = $(id); b.classList.toggle('is-stop', busy); b.textContent = busy ? busyText : idleText; }
+      const chips = (box, list, on, pick) => { box.replaceChildren(...list.map((t, i) => h('button', { type: 'button', className: 'l3-chip', textContent: t, onclick: () => pick(i) }))); mark(box, on); };
+      const mark = (box, on) => all('.l3-chip', box).forEach((b, i) => { b.classList.toggle('is-on', i === on); b.setAttribute('aria-pressed', i === on); });
+      const keepKeys = (e, step) => { // 拖得动的东西也能用方向键挪，这时不要翻页
+        const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key]; if (!d) return;
+        e.preventDefault(); e.stopPropagation(); step(d[0], d[1]);
+      };
+
+      /* 放映和计时：换步、翻页、宿主暂停时一起停 */
+      let loaded = false, stops = [], stills = [];
+      const stages = [];
+      function run(draw) {
+        let last = 0, id = 0, on = true;
+        const f = (now) => { if (!on) return; const dt = last ? min(0.1, (now - last) / 1000) : 0; last = now; if (loaded) draw(dt); if (on) id = requestAnimationFrame(f); };
+        id = requestAnimationFrame(f);
+        const stop = () => { on = false; cancelAnimationFrame(id); }; stops.push(stop); return stop;
+      }
+      function still(draw) { stills.push(draw); const f = () => { if (!stills.includes(draw)) return; if (loaded) draw(); else setTimeout(f, 60); }; f(); }
+      const idle = (draw) => (quiet ? still(() => draw(0)) : run(draw)); // 站着也会呼吸、眨眼
+      function later(fn, ms) { const id = setTimeout(fn, ms); stops.push(() => clearTimeout(id)); }
+      function stopAll() { stops.splice(0).forEach((f) => f()); stills = []; stages.forEach((s) => s.pause()); $('tv').pause(); }
+      function stage(id, opt) { const s = new ST.Stage($(id), Object.assign({ captions: false, maxWidth: 1280 }, opt)); stages.push(s); return s; }
+      function show(s, film, from = 0, play = true) { s.pause(); s.time = 0; return s.load(film).then(() => { s.time = from; s.draw(); if (play && s.canvas.clientWidth) s.play(); return s; }); }
+
+      function fit(c, ratio = 9 / 16) { const w = round(min(1280, c.clientWidth * min(2, window.devicePixelRatio || 1)) / 2) * 2, hh = round((w * ratio) / 2) * 2; if (!w) return false; if (c.width !== w || c.height !== hh) { c.width = w; c.height = hh; } return true; }
+      function paint(c, S, t) { if (fit(c)) ST.paintShot(c, S, t); }
+
+      /* 写一小段剧本，交给放映引擎排好 */
+      const STILL = [{ move: 'still', start: 0, seconds: 60 }];
+      const act = (action, start, seconds, o) => Object.assign({ actor: 'cat', action, start, seconds }, o);
+      const shot = (scene, beats, o) => ST.compileShot(Object.assign({ scene, seconds: 4, beats: beats || [], camera: STILL }, o));
+      function walkShot(x0, x1, seconds, o = {}) { // 小猫从画面的 x0 走到 x1（画面宽 1000）
+        const S = shot('cat-walk', [], { seconds }), T = S.tracks.cat, dir = x1 < x0 ? -1 : 1, t0 = o.at || 0;
+        T.start = { x: x0 - T.cx, y: 0 };
+        T.moves = [{ t0, t1: t0 + seconds, p0: T.start, p1: { x: x1 - T.cx, y: 0 }, style: o.style || 'walk', dir, dist: Math.abs(x1 - x0), pace: 1, k: 1, n: 0, ease: o.ease }];
+        if (dir < 0) T.turns = [{ t0: -9, v: -1 }];
+        return S;
+      }
+      const perform = (S, fn, t0, seconds, o) => S.tracks.cat.acts.push(Object.assign({ t0, t1: t0 + seconds, fn, k: 1, n: 0, pace: 1, seed: t0, dir: 1 }, o));
+      const cheer = (S, type, t0, d) => S.fx.push({ type, t0, d, at: 'cat', asked: true, seed: t0 * 3.1 + 1 });
+
+      /* 小绘本《小橘猫摘月亮》：这节课的演示都用它 */
+      const STORY = [
+        { scene: 'cat-roof', name: '白天，趴在屋顶上想', c: '#4aa8e0', caption: '小橘猫坐在屋顶上想：今晚，我要去摘月亮。', beats: (s) => [act('stretch', s * 0.12, s * 0.6)] },
+        { scene: 'cat-yard', name: '傍晚，扛着梯子出发', c: '#f0a52e', caption: '傍晚，它扛起梯子，一步一步出发了。', beats: (s) => [act('enter', 0, s * 0.88, { from: 'right', to: 'left' })] },
+        { scene: 'cat-moon', name: '夜里，朝月亮挥挥手', c: '#8f74e8', caption: '月亮太高啦。小猫挥挥手说：那我每天都来看你！', beats: (s) => [act('wave', s * 0.16, min(2.4, s * 0.72))] },
+      ];
+      const pageOf = (i, seconds, o) => Object.assign({ segmentId: String(i), scene: STORY[i].scene, seconds, beats: STORY[i].beats(seconds), camera: STILL, transition: 'fade' }, o);
+      const LOOP = shot('cat-walk', [act('enter', 0, 4.2, { from: 'left', to: 'out-right' })], { seconds: 4.2 }); // 从左边走进来、右边走出去，首尾接得上
+
+      const conclude = (id, parts, subBadge) => new SD.FocalConclusionCard({ container: $(id), visible: true, parts, subBadge });
+      const hl = (text, tone) => ({ hl: true, text, tone });
+
+      /* 翻面卡：正面是比喻，背面才是名词 */
+      function turnCard(o, done) {
+        const face = (cls, ...kids) => h('span', { className: cls }, ...kids);
+        const b = h('button', { type: 'button', className: 'l3-turn', style: `--line:${o.line};--tint:${o.tint}`, onclick: () => { b.classList.toggle('is-open'); sync(); if (done) done(b); } },
+          face('is-front', h('img', { src: `./lesson3/icons/${o.icon}.webp`, alt: '' }), h('strong', { textContent: o.front }), o.hint ? h('small', { textContent: o.hint }) : null),
+          face('is-back', h('img', { src: `./lesson3/icons/${o.icon}.webp`, alt: '' }), o.back ? h('strong', { textContent: o.back }) : null, h('em', { textContent: o.text })));
+        const sync = () => { const on = b.classList.contains('is-open'); b.setAttribute('aria-label', on ? `${o.back || o.front}：${o.text}` : `翻开：${o.front}`); b.children[0].setAttribute('aria-hidden', on); b.children[1].setAttribute('aria-hidden', !on); };
+        b.open = (on) => { b.classList.toggle('is-open', on); sync(); }; sync(); return b;
+      }
+
+      /* ================= 第 1 页 · 手翻书 ================= */
+      const WALK = walkShot(170, 800, 3), sheet = document.createElement('canvas'), ghost = document.createElement('canvas');
+      const flip = { i: 0, speed: 0, hold: false, held: false, due: 0, timer: 0 }, spread = { k: 4, on: false, due: 0 };
+      /* 用哪些画：学生挑了哪部动画，就用那部里连着的 40 张；单独打开课件时，用小橘猫走路的 72 张。都是每秒 24 张 */
+      const CAT = { pages: 72, first: 6, spread: 26, skip: 2, loop: 4.2, paint: (c, i) => ST.paintShot(c, WALK, i / 24), sub: '翻一翻这本手翻书，看看小猫怎么走起来', moving: '小猫在走路', walks: '小猫就走起来了' };
+      const asked = new URLSearchParams(location.search), roll = new Image(); // 40 张拼在一张大图里：横 5 竖 8
+      let pics = !/^[a-z]+$/.test(asked.get('film') || '') ? CAT : { pages: 40, first: 0, spread: 8, skip: 1, loop: 2.5, paint: (c, i) => c.getContext('2d').drawImage(roll, (i % 5) * 560, floor(i / 5) * 315, 560, 315, 0, 0, c.width, c.height), sub: `这本手翻书里的画，都来自《${asked.get('title') || '你挑的动画'}》。翻一翻，看它怎么动`, moving: asked.get('say') || '画活过来了', walks: '画就动起来了' };
+      if (pics !== CAT) { roll.src = `./lesson3/films/${asked.get('film')}-flip.webp`; }
+      const rollReady = pics === CAT ? null : roll.decode().catch(() => { pics = CAT; page1.subs[0] = CAT.sub; if (now.slide === 0) enter(0, now.step, true); });
+      const spreadPage = (k) => pics.spread + k * pics.skip; // 摊开的 12 张
+      function drawPage(c, i) {
+        if (!fit(c, 1 / 1.55)) return;
+        const g = c.getContext('2d'), W = c.width, H = c.height, m = W * 0.036, w = round(W - m * 2), hh = round((w * 9) / 16);
+        if (sheet.width !== w || sheet.height !== hh) { sheet.width = w; sheet.height = hh; }
+        pics.paint(sheet, i);
+        g.fillStyle = '#fffdf6'; g.fillRect(0, 0, W, H); g.drawImage(sheet, m, m);
+        g.fillStyle = '#bba87f'; g.font = `800 ${round(H * 0.05)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(i + 1, W * 0.5, (m + hh + H) / 2);
+      }
+      function turnOne(ms) {
+        const leaf = $('flipLeaf'), from = flip.i; flip.i = (from + 1) % pics.pages;
+        if (!quiet && ms > 110) {
+          leaf.hidden = false; drawPage(leaf.firstElementChild, from); leaf.getAnimations().forEach((a) => a.cancel());
+          leaf.animate([{ transform: 'rotateY(0deg)', opacity: 1 }, { transform: 'rotateY(-104deg)', opacity: 1, offset: 0.72 }, { transform: 'rotateY(-150deg)', opacity: 0 }], { duration: ms, easing: 'cubic-bezier(.42,.02,.45,1)' }).onfinish = () => { leaf.hidden = true; };
+        } else leaf.hidden = true;
+        drawPage($('flipUnder'), flip.i); $('flipBook').style.setProperty('--gone', flip.i / pics.pages);
+      }
+      function flipSpeed(v) {
+        flip.speed = v; range($('flipSpeed'), v); $('flipNum').textContent = v;
+        $('flipState').textContent = v === 0 ? '停着看，它只是一张画。' : v < 6 ? '一张一张的，看得见纸在翻。' : v < 12 ? '一跳一跳的，快要连上了。' : `动起来啦！${pics.moving}。`;
+        $('flipState').classList.toggle('is-hot', v >= 12);
+      }
+      $('flipSpeed').addEventListener('input', (e) => flipSpeed(+e.target.value));
+      $('flipBook').addEventListener('pointerdown', () => { clearTimeout(flip.timer); flip.timer = setTimeout(() => { flip.hold = flip.held = true; }, 320); });
+      for (const n of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(n, () => { clearTimeout(flip.timer); flip.hold = false; });
+      $('flipBook').addEventListener('click', () => { if (flip.held) { flip.held = false; return; } flipSpeed(0); if (loaded) turnOne(640); });
+      $('flipBook').addEventListener('contextmenu', (e) => e.preventDefault());
+
+      const sheets = Array.from({ length: 12 }, (_, k) => h('button', { type: 'button', 'aria-label': `第 ${k + 1} 张`, onclick: () => { spread.k = k; playSheets(false); } }, h('canvas')));
+      $('sheets').append(...sheets);
+      $('strip').append(...Array.from({ length: 24 }, () => h('canvas')));
+      function drawOnion() { // 这一张和下一张叠在一起
+        const c = $('onion'), k = min(spread.k, 10); if (!fit(c)) return;
+        pics.paint(c, spreadPage(spread.on ? spread.k : k));
+        sheets.forEach((e, i) => { e.classList.toggle('is-on', i === (spread.on ? spread.k : k)); e.classList.toggle('is-next', !spread.on && i === k + 1); });
+        if (spread.on) return;
+        ghost.width = c.width; ghost.height = c.height; const g = c.getContext('2d');
+        if (pics !== CAT) { pics.paint(ghost, spreadPage(k + 1)); g.globalAlpha = 0.5; g.drawImage(ghost, 0, 0); g.globalAlpha = 1; return; }
+        const a = spreadPage(k) / 24, b = spreadPage(k + 1) / 24; ST.paintCast(ghost, WALK, b);
+        const q = c.width / 1000, A = ST.anchorAt(WALK, 'cat', a), B = ST.anchorAt(WALK, 'cat', b), y = (min(A.top, B.top) - 26) * q;
+        g.globalAlpha = 0.5; g.drawImage(ghost, 0, 0); g.globalAlpha = 1; g.lineWidth = 5 * q; g.lineCap = 'round';
+        g.strokeStyle = '#ff7f73'; g.beginPath(); g.moveTo(A.hx * q, y - 34 * q); g.lineTo(B.hx * q, y - 34 * q); g.stroke();
+        [[A.hx, '#56b4e9'], [B.hx, '#ffb93f']].forEach(([x, color]) => { g.strokeStyle = g.fillStyle = color; g.beginPath(); g.moveTo(x * q, y - 34 * q); g.lineTo(x * q, y + 34 * q); g.stroke(); g.beginPath(); g.arc(x * q, y + 34 * q, 7 * q, 0, 7); g.fill(); });
+      }
+      function playSheets(on) {
+        spread.on = on; spread.due = 0; goBtn('sheetsPlay', on, '把 12 张连着放', '停下来');
+        if (on) { say('onionSay', '每秒放 12 张，', [pics.walks], '。'); if (spread.stop) spread.stop(); spread.stop = run((dt) => { spread.due += dt * 12; if (spread.due >= 1) { spread.k = (spread.k + floor(spread.due)) % 12; spread.due %= 1; } drawOnion(); }); return; }
+        if (spread.stop) { spread.stop(); spread.stop = null; }
+        spread.k = min(spread.k, 10); say('onionSay', `第 ${spread.k + 1} 张和第 ${spread.k + 2} 张叠在一起，`, ['只差这么一小步'], '。'); stills = stills.filter((f) => f !== drawOnion); still(drawOnion);
+      }
+      $('sheetsPlay').addEventListener('click', () => playSheets(!spread.on));
+      const c1 = { t: 0 };
+      const page1 = {
+        subs: [pics.sub, '把挨着的 12 张摊开，挑一张，和它的下一张叠起来看看', '每秒放几十张，眼睛就觉得它在动'],
+        scenes: ['flip', 'spread', 'end'],
+        enter(step, fresh) {
+          if (step === 0) {
+            if (fresh) { flip.i = pics.first; flipSpeed(0); } $('flipLeaf').hidden = true; still(() => drawPage($('flipUnder'), flip.i));
+            run((dt) => { const v = flip.hold ? 9 : flip.speed; $('flipBook').classList.toggle('is-fast', v > 9); if (!v) return; flip.due += dt * v; if (flip.due < 1) return; const n = floor(flip.due); flip.due -= n; flip.i = (flip.i + n - 1) % pics.pages; turnOne(v > 9 ? 0 : min(640, 860 / v)); });
+          }
+          if (step === 1) { if (fresh) spread.k = 4; still(() => sheets.forEach((b, k) => fit(b.firstElementChild) && pics.paint(b.firstElementChild, spreadPage(k)))); playSheets(false); }
+          if (step === 2) { still(() => all('canvas', $('strip')).forEach((c, k) => fit(c) && pics.paint(c, spreadPage(11 - (k % 12))))); idle((dt) => { c1.t = quiet ? pics.loop / 2 : (c1.t + dt) % pics.loop; if (pics === CAT) paint($('s1End'), LOOP, c1.t); else if (fit($('s1End'))) pics.paint($('s1End'), min(39, floor(c1.t * 24))); }); }
+        },
+      };
+      conclude('s1Focal', [hl('快速连着放'), '的很多张画，看起来就是', hl('动画'), '。']);
+
+      /* ================= 第 2 页 · 放录像 / 现场演 ================= */
+      const WORDS = [{ text: '慢慢走', style: 'walk', sec: 3 }, { text: '跳着走', style: 'hop', sec: 3 }, { text: '飞快跑', style: 'run', sec: 1.5 }];
+      const live = { word: 0, S: null, t: 0, n: 0, freeze: true }, tv = $('tv');
+      function rehearse(word) { // 按剧本里的那个词，重新排一遍
+        const w = WORDS[word]; live.word = word; live.t = 0; live.n = 0;
+        live.S = shot('cat-walk', [act('enter', 0.2, w.sec, { from: 'left' })]); live.S.tracks.cat.moves[0].style = w.style;
+      }
+      function together() { rehearse(live.word); live.go = true; tv.currentTime = 0; const p = tv.play(); if (p) p.catch(() => {}); }
+      function drawLive(dt) { if (live.go) live.t += dt; if (live.freeze && live.t >= 3.97) { live.t = 3.97; if (live.go) { live.go = false; if (live.done) live.done(); } } paint($('live'), live.S, live.t); }
+      const REPLY = [['jump', 1, 'hearts'], ['spin', 1.1, 'stars'], ['cheer', 1.5, 'notes']];
+      $('liveBox').addEventListener('click', () => {
+        if (live.step !== 1) return; if (!live.go) { live.go = true; live.t = max(live.t, 0.01); }
+        const [fn, d, fx] = REPLY[live.n++ % 3]; perform(live.S, fn, live.t, d); cheer(live.S, fx, live.t + 0.1, 1.3); say('liveSay', '小猫当场回应你啦！');
+      });
+      $('tvBox').addEventListener('click', () => { if (live.step !== 1) return; const b = $('tvBox'); b.classList.remove('is-nudge'); void b.offsetWidth; b.classList.add('is-nudge'); say('tvSay', '点它也没反应，录像只会照着放。'); });
+      chips($('s2Words'), WORDS.map((w) => w.text), 0, (i) => { mark($('s2Words'), i); const w = $('s2Word'); w.textContent = WORDS[i].text; w.classList.remove('is-new'); void w.offsetWidth; w.classList.add('is-new'); live.word = i; together(); say('s2Say', '右边马上照着新剧本演，左边还是老样子。'); });
+      $('s2Both').addEventListener('click', () => { together(); if (live.step === 0) say('s2Say', '仔细看，有没有哪里不一样？'); });
+      const WHO = [
+        { icon: 'actor', front: '台上的演员', hint: '翻开看看是谁', back: '原画里的角色', text: '一直是画里的那一个，演着演着也不会变样子。', line: '#f8c8c1', tint: '#fff4f2' },
+        { icon: 'script', front: '演员照着演的剧本', hint: '翻开看看是什么', back: '程序', text: '由 AI 来写：谁出场、怎么走、走多快。', line: '#f0d48a', tint: '#fffaea' },
+        { icon: 'liveshow', front: '演出的舞台', hint: '翻开看看在哪里', back: '电脑', text: '照着剧本当场演，每秒演出几十个画面。', line: '#a9d8f3', tint: '#f0f9ff' },
+      ].map((o) => turnCard(o, () => { if (whoCards.every((b) => b.classList.contains('is-open'))) say('s2WhoSay', '剧本改一句，下一场就照着新剧本演，不用全部重来。'); }));
+      const whoCards = WHO; $('s2Who').append(...WHO);
+      const page2 = {
+        subs: ['同一张画，一边放录像，一边现场演', '把剧本里的「慢慢走」换个说法，再点一点两边的小猫', '去看一场现场演出，台上总有这三样', '录像照着放，现场照着演'],
+        scenes: ['pair', 'pair', 'who', 'end'],
+        enter(step, fresh) {
+          live.step = step; live.freeze = step === 0; live.done = null; live.go = false;
+          $('s2Paper').hidden = step !== 1; $('s2Bar').hidden = step > 1; $('s2Say').hidden = step > 1; $('s2Focal').hidden = step !== 3; tv.loop = step === 3;
+          $('s2Both').textContent = step ? '再演一遍' : '两边一起放';
+          if (step === 0) {
+            if (fresh || !live.S) { live.word = 0; rehearse(0); live.t = 3.97; tv.load(); say('s2Say', '按一下，两边一起放。看看有没有哪里不一样？'); say('tvSay', '这段早就录好了'); say('liveSay', '小猫照着剧本，正在演'); }
+            live.done = () => say('s2Say', ['看起来一模一样。'], '那我们改一改剧本，再比一比？'); run(drawLive);
+          }
+          if (step === 1) {
+            if (fresh || !live.S) { rehearse(0); live.t = 3.2; mark($('s2Words'), 0); $('s2Word').textContent = WORDS[0].text; say('tvSay', '点一点左边的小猫'); say('liveSay', '再点一点右边的小猫'); say('s2Say', '先把「慢慢走」换成别的，看看哪边会变。'); }
+            live.go = !quiet; run(drawLive);
+          }
+          if (step === 2 && fresh) { whoCards.forEach((b) => b.open(false)); say('s2WhoSay', '翻开看看，它们在动画里分别是谁。'); if (!quiet) SD.staggerElements(whoCards, { stepMs: 80, retrigger: true }); }
+          if (step === 3) {
+            say('tvSay', '放多少遍都一样'); say('liveSay', '剧本换一句，马上换个演法'); rehearse(0); live.go = !quiet; if (quiet) live.t = 3.2; else { tv.currentTime = 0; const p = tv.play(); if (p) p.catch(() => {}); }
+            run((dt) => { drawLive(dt); if (live.t > WORDS[live.word].sec + 1.1) { rehearse((live.word + 1) % 3); } });
+          }
+        },
+      };
+      conclude('s2Focal', ['视频是', hl('提前录好'), '的，只能照着放；程序动画是照剧本', hl('当场演', 'mint'), '的，可以随时改。'], '这节课用的是程序动画');
+
+      /* ================= 第 3 页 · 说戏 ================= */
+      const svg = (d) => `<svg viewBox="0 0 64 64" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+      const KNOBS = [
+        { id: 'x', name: '位置', ends: '从左到右', c: '#4aa8e0', d: '#2c84b9', rest: 0.5, path: (u) => 0.5 + 0.5 * sin(u * 2 * PI), svg: '<path d="M12 40h28"/><path d="M34 28l12 12-12 12"/><circle cx="18" cy="20" r="5" fill="#fff"/>', text: '小猫换了个地方。' },
+        { id: 'size', name: '大小', ends: '从小到大', c: '#35b795', d: '#218a6e', rest: 0.42, path: (u) => 0.42 + 0.5 * sin(u * 2 * PI) * (u < 0.5 ? 1.1 : 0.8), svg: '<rect x="14" y="34" width="16" height="16" rx="3" fill="#fff"/><path d="M36 14h14v14M50 14L36 28"/>', text: '小猫变大，又变小。' },
+        { id: 'rot', name: '方向', ends: '转一圈', c: '#f0a52e', d: '#c27f12', rest: 0, path: (u) => soft(u), svg: '<path d="M49 32a17 17 0 1 1-5-12"/><path d="M46 10v11H35"/>', text: '小猫转了一圈。' },
+        { id: 'alpha', name: '透明度', ends: '从看不见到看清楚', c: '#8f74e8', d: '#6b50c4', rest: 1, path: (u) => 1 - soft(u * 2.2) + soft(u * 2.2 - 1.2), svg: '<circle cx="24" cy="32" r="14" fill="#fff"/><circle cx="40" cy="32" r="14" stroke-dasharray="4 8"/>', text: '小猫慢慢消失，又慢慢出现。' },
+      ];
+      const knob = Object.fromEntries(KNOBS.map((k) => [k.id, k.rest])), KNOB = shot('cat-moon', [], { mood: 'calm' }), demo = { k: null, u: 0 }, clock3 = { t: 0 };
+      KNOB.tweak = (id, p) => { p.x += (knob.x - 0.5) * 560; p.scale *= lerp(0.42, 1.5, knob.size) ; p.spin += knob.rot * PI * 2; p.alpha *= knob.alpha; };
+      const knobRows = KNOBS.map((k) => {
+        const input = h('input', { type: 'range', className: 'l3-range', min: 0, max: 100, step: 1, 'aria-label': k.name });
+        input.addEventListener('input', () => { demo.k = null; knob[k.id] = input.value / 100; range(input); focusKnob(k, `「${k.name}」在变。`); });
+        const btn = h('button', { type: 'button', 'aria-label': `演示${k.name}`, innerHTML: svg(k.svg), onclick: () => { Object.assign(knob, Object.fromEntries(KNOBS.map((q) => [q.id, q.rest]))); syncKnobs(); demo.k = k; demo.u = 0; focusKnob(k, `「${k.name}」在变，${k.text}`); if (quiet) { knob[k.id] = k.path(0.3); demo.k = null; syncKnobs(); } } });
+        k.row = h('div', { className: 'l3-knob', style: `--c:${k.c};--d:${k.d}` }, btn, h('div', null, h('strong', { textContent: k.name }), h('span', { textContent: k.ends })), input); k.input = input; input.style.setProperty('--c', k.c); return k.row;
+      });
+      $('knobs').append(...knobRows);
+      const syncKnobs = () => KNOBS.forEach((k) => range(k.input, round(knob[k.id] * 100)));
+      const focusKnob = (k, text) => { KNOBS.forEach((q) => q.row.classList.toggle('is-on', q === k)); say('knobSay', text); };
+
+      /* 两面小旗：开头、结尾、几秒，中间让电脑补 */
+      const flag = { a: 180, b: 800, sec: 3, clock: 0, S: null, state: 'ready', ghosts: [] }, SECS = [1, 2, 3, 5];
+      function setFlags() { // 旗子或秒数变了：小猫回到起点等着
+        flag.S = walkShot(flag.a, flag.b, flag.sec, { at: 1e6 }); flag.ghosts = []; flag.state = 'ready';
+        [['flagA', flag.a, '从这里开始'], ['flagB', flag.b, '到这里结束']].forEach(([id, x, t]) => { const e = $(id); e.style.left = x / 10 + '%'; e.classList.remove('is-key'); e.lastElementChild.textContent = t; });
+        goBtn('flagGo', false, '开演');
+      }
+      function playFlags() { const m = flag.S.tracks.cat.moves[0]; flag.ghosts = []; m.t0 = flag.clock; m.t1 = flag.clock + flag.sec; flag.state = 'play'; if (quiet) { m.t0 = -flag.sec; m.t1 = 0; flag.clock = 0.6; } }
+      function drawFlags(c, f, dt) {
+        if (!fit(c)) return; f.clock += dt; const S = f.S, m = S.tracks.cat.moves[0], g = c.getContext('2d'), W = c.width, H = c.height;
+        for (let i = f.ghosts.length; i < 9 && f.state !== 'ready' && f.clock > m.t0 + (f.sec * i) / 8 + 0.01; i++) { const q = h('canvas', { width: W, height: H }); ST.paintCast(q, S, m.t0 + (f.sec * i) / 8); f.ghosts.push(q); }
+        S.hide = () => true; ST.paintShot(c, S, f.clock); S.hide = null;
+        f.ghosts.forEach((q, i) => { g.globalAlpha = i === 0 || i === 8 ? 0.62 : 0.3; g.drawImage(q, 0, 0, W, H); }); g.globalAlpha = 1;
+        if (ghost.width !== W || ghost.height !== H) { ghost.width = W; ghost.height = H; } ST.paintCast(ghost, S, f.clock); g.drawImage(ghost, 0, 0);
+        if (f.state === 'play' && f.clock > m.t1 + 0.35) { f.state = 'done'; if (f.done) f.done(); }
+      }
+      flag.done = () => { $('flagA').lastElementChild.textContent = '开头 · 关键帧'; $('flagB').lastElementChild.textContent = '结尾 · 关键帧'; $('flagA').classList.add('is-key'); $('flagB').classList.add('is-key'); goBtn('flagGo', false, '再演一遍'); say('flagSay', `你只定了开头、结尾和 ${flag.sec} 秒，中间这一串画面都是`, ['电脑自己补出来的'], '。'); };
+      function moveFlag(k, x) { const o = k === 'a' ? flag.b : flag.a; x = clamp(x, 110, 890); if (Math.abs(x - o) < 150) x = o + (x < o ? -150 : 150); if (x < 110 || x > 890) return; flag[k] = x; setFlags(); say('flagSay', '旗子插好了，选好几秒，就可以开演。'); }
+      [['flagA', 'a'], ['flagB', 'b']].forEach(([id, k]) => {
+        const e = $(id); e.addEventListener('pointerdown', (ev) => { e.setPointerCapture(ev.pointerId); e.drag = true; });
+        e.addEventListener('pointermove', (ev) => { if (!e.drag) return; const r = $('flagBox').getBoundingClientRect(); moveFlag(k, ((ev.clientX - r.left) / r.width) * 1000); });
+        for (const n of ['pointerup', 'pointercancel']) e.addEventListener(n, () => { e.drag = false; });
+        e.addEventListener('keydown', (ev) => keepKeys(ev, (dx) => dx && moveFlag(k, flag[k] + dx * 30)));
+      });
+      chips($('flagSecs'), SECS.map((s) => `${s} 秒`), 2, (i) => { flag.sec = SECS[i]; mark($('flagSecs'), i); setFlags(); say('flagSay', `从起点走到终点，用 ${flag.sec} 秒。`); });
+      $('flagGo').addEventListener('click', () => { setFlags(); playFlags(); say('flagSay', '小猫自己把中间的步子走完……'); });
+
+      /* 匀速 / 慢快慢：脚印每隔 0.25 秒留一个 */
+      const lanes = [{ ease: 0, c: '#ff7f73' }, { ease: 1, c: '#35b795' }].map((o, i) => Object.assign(o, { box: $(i ? 'laneB' : 'laneA'), S: null })), race = { clock: 0, state: 'ready' };
+      function paw(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, r * 1.05, r * 0.72, 0, 0, 7); g.fill(); [[0.95, -0.75], [1.3, 0], [0.95, 0.75]].forEach(([a, b]) => { g.beginPath(); g.ellipse(x + a * r * 1.15, y + b * r * 0.92, r * 0.36, r * 0.3, 0, 0, 7); g.fill(); }); }
+      function setLanes() {
+        race.state = 'ready'; lanes.forEach((L) => {
+          const S = (L.S = walkShot(150, 830, 3, { ease: L.ease, at: 1e6 })), T = S.tracks.cat;
+          S.after = (g, W, H, t, v) => { const m = T.moves[0]; for (let i = 0; i <= 12; i++) { const at = m.t0 + i * 0.25; if (t < at) break; const x = T.fx + ST.poseAt(S, 'cat', at + 1e-3).x; paw(g, (x - v.L) * v.k, (T.fy + 38 - v.T) * v.k, 12.5 * v.k, L.c); } };
+        });
+      }
+      function goLanes() { setLanes(); lanes.forEach((L) => { const m = L.S.tracks.cat.moves[0]; m.t0 = quiet ? -3 : race.clock + 0.25; m.t1 = m.t0 + 3; }); if (quiet) race.clock = 0.6; race.state = 'play'; race.end = race.clock + 3.6; say('easeSay', '两边都走 3 秒，每隔一小会儿留下一个脚印。'); }
+      $('easeGo').addEventListener('click', goLanes);
+      all('[data-lane]').forEach((b) => b.addEventListener('click', () => {
+        const i = +b.dataset.lane; lanes.forEach((L, k) => L.box.classList.toggle('is-picked', k === i)); all('[data-lane]').forEach((q) => q.classList.toggle('is-on', q === b));
+        if (i) say('easeSay', '对！真的走路，', ['起步慢，中间快，快到了再慢慢停'], '。'); else say('easeSay', '再看看脚印：每一步都一样快，像被传送带推着。真的走路，', ['起步和停下都会慢一点'], '。');
+      }));
+
+      /* 只说一句「动一动」 / 说清 5 样 */
+      const GUESS = [['原地转圈圈', [act('spin', 0.2, 1.2), act('spin', 1.6, 1.2)]], ['跳个不停', [act('jump', 0.2, 2.6, { times: 3 })]], ['睡着了', [act('sleep', 0.2, 3.6)]], ['一溜烟跑没影了', [act('exit', 0.3, 1.5, { to: 'right' })]], ['打了个大喷嚏', [act('sneeze', 0.2, 2)]], ['越变越小', [act('shrink', 0.3, 1.2), act('shrink', 1.7, 1.2)]]];
+      const vague = { n: 0, S: null, t: 0, order: [3, 0, 2, 4, 1, 5] }, clear = { S: null, t: 0 };
+      const SLOTS = [
+        { label: '谁', c: '#ff7f73', list: ['戴蓝围巾的小猫'] },
+        { label: '怎么动', c: '#4aa8e0', list: ['走', '跳', '跑'] },
+        { label: '从哪儿到哪儿', c: '#35b795', list: ['从左边到右边', '从右边到左边', '从左边到中间'] },
+        { label: '几秒', c: '#f0a52e', list: ['用 3 秒', '用 2 秒', '用 5 秒'] },
+        { label: '先后', c: '#8f74e8', list: ['到了再转一圈', '到了再跳一下', '先点点头再出发'] },
+      ];
+      SLOTS.forEach((s) => {
+        s.i = 0; s.btn = h('button', { type: 'button', textContent: s.list[0], 'aria-label': s.label + '：' + s.list[0], disabled: s.list.length < 2, onclick: () => { s.i = (s.i + 1) % s.list.length; s.btn.textContent = s.list[s.i]; s.btn.setAttribute('aria-label', s.label + '：' + s.list[s.i]); playClear(); } });
+        $('slots').append(h('span', { className: 'l3-slot', style: `--c:${s.c}` }, s.label, s.btn));
+      });
+      function playVague() { const [name, beats] = GUESS[vague.order[vague.n++ % 6]]; vague.S = shot('cat-walk', beats); vague.t = quiet ? 1 : 0; const n = vague.n; if (n < 2) say('vagueSay', '它猜你想看：', [name], '。再说一遍试试？'); else say('vagueSay', '这次变成了：', [name], `。同一句话，说了 ${n} 遍，演了 ${min(n, 6)} 个样。`); }
+      function playClear() {
+        const [, how, where, secs, then] = SLOTS.map((s) => s.i), sec = [3, 2, 5][secs], [a, b] = [[170, 800], [830, 200], [170, 500]][where], first = then === 2 ? 1 : 0.15;
+        const S = (clear.S = walkShot(a, b, sec, { style: ['walk', 'hop', 'run'][how], at: first })); if (then === 2) perform(S, 'nod', 0.1, 0.85); else perform(S, then ? 'jump' : 'spin', first + sec + 0.25, 1.1);
+        clear.t = quiet ? first + sec * 0.6 : 0; say('clearSay', '你怎么说，它就怎么演。', ['再演一遍，还是这样'], '。');
+      }
+      $('vagueGo').addEventListener('click', playVague); $('clearGo').addEventListener('click', playClear);
+      const end3 = { a: 190, b: 800, sec: 3, clock: 0, S: null, state: 'ready', ghosts: [], done: () => later(() => loop3(), 2200) };
+      function loop3() { end3.S = walkShot(end3.a, end3.b, 3, { at: 1e6 }); const m = end3.S.tracks.cat.moves[0]; m.t0 = quiet ? -3 : end3.clock + 0.3; m.t1 = m.t0 + 3; if (quiet) end3.clock = 0.2; end3.ghosts = []; end3.state = 'play'; }
+      const page3 = {
+        subs: ['画面里能变的，主要有这 4 样。拖一拖，看小猫怎么变', '插好起点和终点两面小旗，再选用几秒', '都走 3 秒，脚印却不一样', '同一只小猫，两种说法，各演几遍', '导演说戏，不用一步一步地教'],
+        scenes: ['knobs', 'flags', 'ease', 'ask', 'end'],
+        enter(step, fresh) {
+          if (step === 0) {
+            if (fresh) { KNOBS.forEach((k) => { knob[k.id] = k.rest; k.row.classList.remove('is-on'); }); demo.k = null; say('knobSay', '拖动滑块，或者点一下左边的彩色按钮。'); if (!quiet) SD.staggerElements(knobRows, { stepMs: 70, retrigger: true }); } syncKnobs();
+            run((dt) => { clock3.t += quiet ? 0 : dt; if (demo.k) { demo.u += dt / 2.2; knob[demo.k.id] = clamp(demo.u >= 1 ? demo.k.rest : demo.k.path(demo.u), 0, 1); if (demo.u >= 1) demo.k = null; syncKnobs(); } paint($('knobView'), KNOB, clock3.t); });
+          }
+          if (step === 1) { if (fresh || !flag.S) { setFlags(); say('flagSay', '左右拖动两面小旗，告诉小猫从哪儿走到哪儿。'); } run((dt) => drawFlags($('flagView'), flag, quiet ? 0 : dt)); }
+          if (step === 2) {
+            if (fresh || !lanes[0].S) { setLanes(); lanes.forEach((L) => L.box.classList.remove('is-picked')); all('[data-lane]').forEach((q) => q.classList.remove('is-on')); say('easeSay', '按「一起出发」，看看脚印有什么不一样。'); if (!quiet) later(goLanes, 700); }
+            run((dt) => { race.clock += quiet ? 0 : dt; lanes.forEach((L) => paint($(L.box.id).querySelector('canvas'), L.S, race.clock)); if (race.state === 'play' && race.clock > race.end) { race.state = 'done'; say('easeSay', '一边的脚印', ['一样远'], '，一边', ['两头密、中间宽'], '。哪个更像真的在走？'); } });
+          }
+          if (step === 3) { if (fresh || !vague.S) { vague.n = 0; vague.S = shot('cat-walk'); clear.S = walkShot(170, 800, 3, { at: 1e6 }); vague.t = clear.t = 0; say('vagueSay', '只说「动一动」，它会怎么演？'); say('clearSay', '说清这 5 样，它又会怎么演？点彩色的词可以换。'); } run((dt) => { if (!quiet) { vague.t += dt; clear.t += dt; } paint($('vagueView'), vague.S, vague.t); paint($('clearView'), clear.S, clear.t); }); }
+          if (step === 4) { loop3(); run((dt) => drawFlags($('s3End'), end3, quiet ? 0 : dt)); }
+        },
+      };
+      conclude('s3Focal', ['动就是某样东西', hl('随着时间在变'), '；说清', hl('开头、结尾和用几秒', 'sky'), '，中间交给电脑补。']);
+
+      /* ================= 第 4 页 · 镜头和转场 ================= */
+      const yard = () => shot('cat-yard', [act('look', 1.2, 1.6), act('nod', 4.4, 1), act('sway', 7, 1.8)], { mood: 'warm' }), WHOLE = yard(), VIEW = yard();
+      const FULL = { x: 500, y: 281.25, w: 1000 }, lens = Object.assign({ goal: null, pan: -1, t: 0, seen: new Set() }, { x: 690, y: 250, w: 520 });
+      WHOLE.lens = () => ({ ...FULL }); VIEW.lens = () => ({ x: lens.x, y: lens.y, w: lens.w });
+      function setLens(x, y, w) { lens.w = clamp(w, 260, 1000); const hh = (lens.w * 9) / 16; lens.x = clamp(x, lens.w / 2, 1000 - lens.w / 2); lens.y = clamp(y, hh / 2, 562.5 - hh / 2); const f = $('finder').style; f.width = f.height = lens.w / 10 + '%'; f.left = (lens.x - lens.w / 2) / 10 + '%'; f.top = ((lens.y - hh / 2) / 562.5) * 100 + '%'; }
+      const LENS = {
+        push: { text: ['推近', '：看得清小猫的表情。'], go: () => { const a = ST.anchorAt(WHOLE, 'cat', lens.t); lens.goal = { x: a.hx, y: a.top + 70, w: 330 }; } },
+        pull: { text: ['拉远', '：看得见它在什么地方。'], go: () => { lens.goal = { ...FULL }; } },
+        pan: { text: ['平移', '：像眼睛慢慢扫过整幅画。'], go: () => { lens.goal = null; lens.pan = 0; } },
+      };
+      all('[data-lens]').forEach((b) => b.addEventListener('click', () => {
+        const L = LENS[b.dataset.lens]; lens.pan = -1; L.go(); lens.seen.add(b.dataset.lens); all('[data-lens]').forEach((q) => q.classList.toggle('is-on', q === b));
+        if (lens.seen.size > 2) say('lensSay', [L.text[0]], L.text[1], '画一笔没动，变的是观众看到的范围。'); else say('lensSay', [L.text[0]], L.text[1]);
+        if (quiet) { if (lens.goal) setLens(lens.goal.x, lens.goal.y, lens.goal.w); else setLens(740, 300, 500); lens.goal = null; lens.pan = -1; }
+      }));
+      const finder = $('finder'), grab = {};
+      const freeLens = () => { lens.goal = null; lens.pan = -1; all('[data-lens]').forEach((q) => q.classList.remove('is-on')); say('lensSay', '取景框对准哪里，观众就看到哪里。'); };
+      finder.addEventListener('pointerdown', (e) => { finder.setPointerCapture(e.pointerId); if (lens.w > 940) setLens(lens.x, lens.y, 620); Object.assign(grab, { on: true, x: e.clientX, y: e.clientY, lx: lens.x, ly: lens.y }); freeLens(); });
+      finder.addEventListener('pointermove', (e) => { if (!grab.on) return; const k = 1000 / $('wholeBox').clientWidth; setLens(grab.lx + (e.clientX - grab.x) * k, grab.ly + (e.clientY - grab.y) * k, lens.w); });
+      for (const n of ['pointerup', 'pointercancel']) finder.addEventListener(n, () => { grab.on = false; });
+      finder.addEventListener('keydown', (e) => keepKeys(e, (dx, dy) => { if (lens.w > 940) setLens(lens.x, lens.y, 620); freeLens(); setLens(lens.x + dx * 40, lens.y + dy * 30, lens.w); }));
+
+      const turnStage = stage('turnView'), TURNS = ['cut', 'fade'];
+      const turnFilm = (kind) => ({ bookends: false, shots: [pageOf(0, 2.4), pageOf(2, 3.2, { transition: kind })] });
+      all('[data-turn]').forEach((box) => {
+        const kind = box.dataset.turn, [see, pick] = all('.l3-chip', box);
+        see.addEventListener('click', () => { all('[data-act="see"]').forEach((b) => b.classList.toggle('is-on', b === see)); show(turnStage, turnFilm(kind), quiet ? 3.2 : 0.5, !quiet); });
+        pick.addEventListener('click', () => {
+          all('[data-turn]').forEach((b) => b.classList.toggle('is-picked', b === box)); all('[data-act="pick"]').forEach((b) => b.classList.toggle('is-on', b === pick));
+          if (kind === 'fade') say('turnSay', '前一页慢慢变暗，下一页慢慢亮起，就像天真的黑了。', ['时间、地点变了，用淡出淡入更自然'], '。'); else say('turnSay', '一眨眼就从白天跳到了夜里，观众会愣一下。', ['时间、地点变了，用淡出淡入更自然'], '。');
+        });
+      });
+
+      function paceNote(s) { // 听一听这三页的节奏
+        const quick = s.findIndex((v) => v <= 1), most = max(...s), k = s.indexOf(most);
+        if (quick >= 0) return `第 ${quick + 1} 页只停了 1 秒，还没看清就过去了。`;
+        if (s.every((v) => v === s[0])) return '三页一样长，节奏平平的。最重要的是哪一页？让它多停一会儿。';
+        if (k === 2) return '最后一页停得最久，看得清小猫朝月亮挥手。有快有慢，故事就好看了。';
+        return `第 ${k + 1} 页停得最久。它是这个故事里最重要的一页吗？`;
+      }
+      const pace = { s: [3, 3, 3], stage: stage('paceView', { onTime: () => tellPace(), onEnd: () => { goBtn('paceGo', false, '再放一遍'); say('paceSay', paceNote(pace.s)); } }) };
+      const paceFilm = () => ({ bookends: false, shots: STORY.map((_, i) => pageOf(i, pace.s[i])) });
+      const paceRows = STORY.map((p, i) => {
+        const input = h('input', { type: 'range', className: 'l3-range', min: 1, max: 6, step: 1, value: 3, 'aria-label': `第 ${i + 1} 页停几秒` }), num = h('span', { textContent: '3 秒' }), pic = h('canvas');
+        input.style.setProperty('--c', p.c); range(input);
+        input.addEventListener('input', () => { pace.s[i] = +input.value; num.textContent = `${pace.s[i]} 秒`; range(input); pace.stage.pause(); goBtn('paceGo', false, '放一遍'); tellPace(); say('paceSay', '改好了就放一遍，看看快慢合不合适。'); });
+        return Object.assign(h('div', { className: 'l3-beat', style: `--c:${p.c}` }, pic, h('div', null, h('div', null, h('strong', { textContent: p.name }), num), input)), { pic, input, num });
+      });
+      $('paceRows').append(...paceRows); $('paceTrack').append(...STORY.map((p, i) => h('i', { style: `--c:${p.c}`, textContent: i + 1 })), h('b'));
+      function tellPace() { const sum = pace.s.reduce((a, b) => a + b, 0), box = $('paceTrack'), spot = pace.stage.spot, on = pace.stage.playing && spot ? +spot.segmentId : -1; pace.s.forEach((v, i) => { box.children[i].style.flexGrow = v; }); box.lastElementChild.style.left = clamp(pace.stage.time / sum, 0, 1) * 100 + '%'; paceRows.forEach((r, i) => r.classList.toggle('is-on', i === on)); }
+      $('paceGo').addEventListener('click', () => { if (pace.stage.playing) { pace.stage.pause(); goBtn('paceGo', false, '放一遍'); return; } goBtn('paceGo', true, '', '停一下'); say('paceSay', '边看边想：哪里来不及看清，哪里又太慢？'); show(pace.stage, paceFilm()); });
+      const end4 = stage('s4End', { loop: true });
+      const page4 = {
+        subs: ['镜头像摄影师，想让观众看什么，就把镜头对准那里', '转场像舞台上拉上幕布，换好布景再拉开', '每一页停几秒，故事的快慢就不一样', '演员、镜头、换页，都写进剧本里'],
+        scenes: ['lens', 'turn', 'pace', 'end'],
+        enter(step, fresh) {
+          if (step === 0) {
+            if (fresh) { lens.goal = null; lens.pan = -1; lens.seen.clear(); setLens(690, 250, 520); all('[data-lens]').forEach((q) => q.classList.remove('is-on')); say('lensSay', '拖动取景框，找一找小猫在哪里。'); }
+            run((dt) => {
+              lens.t += quiet ? 0 : dt; if (lens.goal) { const k = 1 - Math.exp(-dt * 4.2), G = lens.goal; setLens(lerp(lens.x, G.x, k), lerp(lens.y, G.y, k), lerp(lens.w, G.w, k)); if (Math.abs(lens.w - G.w) < 1.5 && Math.abs(lens.x - G.x) < 1.5) lens.goal = null; }
+              if (lens.pan >= 0) { lens.pan += dt / 4; const w = lerp(lens.w, 500, min(1, dt * 5)), x = lerp(250, 750, soft(lens.pan)); setLens(lerp(lens.x, x, min(1, dt * 7)), lerp(lens.y, 300, min(1, dt * 5)), w); if (lens.pan >= 1.15) lens.pan = -1; }
+              const t = lens.t % 9.5; paint($('wholeView'), WHOLE, t); paint($('lensView'), VIEW, t);
+            });
+          }
+          if (step === 1) { if (fresh) { all('[data-turn]').forEach((b) => b.classList.remove('is-picked')); all('#turnPicks .l3-chip').forEach((b) => b.classList.remove('is-on')); $('turnSay').textContent = '两种都放一遍，再选一个。'; } show(turnStage, turnFilm('cut'), 1.2, false); }
+          if (step === 2) { if (fresh) { pace.s = [3, 3, 3]; paceRows.forEach((r) => { range(r.input, 3); r.num.textContent = '3 秒'; }); say('paceSay', '拖一拖，给每一页定好停几秒，再放一遍。'); } goBtn('paceGo', false, '放一遍'); still(() => paceRows.forEach((r, i) => paint(r.pic, POSTER[i], 1))); show(pace.stage, paceFilm(), 1, false).then(tellPace); }
+          if (step === 3) show(end4, { bookends: false, shots: [pageOf(0, 4, { camera: [{ move: 'push', target: 'cat', start: 0.4, seconds: 2.6 }] }), pageOf(1, 4.5, { camera: [{ move: 'left', start: 0, seconds: 4.2 }] }), pageOf(2, 5, { camera: [{ move: 'pull', target: 'cat', start: 0.4, seconds: 3 }] })] }, quiet ? 3 : 0, !quiet);
+        },
+      };
+      const POSTER = STORY.map((p) => shot(p.scene, []));
+      conclude('s4Focal', ['导演既要管', hl('演员怎么演'), '，也要管', hl('镜头怎么拍', 'sky'), '、', hl('一页一页怎么接', 'mint'), '。']);
+
+      /* ================= 第 5 页 · 先彩排，再修改 ================= */
+      const FLAWS = [
+        { from: 1.5, text: '第 1 页：镜头推得太近，只剩半张脸' },
+        { from: 0.7, text: '第 2 页：小猫走得太快，一晃就过去了，看不清' },
+        { from: 1.3, text: '第 3 页：小猫挥着手，走出了画面' },
+      ];
+      const spot = { found: [false, false, false], busy: false, stage: stage('spotView', { loop: true }) };
+      const spotFilm = { bookends: false, shots: [
+        { segmentId: '0', scene: 'cat-roof', seconds: 3.8, beats: [act('look', 0.3, 1.4)], camera: STILL, transition: 'fade' },
+        { segmentId: '1', scene: 'cat-yard', seconds: 3.4, beats: [act('enter', 0.7, 0.42, { from: 'right', to: 'out-left' })], camera: STILL, transition: 'fade' },
+        { segmentId: '2', scene: 'cat-moon', seconds: 4, beats: [act('wave', 0.2, 2.4), act('exit', 0.8, 1.7, { to: 'right' })], camera: STILL, transition: 'fade' },
+      ] };
+      function writeLog() { $('spotLog').replaceChildren(...FLAWS.map((f, i) => h('li', { className: spot.found[i] ? 'is-found' : '', textContent: spot.found[i] ? f.text : '还没找到……' }))); }
+      function runSpot(play) {
+        return show(spot.stage, spotFilm, 0, false).then((s) => { // 第 1 页的镜头故意推得太近
+          const S = s.film.shots[0], a = ST.anchorAt(S, 'cat', 0); S.lens = (c, t) => { const q = soft((t - 0.4) / 1.1); return { x: lerp(c.x, a.hx + 92, q), y: lerp(c.y, a.top + 96, q), w: lerp(c.w, 210, q) }; };
+          s.draw(); if (play && s.canvas.clientWidth) s.play();
+        });
+      }
+      $('spotCut').addEventListener('click', () => {
+        const now = spot.stage.spot; if (spot.busy || !now || spot.found.every(Boolean)) return; const i = +now.segmentId, t = now.time, seen = t > FLAWS[i].from, wasOn = spot.stage.playing;
+        spot.stage.pause(); if (SOUND) SOUND.sfx('clap'); spot.busy = true; $('spotShout').hidden = false;
+        const hit = seen && !spot.found[i]; if (hit) spot.found[i] = true; writeLog();
+        const left = spot.found.filter((v) => !v).length;
+        if (!hit) say('spotSay', spot.found[i] ? '这一页的问题已经记下来了，看看别的页。' : '这一页还没演完，再往下看看。'); else if (left) say('spotSay', ['找到了！'], `还有 ${left} 处，接着看。`); else say('spotSay', '3 处都找到了！AI 写剧本时看不到演出来的样子，', ['要播出来，由你来看'], '。');
+        later(() => { $('spotShout').hidden = true; spot.busy = false; if (left && (wasOn || !quiet)) spot.stage.play(); }, hit ? 1300 : 900);
+      });
+
+      const SCRIPT = ['小猫在屋顶上伸个懒腰，用 3 秒', '小猫扛着梯子走过去，用 1 秒', '小猫朝月亮挥挥手，用 3 秒'];
+      const FIX = {
+        none: { rows: SCRIPT, film: [pageOf(0, 3), pageOf(1, 2, { beats: [act('enter', 0, 1, { from: 'right', to: 'out-left' })] }), pageOf(2, 3)] },
+        vague: { rows: ['小猫打了个大喷嚏，用 2 秒', '小猫蹦蹦跳跳过去，用 2 秒', '小猫在草地上睡着了，用 4 秒'], changed: [0, 1, 2], film: [pageOf(0, 2.4, { beats: [act('sneeze', 0.1, 2)] }), pageOf(1, 2.4, { beats: [Object.assign(act('enter', 0, 0.02, { from: 'right', to: 'right' })), act('hop', 0.1, 2, { to: 'left' })] }), pageOf(2, 4, { beats: [act('sleep', 0.1, 3.8)] })] },
+        clear: { rows: [SCRIPT[0], '小猫扛着梯子走过去，用 4 秒', SCRIPT[2]], changed: [1], film: [pageOf(0, 3), pageOf(1, 4.4, { beats: [act('enter', 0.1, 4, { from: 'right', to: 'out-left' })] }), pageOf(2, 3)] },
+      };
+      const fix = { how: 'none', stage: stage('fixView', { onTime: () => lightLine(), onEnd: () => lightLine() }) };
+      const lightLine = () => { const s = fix.stage.playing ? fix.stage.spot : null; all('.l3-line').forEach((r, i) => r.classList.toggle('is-now', !!s && +s.segmentId === i)); };
+      function writeLines() {
+        const F = FIX[fix.how], cls = fix.how === 'clear' ? ' is-fixed' : ' is-changed';
+        $('fixLines').replaceChildren(...F.rows.map((text, i) => { const on = (F.changed || []).includes(i), m = text.match(/^(.*?)(用 \d 秒)$/); return h('div', { className: 'l3-line' + (on ? cls : '') }, h('b', { textContent: `第 ${i + 1} 页` }), h('span', null, m[1], fix.how === 'clear' && on ? h('u', { textContent: m[2] }) : m[2]), h('i', { textContent: fix.how === 'none' ? '' : on ? (fix.how === 'clear' ? '改好了' : '变了') : '没动' })); }));
+        all('[data-fix]').forEach((b) => b.classList.toggle('is-on', b.dataset.fix === fix.how));
+      }
+      all('[data-fix]').forEach((b) => b.addEventListener('click', () => {
+        fix.how = b.dataset.fix; writeLines(); show(fix.stage, { bookends: false, shots: FIX[fix.how].film }, 0, !quiet);
+        if (fix.how === 'clear') say('fixSay', '只有第 2 页的秒数变了，', ['另外两页一个字没动'], '。'); else say('fixSay', '三页全变了，', ['本来演得好好的伸懒腰和挥手也没了'], '。');
+      }));
+
+      const origin = { S: shot('cat-yard', [], { mood: 'warm' }), t: 0 }, ORIGINAL = shot('cat-yard', [], { mood: 'warm' });
+      const TRY = [['变成大块头', 'grow', 1], ['转圈圈', 'spin', 1.2], ['变没了', 'vanish', 0.8], ['打个滚跑掉', 'exit', 1.5]];
+      const freshCopy = () => { origin.S = shot('cat-yard', [], { mood: 'warm' }); origin.t = 0; };
+      chips($('originBar'), TRY.map((x) => x[0]).concat('重新复印一张'), -1, (i) => {
+        mark($('originBar'), i); if (i === TRY.length) { freshCopy(); say('originSay', '原画还在，随时可以再复印一张重新来。'); return; }
+        const [, a, d] = TRY[i]; origin.S = shot('cat-yard', [act(a, 0.15, d, { to: 'left' })], { mood: 'warm' }); origin.t = quiet ? 3 : 0; say('originSay', '动画变了，', ['左边的原画一笔也没动'], '。');
+      });
+      const end5 = stage('s5End', { loop: true });
+      const page5 = {
+        subs: ['正式演出前先彩排。看到不对劲的地方，就喊一声「卡！」', '第 2 页走得太快了，选一句话发给 AI，看看剧本会怎么改', '动画演在复印出来的画上，大胆试，看看左边会不会变', '彩排，修改，再彩排'],
+        scenes: ['spot', 'fix', 'origin', 'end'],
+        enter(step, fresh) {
+          if (step === 0) { $('spotShout').hidden = true; spot.busy = false; if (fresh) { if (now.back) spot.found = [true, true, true]; else spot.found = [false, false, false]; say('spotSay', now.back ? '3 处问题都记下来了。' : '这段动画里藏了 3 处问题，边看边找。'); } writeLog(); runSpot(!quiet && !now.back); }
+          if (step === 1) { if (fresh) { fix.how = 'none'; say('fixSay', '第 2 页只走了 1 秒，来不及看。先发一句话试试。'); } writeLines(); show(fix.stage, { bookends: false, shots: FIX[fix.how].film }, 1, false); }
+          if (step === 2) { if (fresh) { freshCopy(); mark($('originBar'), -1); say('originSay', '挑一个，把右边的动画改得乱七八糟。'); } still(() => paint($('originPic'), ORIGINAL, 0)); run((dt) => { origin.t += quiet ? 0 : dt; paint($('originView'), origin.S, origin.t); }); }
+          if (step === 3) show(end5, { bookends: false, shots: FIX.clear.film }, quiet ? 5.4 : 3.6, !quiet);
+        },
+      };
+      conclude('s5Focal', ['先', hl('彩排找问题'), '，', hl('一次只改一处', 'sky'), '，', hl('原画始终保留', 'mint'), '。']);
+
+      /* ================= 第 6 页 · 收束 ================= */
+      const FILM = {
+        opening: { over: '造梦片场 出品', title: '小橘猫摘月亮', lines: ['一本三页的小绘本', '导演　全班同学'] }, ending: { over: '谢谢观看', title: '小橘猫摘月亮', lines: ['下一部，由你来导演'] },
+        shots: [pageOf(0, 5.2, { camera: [{ move: 'push', target: 'cat', start: 0.6, seconds: 3.6, amount: 'small' }], mood: 'sunny' }), pageOf(1, 5.4, { mood: 'warm' }), pageOf(2, 7, { camera: [{ move: 'pull', target: 'cat', start: 1, seconds: 4 }], mood: 'calm', effects: [{ type: 'stars', at: 'all', start: 2, seconds: 4 }] })].map((s, i) => Object.assign(s, { captions: [STORY[i].caption] })),
+      };
+      const showStage = stage('showView', { sound: true, captions: true, onEnd: () => goBtn('showGo', false, '再演一遍') }), callStage = stage('callView', { loop: true });
+      $('showGo').addEventListener('click', () => { if (showStage.playing) { showStage.pause(); goBtn('showGo', false, '接着演'); return; } goBtn('showGo', true, '', '停一下'); if (showStage.film && showStage.time > 0 && showStage.time !== 1.5 && showStage.time < showStage.duration - 0.05) showStage.play(); else show(showStage, FILM); });
+      const soundLabel = () => { const on = !SOUND.muted; $('showSound').textContent = on ? '声音：开' : '声音：关'; $('showSound').setAttribute('aria-pressed', on); };
+      $('showSound').addEventListener('click', () => { SOUND.muted = !SOUND.muted; soundLabel(); }); soundLabel();
+      const props = [
+        { icon: 'flipbook', front: '手翻书', text: '快速连着放的很多张画，看起来就是动画。', line: '#f0d48a', tint: '#fffaea' },
+        { icon: 'recording', front: '录像和现场演出', text: '录像只能照着放，程序动画照剧本当场演。', line: '#d3c6ea', tint: '#f8f5fd' },
+        { icon: 'megaphone', front: '导演说戏', text: '说清开头、结尾和用几秒，中间电脑来补。', line: '#a9d8f3', tint: '#f0f9ff' },
+        { icon: 'camera', front: '摄影师和换幕布', text: '镜头决定看哪里，转场决定怎么换页。', line: '#a5ddcc', tint: '#effaf6' },
+        { icon: 'clapper', front: '彩排', text: '先找问题，一次只改一处，原画一直留着。', line: '#f8c8c1', tint: '#fff4f2' },
+      ].map((o) => turnCard(o));
+      $('props').append(...props);
+      const page6 = {
+        subs: ['点一点道具，说说它让你想起了什么', '原画放心用，怎么改都不会弄坏它'],
+        titles: ['五样小道具，装下这节课', '轮到你了，小导演'],
+        scenes: ['recap', 'call'],
+        enter(step, fresh) {
+          $('s6Title').textContent = page6.titles[step];
+          if (step === 0) { if (fresh) { props.forEach((b) => b.open(false)); goBtn('showGo', false, '开演《小橘猫摘月亮》'); if (!quiet) SD.staggerElements(props, { stepMs: 75, retrigger: true }); show(showStage, FILM, 1.5, false); } else goBtn('showGo', false, '接着演'); }
+          if (step === 1) show(callStage, { bookends: false, shots: FILM.shots }, 11.2, !quiet); // 从月亮那一页开始
+        },
+      };
+      $('enterBuildBtn').addEventListener('click', () => {
+        if (window.parent !== window) window.parent.postMessage({ type: 'starry-ppt-complete', lesson: 3, action: 'enter-build' }, '*');
+        else SD.showToast('这节课学完啦！回到「造梦片场」，就能把自己的绘本演成动画。', 2800);
+      });
+
+      /* ================= 翻页 ================= */
+      const pages = [page1, page2, page3, page4, page5, page6], now = { slide: 0, step: 0, back: false, asleep: false };
+      function enter(slide, step, fresh) {
+        const p = pages[slide]; now.slide = slide; now.step = step;
+        $(`s${slide + 1}Sub`).textContent = p.subs[step]; SD.StarryDeckEngine.switchScene(document.querySelector(`[data-slide="${slide}"] .sd-stage`), p.scenes[step]);
+        p.enter(step, fresh);
+      }
+      const deck = new SD.StarryDeckEngine({
+        slides: [{ maxStep: 2, shortTitle: '手翻书' }, { maxStep: 3, shortTitle: '录像和现场演' }, { maxStep: 4, shortTitle: '导演说戏' }, { maxStep: 3, shortTitle: '镜头和转场' }, { maxStep: 3, shortTitle: '彩排' }, { maxStep: 1, shortTitle: '去当导演' }],
+        finishLabel: '动手造梦 ›', finishButtonId: 'enterBuildBtn',
+        onStepChange: (slide, step, info) => { now.back = info.prevSlide !== undefined && (slide < info.prevSlide || (slide === info.prevSlide && step < info.prevStep)); enter(slide, step, true); },
+      });
+      deck.registerCleanup(stopAll);
+      window.addEventListener('message', (e) => { if (e.data && e.data.type === 'starry-ppt-pause') { deck.runCleanups(); now.asleep = true; } });
+      for (const n of ['pointermove', 'pointerdown', 'keydown', 'focus']) window.addEventListener(n, () => { if (now.asleep) { now.asleep = false; enter(now.slide, now.step, false); } }, true); // 切回来时接着演
+      let resize = 0; window.addEventListener('resize', () => { clearTimeout(resize); resize = setTimeout(() => { if (!loaded) return; stills.forEach((f) => f()); stages.forEach((s) => s.canvas.clientWidth && !s.playing && s.draw()); }, 150); });
+      Promise.all([...['cat-walk', 'cat-roof', 'cat-yard', 'cat-moon'].map((id) => ST.loadScene(id)), rollReady]).then(() => { loaded = true; }, () => SD.showToast('画面没有加载出来，刷新一下再试试。', 4000));
+    });
+  </script>
+</body>
+</html>

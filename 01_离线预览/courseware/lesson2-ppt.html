@@ -1,0 +1,2746 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>第 2 课 · 做一本自己的原创绘本</title>
+  <link rel="icon" href="./lesson2/assets/s6-card-01.webp" type="image/webp">
+  <link rel="stylesheet" href="./shared/deck-engine.css">
+  <style>
+    /* =================================================================
+     * Lesson 2 Visual System — Restrained Starry Palette + Navy Focal Card
+     * Fits 1440×900, 1280×720 (incl. 69px host header -> 651px), and 390×844
+     * ================================================================= */
+
+    /* Global safety: [hidden] always wins over display:flex/grid */
+    [hidden] {
+      display: none !important;
+    }
+
+    .l2-scene-fill {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.2vh, 12px);
+    }
+
+    /* Compact muted section label */
+    .l2-pill-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: #edf5fc;
+      border: 1px solid #d2e4f4;
+      color: #2f5578;
+      font-size: clamp(12px, 1.05vw, 13.5px);
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .l2-pill-tag.is-blue { background: #e6f4fd; border-color: #9dd1f2; color: #195c88; }
+    .l2-pill-tag.is-mint { background: #e8f8f3; border-color: #9edac8; color: #176651; }
+    .l2-pill-tag.is-gold { background: #fff7df; border-color: #eed283; color: #735208; }
+    .l2-pill-tag.is-coral { background: #fff0ee; border-color: #f3b5ae; color: #9c3a31; }
+
+    /* Shared clean white/soft-blue panel */
+    .l2-box {
+      background: #f8fbff;
+      border: 1.5px solid #dceaf6;
+      border-radius: 18px;
+      padding: clamp(10px, 1.4vh, 14px) clamp(12px, 1.6vw, 16px);
+      display: flex;
+      flex-direction: column;
+      gap: clamp(6px, 1vh, 10px);
+      min-width: 0;
+      min-height: 0;
+    }
+
+    /* Prompt quote strip */
+    .l2-prompt-bar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: clamp(7px, 1.1vh, 10px) 16px;
+      border-radius: 14px;
+      background: #eef6fd;
+      border: 1.5px solid #c9dff2;
+      color: #243b55;
+      font-size: clamp(14px, 1.3vw, 17px);
+      font-weight: 800;
+      text-align: center;
+      flex-wrap: wrap;
+    }
+    .l2-prompt-bar .l2-quote {
+      color: #195c88;
+    }
+
+    /* ---- Slide 1 · Step 0: Flip Sample Book ---- */
+    .l2-s1-intro {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.12fr) minmax(260px, 0.88fr);
+      gap: clamp(14px, 2.2vw, 26px);
+      align-items: center;
+    }
+    .l2-book-flip-wrap {
+      width: 100%;
+      max-width: 560px;
+      margin: 0 auto;
+      aspect-ratio: 4 / 3;
+      max-height: 100%;
+    }
+    .l2-book-card {
+      width: 100%;
+      height: 100%;
+      border: 0;
+      background: transparent;
+      padding: 0;
+      cursor: pointer;
+      font-family: inherit;
+      text-align: left;
+    }
+    .l2-book-card .sd-flip-face {
+      border-radius: 20px;
+      overflow: hidden;
+      border: 2px solid #d2e4f4;
+      box-shadow: 0 12px 28px rgba(36, 59, 85, 0.12);
+      padding: 0;
+      justify-content: flex-start;
+      background: #ffffff;
+    }
+    .l2-book-front {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+    .l2-book-front img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .l2-book-caption {
+      position: absolute;
+      left: 12px;
+      right: 12px;
+      bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1.5px solid #d6e6f4;
+      box-shadow: 0 6px 16px rgba(25, 48, 72, 0.14);
+      backdrop-filter: blur(6px);
+    }
+    .l2-book-caption strong {
+      font-size: clamp(14px, 1.3vw, 17px);
+      color: #243b55;
+      display: block;
+      line-height: 1.2;
+    }
+    .l2-book-caption small {
+      font-size: 12px;
+      font-weight: 700;
+      color: #567089;
+    }
+    .l2-flip-cta {
+      flex: 0 0 auto;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: linear-gradient(180deg, #6bc1f1 0%, #48abe3 100%);
+      color: #fff;
+      font-size: 12.5px;
+      font-weight: 800;
+      white-space: nowrap;
+      box-shadow: 0 3px 0 #2d8ec5;
+    }
+    .l2-book-back {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(160deg, #f4f9fe 0%, #eaf4fc 100%);
+      padding: clamp(18px, 2.6vh, 28px);
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .l2-book-back-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .l2-prompt-quote-box {
+      flex: 1 1 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(14px, 2vh, 22px);
+      border-radius: 16px;
+      background: #ffffff;
+      border: 1.5px solid #cfe2f2;
+      color: #243b55;
+      font-size: clamp(16px, 1.6vw, 22px);
+      font-weight: 800;
+      line-height: 1.5;
+      text-align: center;
+    }
+    .l2-book-back-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 13px;
+      font-weight: 700;
+      color: #35597a;
+    }
+    .l2-s1-side {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(10px, 1.5vh, 16px);
+      justify-content: center;
+    }
+    .l2-s1-question {
+      font-size: clamp(19px, 1.9vw, 26px);
+      font-weight: 900;
+      color: #243b55;
+      line-height: 1.32;
+      margin: 0;
+    }
+    .l2-s1-desc {
+      margin: 0;
+      font-size: clamp(14px, 1.25vw, 16px);
+      font-weight: 600;
+      color: #546b82;
+      line-height: 1.55;
+    }
+    .l2-sample-switcher {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .l2-sample-switcher-label {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #5a748c;
+    }
+    .l2-sample-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .l2-chip-btn {
+      appearance: none;
+      border: 1.5px solid #cfe0ef;
+      background: #f6fafd;
+      color: #2f4963;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 800;
+      padding: 6px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+    }
+    .l2-chip-btn:hover { background: #e8f5fd; border-color: #96ccf0; }
+    .l2-chip-btn.is-active {
+      background: #243b55;
+      border-color: #243b55;
+      color: #ffffff;
+    }
+
+    /* ---- Slide 1 · Step 1+: Search vs AI Gen Compare ---- */
+    .l2-s1-compare {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+      gap: clamp(12px, 1.8vw, 20px);
+      align-items: stretch;
+    }
+    .l2-compare-col {
+      border-radius: 18px;
+      border: 1.5px solid #dceaf6;
+      background: #f8fbff;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .l2-compare-col.is-ai {
+      border-color: #9bd0f2;
+      background: #f4faff;
+    }
+    .l2-col-head {
+      flex: 0 0 auto;
+      padding: 9px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #edf4fa;
+      border-bottom: 1px solid #d8e6f2;
+      font-size: clamp(13.5px, 1.2vw, 15.5px);
+      font-weight: 800;
+      color: #243b55;
+    }
+    .l2-compare-col.is-ai .l2-col-head {
+      background: linear-gradient(90deg, #56b4e9 0%, #3d9fd9 100%);
+      border-bottom-color: #3a97cf;
+      color: #ffffff;
+    }
+    .l2-col-body {
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: clamp(10px, 1.3vh, 14px);
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      justify-content: center;
+    }
+    .l2-search-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: 8px;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+    }
+    .l2-search-tile {
+      position: relative;
+      border-radius: 12px;
+      overflow: hidden;
+      border: 1.5px solid #dbe7f2;
+      background: #eef4f9;
+      min-height: 0;
+    }
+    .l2-search-tile img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .l2-search-tile span {
+      position: absolute;
+      left: 6px;
+      bottom: 6px;
+      padding: 2px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.92);
+      color: #2f4963;
+      font-size: 11.5px;
+      font-weight: 800;
+      box-shadow: 0 2px 6px rgba(24, 42, 64, 0.12);
+    }
+    .l2-ai-canvas {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 0;
+      border-radius: 13px;
+      overflow: hidden;
+      border: 1.5px solid #c5dff3;
+      background: #e9f3fb;
+    }
+    .l2-ai-canvas img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .l2-empty-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 16px;
+      text-align: center;
+      background: #f2f7fc;
+      z-index: 4;
+    }
+    .l2-empty-overlay[hidden] { display: none !important; }
+    .l2-empty-overlay p {
+      margin: 0;
+      font-size: clamp(13px, 1.15vw, 15px);
+      font-weight: 700;
+      color: #556e87;
+      line-height: 1.4;
+    }
+    .l2-ai-note {
+      position: absolute;
+      left: 10px;
+      bottom: 10px;
+      z-index: 5;
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.94);
+      border: 1px solid #cce2f3;
+      color: #1d577d;
+      font-size: 12px;
+      font-weight: 800;
+      box-shadow: 0 3px 10px rgba(25, 48, 72, 0.14);
+    }
+    .l2-metaphor-bar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding: clamp(7px, 1.1vh, 10px) 16px;
+      border-radius: 14px;
+      background: #f2f8fd;
+      border: 1.5px solid #cde1f2;
+      color: #243b55;
+      font-size: clamp(13.5px, 1.25vw, 16px);
+      font-weight: 700;
+    }
+    .l2-concept-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 12px;
+      border-radius: 999px;
+      background: #2f96d1;
+      color: #ffffff;
+      font-size: clamp(13px, 1.15vw, 14.5px);
+      font-weight: 900;
+      white-space: nowrap;
+    }
+
+    /* ---- Slide 2 · Denoise + 3 Random Cats ---- */
+    .l2-s2-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.06fr) minmax(0, 0.94fr);
+      gap: clamp(12px, 1.8vw, 22px);
+      align-items: stretch;
+    }
+    .l2-s2-grid > * {
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    #s2DenoiseMount {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .l2-s2-metaphor-card {
+      flex: 1 1 auto;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: clamp(10px, 1.5vh, 14px);
+      padding: clamp(16px, 2.2vh, 24px);
+      border-radius: 18px;
+      background: #f5f9fd;
+      border: 1.5px solid #d5e6f4;
+    }
+    .l2-s2-metaphor-card h3 {
+      margin: 0;
+      font-size: clamp(19px, 1.85vw, 24px);
+      font-weight: 900;
+      color: #243b55;
+    }
+    .l2-s2-metaphor-card p {
+      margin: 0;
+      font-size: clamp(14.5px, 1.3vw, 17px);
+      font-weight: 600;
+      color: #46607a;
+      line-height: 1.58;
+    }
+    .l2-rand-panel {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.2vh, 12px);
+      min-height: 0;
+    }
+    .l2-rand-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 14px;
+      background: #edf5fc;
+      border: 1.5px solid #cfe2f2;
+      flex-wrap: wrap;
+    }
+    .l2-rand-top span {
+      font-size: clamp(13px, 1.15vw, 15px);
+      font-weight: 800;
+      color: #243b55;
+    }
+    .l2-rand-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: clamp(8px, 1vw, 12px);
+      align-items: start;
+      align-content: center;
+    }
+    .l2-rand-slot {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-height: 0;
+    }
+    .l2-rand-badge {
+      align-self: center;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: #e9f3fb;
+      border: 1px solid #cce0f1;
+      color: #2b4c6b;
+      font-size: 12px;
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .l2-rand-frame {
+      position: relative;
+      flex: 0 0 auto;
+      aspect-ratio: 1 / 1;
+      width: 100%;
+      max-height: clamp(140px, 24vh, 210px);
+      margin: 0 auto;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid #d2e3f2;
+      background: #eef4f9;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .l2-rand-frame img {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .l2-rand-frame .l2-rand-noise {
+      opacity: 0;
+      z-index: 2;
+      transition: opacity 240ms ease;
+    }
+    .l2-rand-frame .l2-rand-noise.is-flashing {
+      opacity: 1;
+    }
+    .l2-rand-frame .l2-rand-final {
+      opacity: 0;
+      z-index: 3;
+      transition: opacity 420ms ease;
+    }
+    .l2-rand-frame.is-filled .l2-rand-final {
+      opacity: 1;
+    }
+    .l2-rand-wait {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: #6b849b;
+      text-align: center;
+      padding: 8px;
+      z-index: 1;
+    }
+    .l2-rand-cap {
+      font-size: 12px;
+      font-weight: 700;
+      color: #536c84;
+      text-align: center;
+      min-height: 16px;
+    }
+
+    /* ---- Slide 3 · Prompt Builder + 4 Styles + Counterexample ---- */
+    .l2-s3-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(290px, 0.92fr);
+      gap: clamp(12px, 1.8vw, 22px);
+      align-items: stretch;
+    }
+    .l2-s3-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+    }
+    .l2-s3-canvas {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 0;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 2px solid #d2e3f2;
+      background: #edf5fc;
+    }
+    .l2-s3-canvas img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .l2-s3-thumbs {
+      flex: 0 0 auto;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 7px;
+    }
+    .l2-thumb-btn {
+      appearance: none;
+      border: 2px solid #d7e5f2;
+      background: #f5f9fd;
+      border-radius: 11px;
+      padding: 3px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      font-family: inherit;
+      transition: border-color 140ms ease, transform 120ms ease, background 140ms ease;
+      position: relative;
+    }
+    .l2-thumb-btn img {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      object-fit: cover;
+      border-radius: 7px;
+      display: block;
+    }
+    .l2-thumb-btn span {
+      font-size: 11px;
+      font-weight: 800;
+      color: #46607a;
+      text-align: center;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      padding: 0 2px 1px;
+    }
+    .l2-thumb-btn.is-locked {
+      border-style: dashed;
+      background: #f3f7fb;
+      opacity: 0.7;
+    }
+    .l2-thumb-btn.is-active {
+      border-color: #3f9fd8;
+      background: #e9f5fd;
+      box-shadow: 0 0 0 2px rgba(86, 180, 233, 0.25);
+    }
+    .l2-s3-right {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: clamp(8px, 1.1vh, 12px);
+      min-height: 0;
+    }
+    .l2-s3-pane {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(7px, 1vh, 10px);
+      height: 100%;
+      justify-content: center;
+      min-height: 0;
+    }
+    .l2-s3-pane[hidden] { display: none !important; }
+    .l2-analogy-mini {
+      padding: 9px 13px;
+      border-radius: 14px;
+      background: #f2f8fd;
+      border: 1.5px solid #d2e4f4;
+      font-size: clamp(12.5px, 1.1vw, 14px);
+      font-weight: 700;
+      color: #314e6b;
+      line-height: 1.45;
+    }
+    .l2-block-list {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(6px, 0.9vh, 8px);
+    }
+    .l2-block-btn {
+      appearance: none;
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: clamp(8px, 1.2vh, 11px) 13px;
+      border-radius: 13px;
+      border: 1.5px solid #d5e4f1;
+      background: #ffffff;
+      color: #243b55;
+      font-family: inherit;
+      font-size: clamp(13.5px, 1.18vw, 15.5px);
+      font-weight: 800;
+      cursor: pointer;
+      text-align: left;
+      transition: transform 120ms ease, border-color 150ms ease, background 150ms ease, box-shadow 150ms ease;
+    }
+    .l2-block-btn:hover { border-color: #93cbf0; }
+    .l2-block-btn.is-on {
+      background: #ecf7fe;
+      border-color: #56b4e9;
+      box-shadow: 0 3px 10px rgba(86, 180, 233, 0.14);
+    }
+    .l2-block-btn.is-on.t-gold { background: #fff9e8; border-color: #e6c665; }
+    .l2-block-btn.is-on.t-mint { background: #eaf9f4; border-color: #6bc9ae; }
+    .l2-block-btn.is-on.t-slate { background: #eef3f9; border-color: #8ba8c4; }
+    .l2-block-role {
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e9f2f9;
+      color: #365a7b;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .l2-sentence-box {
+      padding: 9px 12px;
+      border-radius: 13px;
+      background: #f4f9fe;
+      border: 1.5px solid #cde1f2;
+      font-size: clamp(13px, 1.15vw, 14.5px);
+      font-weight: 700;
+      color: #243b55;
+      line-height: 1.45;
+    }
+    .l2-style-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .l2-style-btn {
+      appearance: none;
+      border: 1.5px solid #d5e4f1;
+      background: #ffffff;
+      border-radius: 13px;
+      padding: 10px 10px;
+      font-family: inherit;
+      color: #243b55;
+      font-size: clamp(12.5px, 1.1vw, 14px);
+      font-weight: 800;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      text-align: left;
+      transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+    }
+    .l2-style-btn:hover { border-color: #8ec9ee; background: #f5fbff; }
+    .l2-style-btn.is-active {
+      border-color: #2f96d1;
+      background: #e8f5fe;
+      box-shadow: 0 0 0 2px rgba(86, 180, 233, 0.24);
+    }
+    .l2-star-mark {
+      font-size: 11px;
+      font-weight: 800;
+      color: #8a5e00;
+      background: #fff2c4;
+      border: 1px solid #eccd6a;
+      padding: 1px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+
+    /* Slide 3 · Step 2: Counterexample ("不要戴帽子") */
+    .l2-s3-neg {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(270px, 0.88fr) minmax(0, 1.12fr);
+      gap: clamp(14px, 2vw, 24px);
+      align-items: center;
+    }
+    .l2-neg-card {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(10px, 1.4vh, 14px);
+    }
+    .l2-neg-prompt {
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: #f5f9fd;
+      border: 1.5px solid #cfe2f2;
+      font-size: clamp(17px, 1.65vw, 22px);
+      font-weight: 900;
+      color: #243b55;
+      line-height: 1.45;
+      text-align: center;
+    }
+    .l2-neg-prompt .is-bad {
+      background: #ffe8e5;
+      color: #a8372e;
+      padding: 2px 8px;
+      border-radius: 8px;
+      border: 1px solid #f2b4ae;
+    }
+    .l2-neg-prompt .is-good {
+      background: #e4f8f1;
+      color: #136850;
+      padding: 2px 8px;
+      border-radius: 8px;
+      border: 1px solid #8bd6be;
+    }
+    .l2-neg-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      max-height: 100%;
+      margin: 0 auto;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 2px solid #d5e5f3;
+      background: #eef5fb;
+    }
+    .l2-neg-frame img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    /* ---- Slide 4 · Reference Consistency + Category Sort ---- */
+    .l2-s4-stack {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: clamp(8px, 1.2vh, 12px);
+      justify-content: center;
+    }
+    .l2-s4-band {
+      border-radius: 16px;
+      border: 1.5px solid #dceaf6;
+      background: #f8fbff;
+      padding: clamp(8px, 1.2vh, 12px) clamp(10px, 1.4vw, 14px);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .l2-s4-band.is-bad {
+      background: #fff7f6;
+      border-color: #f0cbc6;
+    }
+    .l2-s4-band.is-good {
+      background: #f3fbf8;
+      border-color: #a8decb;
+    }
+    .l2-s4-band-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .l2-s4-ref-layout {
+      display: grid;
+      grid-template-columns: minmax(112px, 0.28fr) auto minmax(0, 1fr);
+      gap: clamp(8px, 1.2vw, 14px);
+      align-items: center;
+    }
+    .l2-ref-arrow {
+      font-size: 22px;
+      font-weight: 900;
+      color: #6ab5df;
+      text-align: center;
+    }
+    .l2-ref-thumb {
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      border-radius: 10px;
+      object-fit: cover;
+      display: block;
+      border: 1.5px solid #e7c96d;
+    }
+    .l2-s4-sort-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .l2-s4-sort-wrap .sd-sort-pool.is-pills {
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      max-width: none;
+    }
+    .l2-s4-sort-wrap .sd-sort-item.is-pill {
+      justify-content: center;
+      min-height: 48px;
+      padding: 8px 10px;
+    }
+    .l2-s4-sort-wrap .sd-sort-zone {
+      min-height: clamp(110px, 18vh, 152px);
+    }
+
+    /* ---- Slide 5 · Flaw Inspection ---- */
+    .l2-s5-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(0, 1.24fr) minmax(270px, 0.86fr);
+      gap: clamp(12px, 1.8vw, 22px);
+      align-items: center;
+      overflow: hidden;
+    }
+    .l2-s5-left {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 0;
+      height: 100%;
+      justify-content: center;
+      overflow: hidden;
+    }
+    .l2-s5-left .sd-inspect-board {
+      width: 100%;
+      max-width: 580px;
+      height: auto;
+      max-height: 100%;
+      aspect-ratio: 4 / 3;
+      margin: 0 auto;
+    }
+    .l2-mode-switch {
+      display: inline-flex;
+      align-self: center;
+      padding: 3px;
+      border-radius: 999px;
+      background: #e7f0f8;
+      border: 1.5px solid #cfe0ef;
+      gap: 3px;
+    }
+    .l2-mode-switch button {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      color: #46607a;
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 800;
+      padding: 5px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .l2-mode-switch button.is-active {
+      background: #243b55;
+      color: #ffffff;
+    }
+    .l2-check-list {
+      display: flex;
+      flex-direction: column;
+      gap: clamp(7px, 1.1vh, 10px);
+    }
+    .l2-check-card {
+      border-radius: 14px;
+      border: 1.5px dashed #c8daea;
+      background: #f5f9fd;
+      padding: clamp(9px, 1.3vh, 12px) 14px;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      transition: background 220ms ease, border-color 220ms ease, box-shadow 220ms ease;
+    }
+    .l2-check-card.is-found {
+      border-style: solid;
+      border-color: #8fd2be;
+      background: #f2fbf7;
+      box-shadow: 0 4px 12px rgba(45, 138, 112, 0.08);
+    }
+    .l2-check-num {
+      flex: 0 0 auto;
+      width: 26px;
+      height: 26px;
+      border-radius: 50%;
+      background: #dbe6f0;
+      color: #566e85;
+      font-size: 13px;
+      font-weight: 900;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .l2-check-card.is-found .l2-check-num {
+      background: #ff6b60;
+      color: #ffffff;
+    }
+    .l2-check-body strong {
+      display: block;
+      font-size: clamp(13.5px, 1.2vw, 15.5px);
+      color: #243b55;
+      line-height: 1.25;
+    }
+    .l2-check-body p {
+      margin: 3px 0 0;
+      font-size: clamp(12px, 1.05vw, 13.5px);
+      font-weight: 600;
+      color: #4f6a84;
+      line-height: 1.4;
+    }
+
+    /* ---- Slide 6 · Review 4 Cards + CTA ---- */
+    .l2-s6-grid {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: minmax(220px, 0.56fr) minmax(0, 1fr);
+      gap: clamp(14px, 2vw, 24px);
+      align-items: stretch;
+    }
+    .l2-s6-book {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: clamp(12px, 1.6vh, 18px);
+      border-radius: 18px;
+      background: #f6fafe;
+      border: 1.5px solid #d7e6f3;
+      text-align: center;
+    }
+    .l2-s6-book img {
+      width: min(210px, 100%);
+      aspect-ratio: 1 / 1;
+      object-fit: cover;
+      border-radius: 16px;
+      border: 2px solid #d2e4f4;
+      box-shadow: 0 10px 24px rgba(36, 59, 85, 0.12);
+    }
+    .l2-s6-book strong {
+      font-size: clamp(15px, 1.4vw, 18px);
+      color: #243b55;
+    }
+    .l2-s6-cards {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      gap: clamp(10px, 1.4vw, 14px);
+      min-height: 0;
+    }
+    .l2-rev-card {
+      appearance: none;
+      border: 1.5px solid #d6e5f2;
+      background: #f9fcff;
+      border-radius: 18px;
+      padding: clamp(10px, 1.5vh, 16px) 14px;
+      cursor: pointer;
+      font-family: inherit;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      gap: 6px;
+      position: relative;
+      transition: transform 160ms var(--sd-ease), border-color 160ms ease, background 160ms ease, box-shadow 160ms ease;
+    }
+    .l2-rev-card:hover {
+      transform: translateY(-2px);
+      border-color: #93cbf0;
+      box-shadow: 0 8px 20px rgba(45, 79, 118, 0.08);
+    }
+    .l2-rev-card.is-checked {
+      background: #f1f9ff;
+      border-color: #56b4e9;
+      box-shadow: 0 0 0 3px rgba(86, 180, 233, 0.18);
+    }
+    .l2-rev-card img {
+      width: clamp(60px, 9.5vh, 88px);
+      height: clamp(60px, 9.5vh, 88px);
+      object-fit: contain;
+    }
+    .l2-rev-card strong {
+      font-size: clamp(15px, 1.4vw, 18.5px);
+      font-weight: 900;
+      color: #243b55;
+    }
+    .l2-rev-card p {
+      margin: 0;
+      font-size: clamp(12.5px, 1.1vw, 14px);
+      font-weight: 700;
+      color: #536c84;
+      line-height: 1.4;
+    }
+    .l2-rev-star {
+      position: absolute;
+      top: 9px;
+      right: 11px;
+      font-size: 12px;
+      font-weight: 800;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #e9f3fb;
+      color: #4f6f8f;
+    }
+    .l2-rev-card.is-checked .l2-rev-star {
+      background: #fff1c2;
+      color: #825800;
+    }
+    .l2-s6-cta-bar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: clamp(10px, 1.5vh, 14px) clamp(16px, 2.2vw, 24px);
+      border-radius: 18px;
+      background: linear-gradient(135deg, #243b55 0%, #1d3249 100%);
+      border: 1.5px solid #355273;
+      color: #ffffff;
+      box-shadow: 0 10px 24px rgba(25, 44, 67, 0.2);
+    }
+    .l2-s6-cta-bar p {
+      margin: 0;
+      font-size: clamp(15px, 1.48vw, 20px);
+      font-weight: 800;
+      line-height: 1.38;
+    }
+    .l2-cta-btn {
+      flex: 0 0 auto;
+      padding: 11px 22px;
+      font-size: clamp(14.5px, 1.3vw, 16.5px);
+      border-radius: 14px;
+    }
+    .l2-cta-btn.is-ready {
+      animation: sdNudgeGlow 1.9s ease-in-out infinite;
+    }
+
+    /* Compact desktop (covers 1280×720 standalone AND 1280×651 under 69px host header) */
+    @media (max-height: 760px) {
+      .l2-scene-fill { gap: 6px; }
+      .l2-prompt-bar { padding: 5px 12px; font-size: 13.5px; }
+      .l2-col-head { padding: 6px 12px; font-size: 13px; }
+      .l2-col-body { padding: 8px; }
+      .l2-metaphor-bar { padding: 5px 12px; font-size: 13px; }
+      .l2-book-flip-wrap { max-width: 470px; }
+      .l2-book-caption { padding: 6px 10px; }
+      .l2-s2-metaphor-card { padding: 12px 16px; gap: 8px; }
+      .l2-s2-metaphor-card h3 { font-size: 18px; }
+      .l2-s2-metaphor-card p { font-size: 13.5px; line-height: 1.45; }
+      .sd-denoise { gap: 5px; }
+      .sd-denoise-viewport { aspect-ratio: auto; height: 270px; max-height: 270px; flex: 0 0 auto; }
+      .sd-denoise-controls { gap: 4px; }
+      .sd-denoise-track { height: 18px; }
+      .sd-denoise-thumb { width: 28px; height: 28px; }
+      .l2-s2-grid .l2-box { padding: 9px 12px; }
+      .l2-rand-frame { aspect-ratio: 1 / 1; max-height: 168px; }
+      .l2-analogy-mini { padding: 6px 10px; font-size: 12px; line-height: 1.35; }
+      .l2-block-btn { padding: 6px 10px; font-size: 13px; }
+      .l2-sentence-box { padding: 6px 10px; font-size: 12.5px; }
+      .l2-s3-thumbs { gap: 5px; }
+      .l2-s4-stack { gap: 6px; }
+      .l2-s4-band { padding: 6px 10px; gap: 5px; }
+      .l2-s4-band .sd-spread-card { aspect-ratio: 16 / 9; max-height: 134px; }
+      .l2-s4-ref-layout { grid-template-columns: minmax(96px, 0.24fr) auto minmax(0, 1fr); gap: 8px; }
+      .l2-ref-thumb { aspect-ratio: 16 / 9; max-height: 105px; }
+      .l2-s4-sort-wrap .sd-sort-zone { min-height: 98px; }
+      .l2-s5-left .sd-inspect-board { width: min(100%, 520px); max-width: 520px; max-height: none; height: auto; aspect-ratio: 4 / 3; }
+      .l2-check-card { padding: 7px 10px; }
+      .l2-check-body strong { font-size: 13px; }
+      .l2-check-body p { font-size: 12px; }
+      .l2-s6-book { padding: 10px; gap: 6px; }
+      .l2-s6-book img { width: min(190px, 100%); }
+      .l2-rev-card { padding: 8px 10px; gap: 4px; }
+      .l2-rev-card img { width: 58px; height: 58px; }
+      .l2-rev-card strong { font-size: 15px; }
+      .l2-rev-card p { font-size: 12px; }
+      .l2-s6-cta-bar { padding: 8px 16px; }
+      .l2-s6-cta-bar p { font-size: 14.5px; }
+      .l2-cta-btn { padding: 8px 18px; font-size: 14px; }
+    }
+
+    @media (max-height: 680px) {
+      .l2-s5-left .sd-inspect-board { width: min(100%, 460px); max-width: 460px; }
+    }
+
+    /* Mobile vertical (390×844) */
+    @media (max-width: 760px) {
+      .l2-s1-intro,
+      .l2-s1-compare,
+      .l2-s2-grid,
+      .l2-s3-grid,
+      .l2-s3-neg,
+      .l2-s5-grid,
+      .l2-s6-grid {
+        grid-template-columns: 1fr;
+      }
+      .l2-s4-ref-layout {
+        grid-template-columns: 1fr;
+      }
+      .l2-ref-arrow { transform: rotate(90deg); }
+      .l2-s4-sort-wrap .sd-sort-pool.is-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .l2-s6-cta-bar { flex-direction: column; text-align: center; }
+      .l2-search-tile { min-height: 110px; }
+      .l2-ai-canvas { min-height: 190px; }
+      .l2-s5-left .sd-inspect-board { width: 100%; }
+      .l2-s3-canvas { aspect-ratio: 16 / 9; }
+      .sd-focal-card { flex-direction: column; align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <!-- Subtle background decorations -->
+  <div class="sd-bg-decor" aria-hidden="true">
+    <div class="sd-bg-cloud" style="top:6%;left:4%;width:150px;height:46px"></div>
+    <div class="sd-bg-cloud" style="top:12%;right:6%;width:170px;height:52px"></div>
+    <div class="sd-bg-star is-yellow" style="top:18%;left:3%;width:16px;height:16px"></div>
+    <div class="sd-bg-star is-blue" style="top:22%;right:4%;width:14px;height:14px"></div>
+    <div class="sd-bg-star is-mint" style="bottom:18%;left:5%;width:15px;height:15px"></div>
+    <div class="sd-bg-star is-purple" style="bottom:14%;right:5%;width:16px;height:16px"></div>
+    <div class="sd-bg-dot" style="top:40%;left:2%;width:8px;height:8px"></div>
+    <div class="sd-bg-dot" style="top:60%;right:3%;width:10px;height:10px"></div>
+  </div>
+
+  <div class="sd-app">
+    <main class="sd-deck" id="l2Deck">
+
+      <!-- =============================================================
+           SLIDE 1 · 你选的这本绘本，是怎么画出来的？（文生图）
+           ============================================================= -->
+      <section class="sd-slide is-active" data-slide="0" aria-labelledby="s1Title">
+        <header class="sd-header">
+          <h1 class="sd-title" id="s1Title">你选的这本绘本，是怎么画出来的？</h1>
+          <p class="sd-subtitle" id="s1Subtitle">先翻开样书看看背后藏着什么秘密</p>
+        </header>
+
+        <div class="sd-stage" id="s1Stage">
+          <!-- Step 0: Flip Sample Book -->
+          <div class="sd-scene is-active" data-scene="intro">
+            <div class="l2-s1-intro">
+              <div class="l2-book-flip-wrap">
+                <button type="button" class="sd-flip-scene l2-book-card" id="s1BookCard" aria-pressed="false" aria-label="翻面查看画这页用的话">
+                  <div class="sd-flip-inner">
+                    <div class="sd-flip-face sd-flip-front l2-book-front">
+                      <img id="s1BookCover" src="../picturebook/dino/cover.webp" alt="《恐龙的冰淇淋店》封面">
+                      <div class="l2-book-caption">
+                        <div>
+                          <strong id="s1BookTitle">《恐龙的冰淇淋店》</strong>
+                          <small id="s1BookStyle">温暖手绘童话风</small>
+                        </div>
+                        <span class="l2-flip-cta sd-nudge-glow">翻面看背后的话 ↻</span>
+                      </div>
+                    </div>
+                    <div class="sd-flip-face sd-flip-back l2-book-back">
+                      <div class="l2-book-back-head">
+                        <span class="l2-pill-tag is-blue">画这一页用的那句话</span>
+                        <span class="l2-pill-tag" id="s1BackBookTag">恐龙的冰淇淋店</span>
+                      </div>
+                      <div class="l2-prompt-quote-box">
+                        <span id="s1BackPromptText"></span>
+                      </div>
+                      <div class="l2-book-back-foot">
+                        <span>这几本绘本的每一页，都是 AI 照着一句话画出来的。</span>
+                        <span class="l2-pill-tag is-gold">再点翻回 ↻</span>
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              </div>
+
+              <div class="l2-s1-side">
+                <span class="l2-pill-tag is-gold" style="align-self:flex-start">猜猜看</span>
+                <h2 class="l2-s1-question">这页绘本，是谁画出来的？</h2>
+                <p class="l2-s1-desc">点一下左边的样书卡片，翻面就能看到画这一页时写下的那句话。待会儿我们再用同一句话试试「上网搜图」和「AI 生图」。</p>
+                <div class="l2-sample-switcher">
+                  <span class="l2-sample-switcher-label">切换代表样书看看：</span>
+                  <div class="l2-sample-chips" id="s1SampleChips"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 1–3: Search vs AI Text-to-Image Compare -->
+          <div class="sd-scene" data-scene="compare">
+            <div class="l2-scene-fill">
+              <div class="l2-prompt-bar">
+                <span>同一句话：</span>
+                <span class="l2-quote">“戴厨师帽的小恐龙捧着大碗草莓冰淇淋”</span>
+              </div>
+
+              <div class="l2-s1-compare">
+                <!-- Left: Web search existing photos -->
+                <div class="l2-compare-col">
+                  <div class="l2-col-head">
+                    <span>上网搜图 · 找现成的图</span>
+                    <button type="button" class="sd-btn sd-btn-ghost" id="s1SearchBtn" style="padding:4px 12px;font-size:12.5px">搜一搜</button>
+                  </div>
+                  <div class="l2-col-body">
+                    <div class="l2-search-grid" id="s1SearchGrid">
+                      <div class="l2-search-tile"><img src="./lesson2/assets/s1-search-01.webp" alt="塑料玩具恐龙"><span>塑料玩具恐龙</span></div>
+                      <div class="l2-search-tile"><img src="./lesson2/assets/s1-search-02.webp" alt="真实甜筒照片"><span>真实冰淇淋照片</span></div>
+                      <div class="l2-search-tile"><img src="./lesson2/assets/s1-search-03.webp" alt="路边甜品店招牌"><span>甜品店门头</span></div>
+                      <div class="l2-search-tile"><img src="./lesson2/assets/s1-search-04.webp" alt="简笔画小恐龙"><span>简笔画小恐龙</span></div>
+                    </div>
+                    <div class="l2-empty-overlay" id="s1SearchMask">
+                      <p>如果上网去搜，能找到<br>「戴厨师帽捧大碗草莓冰淇淋的小恐龙」吗？</p>
+                      <button type="button" class="sd-btn sd-btn-blue" id="s1SearchTrigger" style="padding:9px 20px;font-size:14px">搜一搜看结果</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Right: AI Text-to-Image -->
+                <div class="l2-compare-col is-ai">
+                  <div class="l2-col-head">
+                    <span>AI 文生图 · 画出新画面</span>
+                    <button type="button" class="sd-btn sd-btn-ghost" id="s1AiBtn" style="padding:4px 12px;font-size:12.5px;background:rgba(255,255,255,0.92);border-color:rgba(255,255,255,0.85);color:#195c88">让 AI 画一张</button>
+                  </div>
+                  <div class="l2-col-body">
+                    <div class="l2-ai-canvas">
+                      <img id="s1AiImg" class="sd-clip-target" src="./lesson2/assets/s1-ai-gen-dino.webp" alt="AI 照着这句话画出的全新绘本插图">
+                      <div class="sd-scan-overlay" id="s1AiScan"><div class="sd-scan-beam"></div></div>
+                      <div class="sd-gen-shimmer" id="s1AiShimmer" hidden>
+                        <div class="sd-gen-dots"><i></i><i></i><i></i></div>
+                        <span>照着你的话画新图中…</span>
+                      </div>
+                      <span class="l2-ai-note" id="s1AiNote" hidden>照着你的话，画出一张新图</span>
+                      <div class="l2-empty-overlay" id="s1AiMask">
+                        <p>把同一句话交给 AI，<br>它会画出一张什么样的画？</p>
+                        <button type="button" class="sd-btn sd-btn-blue" id="s1AiTrigger" style="padding:9px 20px;font-size:14px">让 AI 画一张 ✨</button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="l2-metaphor-bar" id="s1ConceptBar" hidden>
+                <span>像给一位<strong>画家朋友</strong>讲故事，他听完动笔画，不是去书店找现成的书。</span>
+                <span class="l2-concept-badge">文生图</span>
+              </div>
+
+              <div id="s1FocalMount"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================
+           SLIDE 2 · AI 是怎么一点点画出来的？（生成过程与随机性）
+           ============================================================= -->
+      <section class="sd-slide" data-slide="1" aria-labelledby="s2Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s2Title">AI 是怎么一点点画出来的？</h1>
+          <p class="sd-subtitle" id="s2Subtitle">拖动进度条，像把起雾的玻璃窗慢慢擦干净</p>
+        </header>
+
+        <div class="sd-stage">
+          <div class="l2-scene-fill">
+            <div class="l2-s2-grid">
+              <!-- Left: 5-stage denoise slider -->
+              <div class="l2-box" style="justify-content:center">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <span class="l2-pill-tag is-blue">像擦起雾的玻璃窗</span>
+                  <span style="font-size:12px;font-weight:700;color:#5e768e">拖动滑块看看雪花变清晰</span>
+                </div>
+                <div id="s2DenoiseMount"></div>
+              </div>
+
+              <!-- Right Step 0: Metaphor explanation; Step 1+: 3 random cats -->
+              <div class="l2-s2-metaphor-card" id="s2MetaphorPanel">
+                <span class="l2-pill-tag is-gold" style="align-self:flex-start">先想一想</span>
+                <h3>不是一块一块搭起来，而是整张图一起变清楚</h3>
+                <p><strong>很多 AI 画图工具</strong>会从一团乱糟糟的雪花开始，照着你的话一点点擦，整片景色就像起雾的玻璃窗一样慢慢露出来。</p>
+                <p style="font-size:clamp(13px,1.1vw,14.5px);color:#5e768e">拖动左边进度条，或者点「慢慢擦干净」体验一下吧！</p>
+              </div>
+
+              <div class="l2-box l2-rand-panel" id="s2RandPanel" hidden>
+                <div class="l2-rand-top">
+                  <span>同一句话：<strong>“一只小猫在夜空下看月亮”</strong></span>
+                  <button type="button" class="sd-btn sd-btn-blue" id="s2DrawAgainBtn" style="padding:6px 14px;font-size:13px;border-radius:999px">再画一次 ✨ (0/3)</button>
+                </div>
+                <div class="l2-rand-grid" id="s2RandGrid"></div>
+                <p id="s2RandExplain" hidden style="margin:0;padding:8px 12px;border-radius:12px;background:#eef6fd;border:1px solid #cce0f1;color:#243b55;font-size:clamp(12.5px,1.1vw,14px);font-weight:700;line-height:1.45">
+                  <strong>很多 AI 画图工具</strong>每次开头的雪花不一样，所以同一句话，每次画出来都不一样！
+                </p>
+              </div>
+            </div>
+
+            <div id="s2FocalMount"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================
+           SLIDE 3 · 怎么让 AI 画出我心里想的样子？（图像提示词）
+           ============================================================= -->
+      <section class="sd-slide" data-slide="2" aria-labelledby="s3Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s3Title">怎么让 AI 画出我心里想的样子？</h1>
+          <p class="sd-subtitle" id="s3Subtitle">一块块补上看得见的细节，画面才会越来越贴近你的想法</p>
+        </header>
+
+        <div class="sd-stage">
+          <!-- Step 0 & Step 1: Builder + 4 Style Switch -->
+          <div class="sd-scene is-active" data-scene="builder">
+            <div class="l2-scene-fill">
+              <div class="l2-s3-grid">
+                <div class="l2-s3-left">
+                  <div class="l2-s3-canvas">
+                    <img id="s3MainImg" class="sd-clip-target" src="./lesson2/assets/s3-build-1-cat.webp" alt="提示词逐步丰富的画面演示">
+                    <div class="sd-scan-overlay" id="s3Scan"><div class="sd-scan-beam"></div></div>
+                    <span class="l2-ai-note" id="s3CanvasTag">第 1 阶 · 只说了「谁」</span>
+                  </div>
+                  <div class="l2-s3-thumbs" id="s3ThumbsRow"></div>
+                </div>
+
+                <div class="l2-s3-right">
+                  <!-- Step 0: Prompt Blocks -->
+                  <div id="s3BlocksPanel" class="l2-s3-pane">
+                    <div class="l2-analogy-mini">
+                      像找走丢的小狗：说「很可爱」找不到，说「白毛、黑耳朵、戴红项圈」一眼就认出来！
+                    </div>
+                    <div class="l2-block-list" id="s3BlockList"></div>
+                    <div class="l2-sentence-box" id="s3SentenceBox"></div>
+                  </div>
+
+                  <!-- Step 1: 4 Styles Switch -->
+                  <div id="s3StylesPanel" class="l2-s3-pane" hidden>
+                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                      <span class="l2-pill-tag is-blue">句子不动，只换画风词</span>
+                      <span class="l2-concept-badge">图像提示词</span>
+                    </div>
+                    <div class="l2-sentence-box" id="s3LockedSentence">
+                      固定句子：一只橘色、系蓝围巾的小猫，扛着梯子往前走，在傍晚的院子里
+                    </div>
+                    <div class="l2-style-grid" id="s3StyleGrid"></div>
+                    <p style="margin:0;font-size:12.5px;font-weight:700;color:#4f6a84;line-height:1.45">
+                      说清眼睛看得见的 5 件事：<strong>谁 · 长什么样 · 在干什么 · 在哪儿 · 什么画风</strong>。
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <div id="s3BuilderFocalMount"></div>
+            </div>
+          </div>
+
+          <!-- Step 2 & Step 3: Negative Prompt Counterexample -->
+          <div class="sd-scene" data-scene="neg">
+            <div class="l2-scene-fill">
+              <div class="l2-s3-neg">
+                <div class="l2-neg-card">
+                  <span class="l2-pill-tag is-coral" style="align-self:flex-start">反例小实验</span>
+                  <div class="l2-neg-prompt" id="s3NegPrompt">
+                    一只橘色小猫，<span class="is-bad">不要戴帽子</span>
+                  </div>
+                  <div style="display:flex;gap:10px;flex-wrap:wrap;justify-content:center">
+                    <button type="button" class="sd-btn sd-btn-blue" id="s3NegGenBtn" style="padding:9px 20px;font-size:14.5px">让 AI 画画看 →</button>
+                    <button type="button" class="sd-btn sd-btn-ghost" id="s3PosTryBtn" hidden style="padding:9px 16px;font-size:14px;background:#e8f8f3;border-color:#8adbc7;color:#146850">试试正向说法 ✨</button>
+                  </div>
+                  <div class="l2-box" id="s3NegExplain" hidden>
+                    <strong style="font-size:clamp(14px,1.25vw,16px);color:#9c3a31">咦！怎么反而戴上帽子啦？</strong>
+                    <p style="margin:0;font-size:clamp(13px,1.15vw,14.5px);font-weight:600;color:#445f79;line-height:1.5">
+                      AI 看到「帽子」两个字，反而容易把帽子画出来。把「不要戴帽子」改成<strong>「光着小脑袋、露出尖尖的猫耳朵」</strong>，画面就清爽多啦！
+                    </p>
+                  </div>
+                </div>
+
+                <div class="l2-neg-frame">
+                  <img id="s3NegImg" class="sd-clip-target" src="./lesson2/assets/s3-no-hat-fail.webp" alt="反向说法实验结果">
+                  <div class="sd-scan-overlay" id="s3NegScan"><div class="sd-scan-beam"></div></div>
+                  <span class="l2-ai-note" id="s3NegNote" hidden>戴着红帽子的橘猫</span>
+                  <div class="l2-empty-overlay" id="s3NegMask">
+                    <p>点左边「让 AI 画画看 →」<br>猜猜 AI 会不会听懂「不要戴帽子」？</p>
+                  </div>
+                </div>
+              </div>
+
+              <div id="s3FocalMount"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================
+           SLIDE 4 · 翻到下一页，主角怎么不变样？（参考图与一致性）
+           ============================================================= -->
+      <section class="sd-slide" data-slide="3" aria-labelledby="s4Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s4Title">翻到下一页，主角怎么不变样？</h1>
+          <p class="sd-subtitle" id="s4Subtitle">先试试不给参考图，翻开 3 页会发生什么</p>
+        </header>
+
+        <div class="sd-stage">
+          <!-- Step 0 & Step 1: No-Ref vs With-Ref Spread Flip -->
+          <div class="sd-scene is-active" data-scene="spreads">
+            <div class="l2-scene-fill">
+              <div class="l2-s4-stack">
+                <!-- Band 1: No reference -->
+                <div class="l2-s4-band is-bad">
+                  <div class="l2-s4-band-head">
+                    <span class="l2-pill-tag is-coral">实验一：只说“小橘猫”，不给参考图</span>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span id="s4NoRefBubble" hidden style="font-size:12.5px;font-weight:800;color:#9c3a31">咦？主角每页都换了一只猫！</span>
+                      <button type="button" class="sd-btn sd-btn-ghost" id="s4NoRefFlipBtn" style="padding:4px 12px;font-size:12.5px">翻到下一页 →</button>
+                    </div>
+                  </div>
+                  <div id="s4NoRefMount"></div>
+                </div>
+
+                <!-- Band 2: With reference (unlocked Step 1) -->
+                <div class="l2-s4-band is-good" id="s4RefBand" hidden>
+                  <div class="l2-s4-band-head">
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <span class="l2-pill-tag is-mint">实验二：放入参考图，再翻 3 页</span>
+                      <span class="l2-concept-badge" style="background:#26a082">参考图与一致性</span>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+                      <button type="button" class="sd-btn sd-btn-ghost" id="s4PutRefBtn" style="padding:4px 12px;font-size:12.5px">放入参考图 📌</button>
+                      <button type="button" class="sd-btn sd-btn-blue" id="s4RefGenBtn" disabled style="padding:5px 14px;font-size:12.5px;border-radius:999px">带上参考图，再翻 3 页 →</button>
+                    </div>
+                  </div>
+                  <div class="l2-s4-ref-layout">
+                    <div class="sd-anchor-slot" id="s4AnchorSlot">
+                      <span style="font-size:12px;font-weight:800;color:#7a5800">参考图格子</span>
+                      <p id="s4AnchorHint" style="margin:0;font-size:11.5px;font-weight:700;color:#806417">把第 1 页拖进来<br>或点「放入参考图」</p>
+                      <img id="s4AnchorImg" class="l2-ref-thumb" src="./lesson2/assets/s3-build-4-yard.webp" alt="参考图：系蓝围巾的橘虎斑猫" hidden>
+                    </div>
+                    <div class="l2-ref-arrow" aria-hidden="true">→</div>
+                    <div id="s4RefMount"></div>
+                  </div>
+                </div>
+              </div>
+              <p id="s4AnalogyTip" hidden style="margin:0;text-align:center;font-size:clamp(12.5px,1.15vw,14px);font-weight:700;color:#35597a">
+                像给理发师看照片说「就照这样剪」，比光用嘴说准得多！
+              </p>
+            </div>
+          </div>
+
+          <!-- Step 2 & Step 3: Category Sort Quiz -->
+          <div class="sd-scene" data-scene="sort">
+            <div class="l2-scene-fill">
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap">
+                <span class="l2-pill-tag is-blue">小测验：点选或拖拽，把 5 个词分到两个框</span>
+                <button type="button" class="sd-btn sd-btn-blue" id="s4CheckSortBtn" style="padding:6px 16px;font-size:13.5px;border-radius:999px">核对答案 ✨</button>
+              </div>
+              <div class="l2-s4-sort-wrap" id="s4SortMount"></div>
+              <div id="s4FocalMount"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================
+           SLIDE 5 · AI 画的图能直接用吗？（AI 的局限与人的把关）
+           ============================================================= -->
+      <section class="sd-slide" data-slide="4" aria-labelledby="s5Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s5Title">当一回小编辑：这页绘本能直接装订吗？</h1>
+          <p class="sd-subtitle" id="s5Subtitle">AI 像画得很快但有点马虎的同学，仔细找找 3 处问题吧</p>
+        </header>
+
+        <div class="sd-stage">
+          <div class="l2-scene-fill">
+            <div class="l2-s5-grid">
+              <div class="l2-s5-left">
+                <div class="l2-mode-switch" id="s5ModeSwitch" hidden>
+                  <button type="button" data-mode="flaws" class="is-active">找茬原图</button>
+                  <button type="button" data-mode="fixed">✨ 修好后的装订版</button>
+                </div>
+                <div id="s5InspectMount" style="min-height:0;display:flex;align-items:center;justify-content:center;flex:1 1 auto"></div>
+              </div>
+
+              <div class="l2-box" style="justify-content:space-between;height:100%">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <strong style="font-size:clamp(15px,1.35vw,18px);color:#243b55">小编辑质检单</strong>
+                  <span class="l2-pill-tag is-gold" id="s5FoundCounter">已找到 0 / 3 处</span>
+                </div>
+                <div class="l2-check-list" id="s5CheckList"></div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+                  <span style="font-size:12px;font-weight:700;color:#556e87">不拿现成动画角色 · 不拿同学照片去生成</span>
+                  <button type="button" class="sd-btn sd-btn-ghost" id="s5RevealAllBtn" style="padding:4px 12px;font-size:12.5px">揭晓全部</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="s5FocalMount"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =============================================================
+           SLIDE 6 · 收束，交给实践
+           ============================================================= -->
+      <section class="sd-slide" data-slide="5" aria-labelledby="s6Title" hidden>
+        <header class="sd-header">
+          <h1 class="sd-title" id="s6Title">绘本创作四件法宝，准备画你的故事！</h1>
+          <p class="sd-subtitle">点击卡片点亮已掌握的小星星，一起回到你开课选中的样书</p>
+        </header>
+
+        <div class="sd-stage">
+          <div class="l2-scene-fill">
+            <div class="l2-s6-grid">
+              <div class="l2-s6-book">
+                <img id="s6BookCover" src="../picturebook/dino/cover.webp" alt="开课选中的样书封面">
+                <strong id="s6BookTitle">《恐龙的冰淇淋店》</strong>
+                <span class="l2-pill-tag is-mint">开课看过的样书 · 秘密全解开啦！</span>
+              </div>
+              <div class="l2-s6-cards" id="s6CardsGrid"></div>
+            </div>
+
+            <div class="l2-s6-cta-bar" id="s6CtaBar">
+              <p>现在你已经知道 AI 怎么画绘本，接下来轮到你画自己的故事！</p>
+              <button type="button" class="sd-btn sd-btn-blue l2-cta-btn" id="enterBuildBtn">进入动手创作 →</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Centered Capsule Navigation -->
+    <nav class="sd-nav-wrap" id="sdNav" aria-label="课件翻页导航"></nav>
+  </div>
+
+  <script src="./shared/deck-engine.js" defer></script>
+  <script>
+    (function () {
+      'use strict';
+
+      var SAMPLES = [
+        {
+          id: 'dino',
+          title: '恐龙的冰淇淋店',
+          styleKey: 'warm-handpainted',
+          styleName: '温暖手绘童话风',
+          coverUrl: '../picturebook/dino/cover.webp',
+          prompt: '温暖手绘童话风，戴厨师帽的小恐龙在森林小木屋前，开心捧着一大碗草莓巧克力冰淇淋，旁边围着小兔、松鼠和小熊。'
+        },
+        {
+          id: 'color',
+          title: '偷吃颜色的小怪兽',
+          styleKey: 'warm-handpainted',
+          styleName: '温暖手绘童话风',
+          coverUrl: '../picturebook/color/cover.webp',
+          prompt: '温暖手绘童话风，圆滚滚的小怪兽抱着彩色的画笔罐子，把小镇上的红色屋顶和黄色太阳一口口尝个遍，地上掉满彩色的糖豆。'
+        },
+        {
+          id: 'race',
+          title: '终点线逃跑啦！',
+          styleKey: 'fresh-geometric',
+          styleName: '清新几何版画风',
+          coverUrl: '../picturebook/race/cover.webp',
+          prompt: '清新几何版画风，黑白格子的终点线像丝带一样飘起来往前跑，后面跟着几辆睁着大眼睛的彩色小赛车穿过绿油油的山坡。'
+        },
+        {
+          id: 'sun',
+          title: '太阳今天不上班',
+          styleKey: 'fresh-geometric',
+          styleName: '清新几何版画风',
+          coverUrl: '../picturebook/sun/cover.webp',
+          prompt: '清新几何版画风，圆圆的太阳懒洋洋躲在蓝色云朵后面打哈欠，下面的城市还亮着暖黄色的路灯。'
+        },
+        {
+          id: 'wind',
+          title: '风从图书馆逃跑了',
+          styleKey: 'layered-paper',
+          styleName: '精品立体剪纸风',
+          coverUrl: '../picturebook/wind/cover.webp',
+          prompt: '精品立体剪纸风，一阵调皮的青蓝色微风穿过高高的书架，把几张书页吹成飞舞的小纸船。'
+        },
+        {
+          id: 'alien',
+          title: '全宇宙最失败的外星间谍',
+          styleKey: 'layered-paper',
+          styleName: '精品立体剪纸风',
+          coverUrl: '../picturebook/alien/cover.webp',
+          prompt: '精品立体剪纸风，头上长着小天线的外星间谍歪戴着草帽躲在花坛后面，手里却倒拿着地球地图，模样逗趣又可爱。'
+        },
+        {
+          id: 'court',
+          title: '我被猫告上法庭了！',
+          styleKey: 'cinematic-3d',
+          styleName: '精品3D动画电影风',
+          coverUrl: '../picturebook/court/cover.webp',
+          prompt: '精品3D动画电影风，戴着圆眼镜的橘猫神气地坐在木头桌子后面，爪子拍着小木槌，表情又认真又好笑。'
+        },
+        {
+          id: 'idiom',
+          title: '成语成真啦！',
+          styleKey: 'cinematic-3d',
+          styleName: '精品3D动画电影风',
+          coverUrl: '../picturebook/idiom/cover.webp',
+          prompt: '精品3D动画电影风，古老的成语故事从亮闪闪的书页里跳出来，小狐狸和小兔子睁大眼睛围着会说话的木偶画框开心欢呼。'
+        }
+      ];
+
+      var FEATURED_SAMPLE_IDS = ['dino', 'sun', 'wind', 'court'];
+
+      var STYLES = [
+        { key: 'warm-handpainted', label: '温暖手绘童话风', src: './lesson2/assets/s3-build-4-yard.webp' },
+        { key: 'fresh-geometric', label: '清新几何版画风', src: './lesson2/assets/s3-style-geometric.webp' },
+        { key: 'layered-paper', label: '精品立体剪纸风', src: './lesson2/assets/s3-style-paper.webp' },
+        { key: 'cinematic-3d', label: '精品3D动画电影风', src: './lesson2/assets/s3-style-3d.webp' }
+      ];
+
+      var BUILD_STEPS = [
+        { role: '谁', text: '一只猫', tone: '', src: './lesson2/assets/s3-build-1-cat.webp', tag: '第 1 阶 · 只说了「谁」' },
+        { role: '长什么样', text: '橘色、系蓝围巾', tone: 't-gold', src: './lesson2/assets/s3-build-2-scarf.webp', tag: '第 2 阶 · 加上样貌细节' },
+        { role: '在干什么', text: '扛着梯子往前走', tone: 't-mint', src: './lesson2/assets/s3-build-3-ladder.webp', tag: '第 3 阶 · 加上动作' },
+        { role: '在哪儿', text: '傍晚的院子里', tone: 't-slate', src: './lesson2/assets/s3-build-4-yard.webp', tag: '第 4 阶 · 加上场景氛围' }
+      ];
+
+      var RAND_CATS = [
+        { src: './lesson2/assets/s2-rand-cat-1.webp', title: '第 1 次', cap: '橘猫蹲窗台望弯月' },
+        { src: './lesson2/assets/s2-rand-cat-2.webp', title: '第 2 次', cap: '蓝灰猫趴屋顶看圆月' },
+        { src: './lesson2/assets/s2-rand-cat-3.webp', title: '第 3 次', cap: '奶牛猫草坪仰望满月' }
+      ];
+
+      var FLAWS = [
+        { id: 'paw', num: 1, x: 56.5, y: 44.5, r: 10, title: '多出的爪趾', fixText: '照着原图，只改爪子，其他不动！' },
+        { id: 'sign', num: 2, x: 74.0, y: 40.5, r: 15, title: '画里的乱码字', fixText: '画面交给 AI，文字单独排版！' },
+        { id: 'sticker', num: 3, x: 87.0, y: 84.5, r: 12, title: '现成卡通贴纸', fixText: '主角和道具要原创，不拿现成动画角色，也不拿同学照片去生成！' }
+      ];
+
+      var REVIEW_CARDS = [
+        { id: 't2i', img: './lesson2/assets/s6-card-01.webp', title: '文生图', desc: '搜图找旧图，文生图画新图' },
+        { id: 'rand', img: './lesson2/assets/s6-card-02.webp', title: '随机性', desc: '雪花擦清晰，每次画得都不一样' },
+        { id: 'prompt', img: './lesson2/assets/s6-card-03.webp', title: '图像提示词', desc: '说清看得见的画面，直接说想要什么' },
+        { id: 'ref', img: './lesson2/assets/s6-card-04.webp', title: '参考图与把关', desc: '参考图锁主角，人来检查、字图分开、主角原创' }
+      ];
+
+      function normalizeStyleKey(raw) {
+        if (!raw) return 'warm-handpainted';
+        var s = String(raw).trim();
+        for (var i = 0; i < STYLES.length; i++) {
+          if (STYLES[i].key === s || s.indexOf(STYLES[i].label) !== -1) return STYLES[i].key;
+        }
+        return 'warm-handpainted';
+      }
+
+      function normalizeCoverUrl(url, fallbackId) {
+        var safeId = fallbackId && /^[a-z0-9_-]+$/i.test(String(fallbackId)) ? String(fallbackId) : 'dino';
+        var fallback = '../picturebook/' + safeId + '/cover.webp';
+        if (typeof url !== 'string') return fallback;
+        var trimmed = url.trim();
+        if (!trimmed) return fallback;
+        if (/^(data:|blob:|https?:\/\/|\.\.\/picturebook\/)/i.test(trimmed)) {
+          return trimmed;
+        }
+        if (trimmed.indexOf('./picturebook/') === 0) {
+          return '../' + trimmed.slice(2);
+        }
+        if (trimmed.indexOf('/picturebook/') === 0) {
+          return '..' + trimmed;
+        }
+        if (trimmed.indexOf('picturebook/') === 0) {
+          return '../' + trimmed;
+        }
+        return trimmed;
+      }
+
+      function resolveSample(input) {
+        if (!input) return null;
+        var byId = SAMPLES.find(function (s) { return s.id === input.id; });
+        if (byId) {
+          return Object.assign({}, byId, {
+            title: input.title || byId.title,
+            styleKey: normalizeStyleKey(input.styleKey || byId.styleKey),
+            styleName: input.styleName || byId.styleName,
+            coverUrl: normalizeCoverUrl(input.coverUrl || byId.coverUrl, byId.id)
+          });
+        }
+        if (input.id && input.coverUrl) {
+          return {
+            id: input.id,
+            title: input.title || '原创绘本样书',
+            styleKey: normalizeStyleKey(input.styleKey || input.styleName),
+            styleName: input.styleName || '温暖手绘童话风',
+            coverUrl: normalizeCoverUrl(input.coverUrl, input.id),
+            prompt: '照着这本绘本的画面和主角特征写下的一句话：' + (input.title || '原创绘本') + '。'
+          };
+        }
+        return null;
+      }
+
+      function loadInitialContext() {
+        var params = null;
+        try { params = new URLSearchParams(window.location.search || ''); } catch (e) { params = null; }
+        var urlSampleId = params ? params.get('sample') : '';
+        var urlStyleKey = params ? params.get('style') : '';
+
+        var stored = null;
+        try {
+          var raw = window.sessionStorage.getItem('starry_lesson2_selected_sample');
+          if (raw) stored = JSON.parse(raw);
+        } catch (e) { stored = null; }
+
+        if (stored && (!urlSampleId || stored.id === urlSampleId)) {
+          var fromStore = resolveSample(stored);
+          if (fromStore) {
+            if (urlStyleKey) fromStore.styleKey = normalizeStyleKey(urlStyleKey);
+            return fromStore;
+          }
+        }
+        if (urlSampleId) {
+          var matched = resolveSample({ id: urlSampleId, styleKey: urlStyleKey });
+          if (matched) return matched;
+        }
+        var fallback = Object.assign({}, SAMPLES[0]);
+        if (urlStyleKey) fallback.styleKey = normalizeStyleKey(urlStyleKey);
+        return fallback;
+      }
+
+      function initLesson2() {
+        var SD = window.StarryDeck;
+        var el = SD.el;
+
+        // Preload key swap images to keep transitions crisp
+        [
+          './lesson2/assets/s1-ai-gen-dino.webp',
+          './lesson2/assets/s2-denoise-00.webp',
+          './lesson2/assets/s2-denoise-25.webp',
+          './lesson2/assets/s2-denoise-50.webp',
+          './lesson2/assets/s2-denoise-75.webp',
+          './lesson2/assets/s2-denoise-100.webp',
+          './lesson2/assets/s2-rand-cat-1.webp',
+          './lesson2/assets/s2-rand-cat-2.webp',
+          './lesson2/assets/s2-rand-cat-3.webp',
+          './lesson2/assets/s3-build-1-cat.webp',
+          './lesson2/assets/s3-build-2-scarf.webp',
+          './lesson2/assets/s3-build-3-ladder.webp',
+          './lesson2/assets/s3-build-4-yard.webp',
+          './lesson2/assets/s3-style-geometric.webp',
+          './lesson2/assets/s3-style-paper.webp',
+          './lesson2/assets/s3-style-3d.webp',
+          './lesson2/assets/s3-no-hat-fail.webp',
+          './lesson2/assets/s3-no-hat-pass.webp',
+          './lesson2/assets/s4-noref-p2-white.webp',
+          './lesson2/assets/s4-noref-p3-black.webp',
+          './lesson2/assets/s4-ref-p2-roof.webp',
+          './lesson2/assets/s4-ref-p3-moon.webp',
+          './lesson2/assets/s5-find-flaws.webp',
+          './lesson2/assets/s5-fixed-clean.webp'
+        ].forEach(function (src) {
+          var img = new Image();
+          img.src = src;
+        });
+
+        var selectedSample = loadInitialContext();
+        var s3ActiveStyleKey = normalizeStyleKey(selectedSample.styleKey);
+        var completePosted = false;
+
+        /* -------- Context Sync UI -------- */
+        var s1BookCover = document.getElementById('s1BookCover');
+        var s1BookTitle = document.getElementById('s1BookTitle');
+        var s1BookStyle = document.getElementById('s1BookStyle');
+        var s1BackBookTag = document.getElementById('s1BackBookTag');
+        var s1BackPromptText = document.getElementById('s1BackPromptText');
+        var s1BookCard = document.getElementById('s1BookCard');
+        var s1SampleChips = document.getElementById('s1SampleChips');
+        var s6BookCover = document.getElementById('s6BookCover');
+        var s6BookTitle = document.getElementById('s6BookTitle');
+        var s1Typer = null;
+
+        function syncSampleContext(sample, updateStyle) {
+          selectedSample = sample;
+          if (updateStyle) s3ActiveStyleKey = normalizeStyleKey(sample.styleKey);
+          s1BookCover.src = sample.coverUrl;
+          s1BookCover.alt = '《' + sample.title + '》封面';
+          s1BookTitle.textContent = '《' + sample.title + '》';
+          s1BookStyle.textContent = sample.styleName;
+          s1BackBookTag.textContent = sample.title;
+          s6BookCover.src = sample.coverUrl;
+          s6BookCover.alt = '《' + sample.title + '》封面';
+          s6BookTitle.textContent = '《' + sample.title + '》';
+          if (s1BookCard.classList.contains('is-flipped')) {
+            s1BackPromptText.textContent = sample.prompt;
+          }
+          renderSampleChips();
+          renderS3Styles();
+        }
+
+        function renderSampleChips() {
+          s1SampleChips.innerHTML = '';
+          var visible = SAMPLES.filter(function (sp) {
+            return FEATURED_SAMPLE_IDS.indexOf(sp.id) !== -1;
+          });
+          if (selectedSample && !visible.some(function (sp) { return sp.id === selectedSample.id; })) {
+            visible.push(selectedSample);
+          }
+          visible.forEach(function (sp) {
+            s1SampleChips.appendChild(el('button', {
+              type: 'button',
+              className: 'l2-chip-btn' + (selectedSample.id === sp.id ? ' is-active' : ''),
+              text: sp.title,
+              onClick: function () {
+                if (s1Typer) { s1Typer.cancel(); s1Typer = null; }
+                s1BookCard.classList.remove('is-flipped');
+                s1BookCard.setAttribute('aria-pressed', 'false');
+                syncSampleContext(sp, true);
+              }
+            }));
+          });
+        }
+
+        /* -------- FocalConclusionCards (Deep Navy #243B55) -------- */
+        var s1Focal = new SD.FocalConclusionCard({
+          container: document.getElementById('s1FocalMount'),
+          parts: [
+            { text: '搜图是找' },
+            { text: '已经有的图', hl: true, tone: 'sky' },
+            { text: '，文生图是' },
+            { text: '画一张新的', hl: true },
+            { text: '。' }
+          ],
+          visible: false
+        });
+        var s2Focal = new SD.FocalConclusionCard({
+          container: document.getElementById('s2FocalMount'),
+          parts: [
+            { text: 'AI 每次都会画得不一样，所以可以' },
+            { text: '多画几张挑一张', hl: true },
+            { text: '，也要学会把话说清楚。' }
+          ],
+          visible: false
+        });
+        var s3BuilderFocal = new SD.FocalConclusionCard({
+          container: document.getElementById('s3BuilderFocalMount'),
+          parts: [
+            { text: '提示词要说清：' },
+            { text: '谁 · 样貌 · 动作 · 场景 · 画风', hl: true, tone: 'sky' },
+            { text: '。' }
+          ],
+          visible: false
+        });
+        var s3Focal = new SD.FocalConclusionCard({
+          container: document.getElementById('s3FocalMount'),
+          parts: [
+            { text: '图像提示词要说清' },
+            { text: '看得见的画面', hl: true },
+            { text: '，直接说想要什么，不说空泛的「好看」。' }
+          ],
+          visible: false
+        });
+        var s4Focal = new SD.FocalConclusionCard({
+          container: document.getElementById('s4FocalMount'),
+          parts: [
+            { text: '参考图让' },
+            { text: '主角和画风保持不变', hl: true, tone: 'mint' },
+            { text: '，' },
+            { text: '动作、表情和场景', hl: true, tone: 'sky' },
+            { text: '跟着故事变化。' }
+          ],
+          visible: false
+        });
+        var s5Focal = new SD.FocalConclusionCard({
+          container: document.getElementById('s5FocalMount'),
+          parts: [
+            { text: 'AI 负责画，' },
+            { text: '人负责检查', hl: true },
+            { text: '。图和字分开放，' },
+            { text: '主角要原创', hl: true, tone: 'mint' },
+            { text: '。' }
+          ],
+          visible: false
+        });
+
+        /* -------- Slide 1 State & Interactions -------- */
+        var s1SearchDone = false;
+        var s1AiDone = false;
+        var s1SearchMask = document.getElementById('s1SearchMask');
+        var s1SearchGrid = document.getElementById('s1SearchGrid');
+        var s1AiMask = document.getElementById('s1AiMask');
+        var s1AiShimmer = document.getElementById('s1AiShimmer');
+        var s1AiScan = document.getElementById('s1AiScan');
+        var s1AiImg = document.getElementById('s1AiImg');
+        var s1AiNote = document.getElementById('s1AiNote');
+
+        s1BookCard.addEventListener('click', function () {
+          var nextFlipped = !s1BookCard.classList.contains('is-flipped');
+          s1BookCard.classList.toggle('is-flipped', nextFlipped);
+          s1BookCard.setAttribute('aria-pressed', String(nextFlipped));
+          if (s1Typer) { s1Typer.cancel(); s1Typer = null; }
+          if (nextFlipped) {
+            s1Typer = SD.typewriteText(s1BackPromptText, selectedSample.prompt, {
+              charDelay: 22,
+              schedule: function (fn, ms) { return deck.scheduleTimeout(fn, ms); }
+            });
+          }
+        });
+
+        function triggerS1Search(instant) {
+          s1SearchDone = true;
+          s1SearchMask.hidden = true;
+          var tiles = s1SearchGrid.querySelectorAll('.l2-search-tile');
+          if (!instant && !SD.prefersReducedMotion()) {
+            SD.staggerElements(tiles, { stepMs: 75, retrigger: true });
+          }
+        }
+
+        function triggerS1Ai(instant) {
+          if (s1AiDone && !instant) {
+            // Replay shimmer gently
+          }
+          s1AiDone = true;
+          s1AiMask.hidden = true;
+          if (instant || SD.prefersReducedMotion()) {
+            s1AiShimmer.hidden = true;
+            s1AiScan.classList.remove('is-scanning');
+            s1AiImg.classList.remove('is-clip-hidden', 'is-clip-revealing');
+            s1AiNote.hidden = false;
+            return;
+          }
+          s1AiNote.hidden = true;
+          s1AiImg.classList.add('is-clip-hidden');
+          s1AiShimmer.hidden = false;
+          deck.scheduleTimeout(function () {
+            s1AiShimmer.hidden = true;
+            s1AiScan.classList.remove('is-scanning');
+            void s1AiScan.offsetWidth;
+            s1AiScan.classList.add('is-scanning');
+            s1AiImg.classList.remove('is-clip-hidden');
+            s1AiImg.classList.add('is-clip-revealing');
+            deck.scheduleTimeout(function () {
+              s1AiScan.classList.remove('is-scanning');
+              s1AiNote.hidden = false;
+            }, 520);
+          }, 260);
+        }
+
+        document.getElementById('s1SearchTrigger').addEventListener('click', function () { triggerS1Search(false); });
+        document.getElementById('s1SearchBtn').addEventListener('click', function () { triggerS1Search(false); });
+        document.getElementById('s1AiTrigger').addEventListener('click', function () { triggerS1Ai(false); });
+        document.getElementById('s1AiBtn').addEventListener('click', function () { triggerS1Ai(false); });
+
+        function resetS1() {
+          if (s1Typer) { s1Typer.cancel(); s1Typer = null; }
+          s1BookCard.classList.remove('is-flipped');
+          s1BookCard.setAttribute('aria-pressed', 'false');
+          s1SearchDone = false;
+          s1AiDone = false;
+          s1SearchMask.hidden = false;
+          s1AiMask.hidden = false;
+          s1AiShimmer.hidden = true;
+          s1AiScan.classList.remove('is-scanning');
+          s1AiImg.classList.remove('is-clip-hidden', 'is-clip-revealing');
+          s1AiNote.hidden = true;
+        }
+
+        /* -------- Slide 2 State & Interactions -------- */
+        var s2Denoise = new SD.DenoiseWipeSlider({
+          container: document.getElementById('s2DenoiseMount'),
+          initialValue: 0,
+          cornerTag: '示意画面',
+          leftLabel: '0% 乱糟糟的雪花',
+          midLabel: '50% 轮廓浮现',
+          rightLabel: '100% 清晰画面',
+          frames: [
+            { pct: 0, src: './lesson2/assets/s2-denoise-00.webp' },
+            { pct: 25, src: './lesson2/assets/s2-denoise-25.webp' },
+            { pct: 50, src: './lesson2/assets/s2-denoise-50.webp' },
+            { pct: 75, src: './lesson2/assets/s2-denoise-75.webp' },
+            { pct: 100, src: './lesson2/assets/s2-denoise-100.webp' }
+          ]
+        });
+
+        var s2RandCount = 0;
+        var s2RandGrid = document.getElementById('s2RandGrid');
+        var s2DrawAgainBtn = document.getElementById('s2DrawAgainBtn');
+        var s2RandSlots = [];
+
+        function buildS2RandGrid() {
+          s2RandGrid.innerHTML = '';
+          s2RandSlots = RAND_CATS.map(function (c, i) {
+            var noiseImg = el('img', { className: 'l2-rand-noise', src: './lesson2/assets/s2-denoise-00.webp', alt: '' });
+            var finalImg = el('img', { className: 'l2-rand-final', src: c.src, alt: c.title + '：' + c.cap });
+            var frame = el('div', { className: 'l2-rand-frame' }, [
+              el('span', { className: 'l2-rand-wait', text: '待生成\n雪花空位' }),
+              noiseImg,
+              finalImg
+            ]);
+            var cap = el('div', { className: 'l2-rand-cap', text: ' ' });
+            var slot = el('div', { className: 'l2-rand-slot' }, [
+              el('span', { className: 'l2-rand-badge', text: c.title }),
+              frame,
+              cap
+            ]);
+            s2RandGrid.appendChild(slot);
+            return { frame: frame, noiseImg: noiseImg, cap: cap, data: c, index: i };
+          });
+        }
+
+        function syncS2Btn() {
+          if (s2RandCount >= 3) {
+            s2DrawAgainBtn.textContent = '↺ 清空重画';
+            s2DrawAgainBtn.classList.remove('sd-btn-blue');
+            s2DrawAgainBtn.classList.add('sd-btn-ghost');
+          } else {
+            s2DrawAgainBtn.textContent = '再画一次 ✨ (' + s2RandCount + '/3)';
+            s2DrawAgainBtn.classList.add('sd-btn-blue');
+            s2DrawAgainBtn.classList.remove('sd-btn-ghost');
+          }
+        }
+
+        function revealRandSlot(idx, instant) {
+          var item = s2RandSlots[idx];
+          if (!item) return;
+          if (instant || SD.prefersReducedMotion()) {
+            item.noiseImg.classList.remove('is-flashing');
+            item.frame.classList.add('is-filled');
+            item.cap.textContent = item.data.cap;
+            return;
+          }
+          item.noiseImg.style.filter = 'hue-rotate(' + (idx * 65) + 'deg)';
+          item.noiseImg.classList.add('is-flashing');
+          deck.scheduleTimeout(function () {
+            item.noiseImg.classList.remove('is-flashing');
+            item.frame.classList.add('is-filled');
+            item.cap.textContent = item.data.cap;
+          }, 300);
+        }
+
+        function ensureAllRandSlots(stagger) {
+          for (var i = 0; i < s2RandSlots.length; i++) {
+            var item = s2RandSlots[i];
+            var alreadyFilled = item.frame.classList.contains('is-filled');
+            if (alreadyFilled) continue;
+            if (stagger && !SD.prefersReducedMotion()) {
+              (function (idx) {
+                deck.scheduleTimeout(function () { revealRandSlot(idx, false); }, idx * 110);
+              })(i);
+            } else {
+              revealRandSlot(i, true);
+            }
+          }
+          s2RandCount = s2RandSlots.length;
+          syncS2Btn();
+        }
+
+        function resetS2Rand() {
+          s2RandCount = 0;
+          buildS2RandGrid();
+          syncS2Btn();
+        }
+
+        s2DrawAgainBtn.addEventListener('click', function () {
+          if (s2RandCount >= 3) {
+            resetS2Rand();
+            return;
+          }
+          var idx = s2RandCount;
+          s2RandCount += 1;
+          revealRandSlot(idx, false);
+          syncS2Btn();
+        });
+
+        buildS2RandGrid();
+        syncS2Btn();
+
+        /* -------- Slide 3 State & Interactions -------- */
+        var s3Level = 0; // 0..3
+        var s3MainImg = document.getElementById('s3MainImg');
+        var s3Scan = document.getElementById('s3Scan');
+        var s3CanvasTag = document.getElementById('s3CanvasTag');
+        var s3ThumbsRow = document.getElementById('s3ThumbsRow');
+        var s3BlockList = document.getElementById('s3BlockList');
+        var s3SentenceBox = document.getElementById('s3SentenceBox');
+        var s3StyleGrid = document.getElementById('s3StyleGrid');
+        var s3NegMask = document.getElementById('s3NegMask');
+        var s3NegImg = document.getElementById('s3NegImg');
+        var s3NegScan = document.getElementById('s3NegScan');
+        var s3NegNote = document.getElementById('s3NegNote');
+        var s3NegExplain = document.getElementById('s3NegExplain');
+        var s3NegPrompt = document.getElementById('s3NegPrompt');
+        var s3PosTryBtn = document.getElementById('s3PosTryBtn');
+        var s3NegState = 'idle'; // 'idle' | 'fail' | 'pass'
+
+        function scanSwap(imgEl, scanEl, nextSrc, onDone) {
+          if (SD.prefersReducedMotion()) {
+            imgEl.src = nextSrc;
+            if (onDone) onDone();
+            return;
+          }
+          scanEl.classList.remove('is-scanning');
+          void scanEl.offsetWidth;
+          scanEl.classList.add('is-scanning');
+          deck.scheduleTimeout(function () {
+            imgEl.src = nextSrc;
+            imgEl.classList.remove('is-clip-revealing');
+            void imgEl.offsetWidth;
+            imgEl.classList.add('is-clip-revealing');
+            deck.scheduleTimeout(function () {
+              scanEl.classList.remove('is-scanning');
+              if (onDone) onDone();
+            }, 340);
+          }, 160);
+        }
+
+        function setS3Level(level, animate) {
+          s3Level = Math.max(0, Math.min(3, level));
+          var step = BUILD_STEPS[s3Level];
+          s3CanvasTag.textContent = step.tag;
+          if (animate) scanSwap(s3MainImg, s3Scan, step.src);
+          else s3MainImg.src = step.src;
+          renderS3Builder();
+        }
+
+        function renderS3Builder() {
+          s3BlockList.innerHTML = '';
+          s3ThumbsRow.innerHTML = '';
+          var activeParts = [];
+          BUILD_STEPS.forEach(function (b, idx) {
+            var isOn = idx <= s3Level;
+            if (isOn) activeParts.push(b.text);
+            s3BlockList.appendChild(el('button', {
+              type: 'button',
+              className: 'l2-block-btn' + (isOn ? (' is-on ' + b.tone) : '') + (idx === s3Level + 1 ? ' sd-nudge-glow' : ''),
+              onClick: function () { setS3Level(idx, true); }
+            }, [
+              el('span', { text: (idx > 0 ? '+ ' : '') + b.text }),
+              el('span', { className: 'l2-block-role', text: b.role })
+            ]));
+
+            s3ThumbsRow.appendChild(el('button', {
+              type: 'button',
+              className: 'l2-thumb-btn' + (idx === s3Level ? ' is-active' : '') + (idx > s3Level ? ' is-locked' : ''),
+              onClick: function () { setS3Level(idx, true); }
+            }, [
+              el('img', { src: b.src, alt: b.tag }),
+              el('span', { text: (idx + 1) + ' ' + b.role })
+            ]));
+          });
+          s3SentenceBox.textContent = '当前句子：' + activeParts.join('，');
+        }
+
+        function renderS3Styles() {
+          s3StyleGrid.innerHTML = '';
+          var openedStyleKey = normalizeStyleKey(selectedSample.styleKey);
+          STYLES.forEach(function (st) {
+            var isSelected = s3ActiveStyleKey === st.key;
+            var isOpened = openedStyleKey === st.key;
+            s3StyleGrid.appendChild(el('button', {
+              type: 'button',
+              className: 'l2-style-btn' + (isSelected ? ' is-active' : ''),
+              onClick: function () {
+                s3ActiveStyleKey = st.key;
+                s3CanvasTag.textContent = '画风词：' + st.label;
+                scanSwap(s3MainImg, s3Scan, st.src);
+                renderS3Styles();
+              }
+            }, [
+              el('span', { text: st.label }),
+              isOpened ? el('span', { className: 'l2-star-mark', text: '★ 你开课选的风格' }) : null
+            ]));
+          });
+        }
+
+        function applyS3NegState(mode, animate) {
+          s3NegState = mode;
+          if (mode === 'idle') {
+            s3NegMask.hidden = false;
+            s3NegNote.hidden = true;
+            s3NegExplain.hidden = true;
+            s3PosTryBtn.hidden = true;
+            s3NegPrompt.innerHTML = '一只橘色小猫，<span class="is-bad">不要戴帽子</span>';
+            return;
+          }
+          s3NegMask.hidden = true;
+          if (mode === 'fail') {
+            s3NegPrompt.innerHTML = '一只橘色小猫，<span class="is-bad">不要戴帽子</span>';
+            s3NegNote.textContent = '结果：反而戴着红帽子啦';
+            s3NegExplain.hidden = false;
+            s3PosTryBtn.hidden = false;
+            if (animate) scanSwap(s3NegImg, s3NegScan, './lesson2/assets/s3-no-hat-fail.webp', function () { s3NegNote.hidden = false; });
+            else { s3NegImg.src = './lesson2/assets/s3-no-hat-fail.webp'; s3NegNote.hidden = false; }
+          } else {
+            s3NegPrompt.innerHTML = '一只橘色小猫，<span class="is-good">光着小脑袋、露出尖耳朵</span>';
+            s3NegNote.textContent = '正向说法：清爽无帽小猫 ✨';
+            s3NegExplain.hidden = false;
+            s3PosTryBtn.hidden = true;
+            if (animate) scanSwap(s3NegImg, s3NegScan, './lesson2/assets/s3-no-hat-pass.webp', function () { s3NegNote.hidden = false; });
+            else { s3NegImg.src = './lesson2/assets/s3-no-hat-pass.webp'; s3NegNote.hidden = false; }
+          }
+        }
+
+        document.getElementById('s3NegGenBtn').addEventListener('click', function () { applyS3NegState('fail', true); });
+        s3PosTryBtn.addEventListener('click', function () { applyS3NegState('pass', true); });
+
+        renderS3Builder();
+        renderS3Styles();
+
+        /* -------- Slide 4 State & Interactions -------- */
+        var s4RefLocked = false;
+        var s4NoRefBubble = document.getElementById('s4NoRefBubble');
+        var s4NoRefFlipBtn = document.getElementById('s4NoRefFlipBtn');
+        var s4AnchorSlot = document.getElementById('s4AnchorSlot');
+        var s4AnchorHint = document.getElementById('s4AnchorHint');
+        var s4AnchorImg = document.getElementById('s4AnchorImg');
+        var s4PutRefBtn = document.getElementById('s4PutRefBtn');
+        var s4RefGenBtn = document.getElementById('s4RefGenBtn');
+
+        var s4NoRefSpread = new SD.BookSpreadFlipper({
+          container: document.getElementById('s4NoRefMount'),
+          initialRevealed: 1,
+          draggableIndex: 0,
+          pages: [
+            { label: '第 1 页 · 橘虎斑猫', src: './lesson2/assets/s3-build-4-yard.webp' },
+            { label: '第 2 页 · 变成白猫！', src: './lesson2/assets/s4-noref-p2-white.webp', closedHint: '点开翻看' },
+            { label: '第 3 页 · 又变黑猫！', src: './lesson2/assets/s4-noref-p3-black.webp', closedHint: '点开翻看' }
+          ],
+          onRevealChange: function (cnt) {
+            s4NoRefBubble.hidden = (cnt < 2);
+            s4NoRefFlipBtn.textContent = cnt >= 3 ? '↺ 再翻一遍' : '翻到下一页 →';
+          }
+        });
+
+        var s4RefSpread = new SD.BookSpreadFlipper({
+          container: document.getElementById('s4RefMount'),
+          initialRevealed: 0,
+          pages: [
+            { label: '第 1 页 · 院子扛梯子', src: './lesson2/assets/s3-build-4-yard.webp', closedHint: '待锁定参考图' },
+            { label: '第 2 页 · 屋顶笑眯眯', src: './lesson2/assets/s4-ref-p2-roof.webp', closedHint: '待生成' },
+            { label: '第 3 页 · 月亮下招手', src: './lesson2/assets/s4-ref-p3-moon.webp', closedHint: '待生成' }
+          ]
+        });
+
+        function lockS4Reference() {
+          s4RefLocked = true;
+          s4AnchorSlot.classList.add('is-locked');
+          s4AnchorHint.hidden = true;
+          s4AnchorImg.hidden = false;
+          s4PutRefBtn.textContent = '已锁定参考图 ✓';
+          s4PutRefBtn.disabled = true;
+          s4RefGenBtn.disabled = false;
+          s4RefGenBtn.classList.add('sd-nudge-glow');
+        }
+
+        function generateS4RefPages(instant) {
+          if (!s4RefLocked) lockS4Reference();
+          s4RefGenBtn.classList.remove('sd-nudge-glow');
+          if (instant || SD.prefersReducedMotion()) {
+            s4RefSpread.flipAll();
+            return;
+          }
+          s4RefSpread.setRevealedCount(1);
+          deck.scheduleTimeout(function () { s4RefSpread.setRevealedCount(2); }, 130);
+          deck.scheduleTimeout(function () { s4RefSpread.setRevealedCount(3); }, 270);
+        }
+
+        s4NoRefFlipBtn.addEventListener('click', function () {
+          if (s4NoRefSpread.revealedCount >= 3) {
+            s4NoRefSpread.reset(1);
+            s4NoRefBubble.hidden = true;
+            s4NoRefFlipBtn.textContent = '翻到下一页 →';
+          } else {
+            s4NoRefSpread.flipNext();
+          }
+        });
+
+        s4PutRefBtn.addEventListener('click', lockS4Reference);
+        s4RefGenBtn.addEventListener('click', function () { generateS4RefPages(false); });
+
+        s4AnchorSlot.addEventListener('dragover', function (e) {
+          e.preventDefault();
+          s4AnchorSlot.classList.add('is-drag-over');
+        });
+        s4AnchorSlot.addEventListener('dragleave', function () {
+          s4AnchorSlot.classList.remove('is-drag-over');
+        });
+        s4AnchorSlot.addEventListener('drop', function (e) {
+          e.preventDefault();
+          s4AnchorSlot.classList.remove('is-drag-over');
+          lockS4Reference();
+        });
+
+        var s4SortBoard = new SD.CategorySortBoard({
+          container: document.getElementById('s4SortMount'),
+          variant: 'pills',
+          zones: [
+            {
+              id: 'keep',
+              title: '每页不变（由参考图锁住）',
+              theme: 'mint',
+              placeholder: '把主角不变的样子放到这里'
+            },
+            {
+              id: 'vary',
+              title: '每页可以变（跟着故事变）',
+              theme: 'blue',
+              placeholder: '把每页能变化的动作/表情/场景放到这里'
+            }
+          ],
+          items: [
+            { id: 'scarf', label: '蓝围巾', answer: 'keep' },
+            { id: 'ladder', label: '扛梯子', answer: 'vary' },
+            { id: 'stripes', label: '橘色斑纹', answer: 'keep' },
+            { id: 'roof', label: '在屋顶', answer: 'vary' },
+            { id: 'smile', label: '开心的表情', answer: 'vary' }
+          ]
+        });
+
+        var s4CheckSortBtn = document.getElementById('s4CheckSortBtn');
+        s4CheckSortBtn.addEventListener('click', function () {
+          if (s4SortBoard.mode === 'reveal') {
+            s4SortBoard.setMode('sort');
+            s4CheckSortBtn.textContent = '核对答案 ✨';
+          } else {
+            s4SortBoard.setMode('reveal');
+            s4CheckSortBtn.textContent = '返回重分';
+          }
+        });
+
+        /* -------- Slide 5 State & Interactions -------- */
+        var s5CheckList = document.getElementById('s5CheckList');
+        var s5FoundCounter = document.getElementById('s5FoundCounter');
+        var s5ModeSwitch = document.getElementById('s5ModeSwitch');
+        var s5ModeBtns = Array.prototype.slice.call(s5ModeSwitch.querySelectorAll('button'));
+
+        function renderS5Checks(foundIds) {
+          s5FoundCounter.textContent = '已找到 ' + foundIds.length + ' / 3 处';
+          s5CheckList.innerHTML = '';
+          FLAWS.forEach(function (f) {
+            var isFound = foundIds.indexOf(f.id) !== -1;
+            s5CheckList.appendChild(el('div', {
+              className: 'l2-check-card' + (isFound ? ' is-found' : '')
+            }, [
+              el('span', { className: 'l2-check-num', text: String(f.num) }),
+              el('div', { className: 'l2-check-body' }, [
+                el('strong', { text: isFound ? f.title : '待发现问题 ' + f.num }),
+                el('p', { text: isFound ? f.fixText : '在左边插图里仔细找一找，点出来看看' })
+              ])
+            ]));
+          });
+        }
+
+        var s5Board = new SD.HotspotInspectBoard({
+          container: document.getElementById('s5InspectMount'),
+          imageSrc: './lesson2/assets/s5-find-flaws.webp',
+          fixedImageSrc: './lesson2/assets/s5-fixed-clean.webp',
+          alt: '待装订绘本插图找茬',
+          hotspots: FLAWS,
+          onFoundChange: function (foundIds) {
+            renderS5Checks(foundIds);
+            if (foundIds.length === FLAWS.length) {
+              SD.showToast('3 处问题全都找出来啦！', 1800);
+            }
+          },
+          onMiss: function () {
+            SD.showToast('这里画得不错，再仔细看看爪子、木牌和角落吧！', 1600);
+          }
+        });
+        renderS5Checks([]);
+
+        function setS5Mode(mode, animate) {
+          s5Board.setMode(mode, animate);
+          s5ModeBtns.forEach(function (b) {
+            b.classList.toggle('is-active', b.dataset.mode === mode);
+          });
+        }
+
+        s5ModeBtns.forEach(function (b) {
+          b.addEventListener('click', function () {
+            setS5Mode(b.dataset.mode, true);
+          });
+        });
+
+        document.getElementById('s5RevealAllBtn').addEventListener('click', function () {
+          s5Board.revealAll();
+          s5ModeSwitch.hidden = false;
+        });
+
+        /* -------- Slide 6 Review Cards + CTA -------- */
+        var s6Checked = {};
+        var s6CardsGrid = document.getElementById('s6CardsGrid');
+        function renderS6Cards() {
+          s6CardsGrid.innerHTML = '';
+          REVIEW_CARDS.forEach(function (c) {
+            var isChecked = Boolean(s6Checked[c.id]);
+            s6CardsGrid.appendChild(el('button', {
+              type: 'button',
+              className: 'l2-rev-card' + (isChecked ? ' is-checked' : ''),
+              onClick: function () {
+                s6Checked[c.id] = !s6Checked[c.id];
+                renderS6Cards();
+              }
+            }, [
+              el('span', { className: 'l2-rev-star', text: isChecked ? '★ 已掌握' : '点我点亮' }),
+              el('img', { src: c.img, alt: c.title }),
+              el('strong', { text: c.title }),
+              el('p', { text: c.desc })
+            ]));
+          });
+        }
+        renderS6Cards();
+
+        function postComplete(action) {
+          var payload = { type: 'starry-ppt-complete', lesson: 2 };
+          if (action) {
+            payload.action = action;
+            payload.styleKey = s3ActiveStyleKey || selectedSample.styleKey || 'warm-handpainted';
+          }
+          try {
+            if (window.parent && window.parent !== window) {
+              window.parent.postMessage(payload, '*');
+            }
+          } catch (e) { /* noop */ }
+        }
+
+        document.getElementById('enterBuildBtn').addEventListener('click', function () {
+          if (window.parent && window.parent !== window) {
+            postComplete('enter-build');
+          } else {
+            SD.showToast('已学完第 2 课知识探险，可以打开创想画室开始创作啦！', 2400);
+          }
+        });
+
+        /* -------- Host postMessage Listener -------- */
+        window.addEventListener('message', function (e) {
+          var d = e.data;
+          if (!d || typeof d !== 'object') return;
+          if (d.type === 'starry-lesson2-context' && d.sample) {
+            var mapped = resolveSample(d.sample);
+            if (mapped) syncSampleContext(mapped, true);
+          } else if (d.type === 'starry-ppt-pause') {
+            deck.runCleanups();
+          }
+        });
+
+        /* -------- Main Deck Engine -------- */
+        var deck = new SD.StarryDeckEngine({
+          slides: [
+            { maxStep: 3, shortTitle: '文生图' },
+            { maxStep: 3, shortTitle: '雪花与随机' },
+            { maxStep: 3, shortTitle: '图像提示词' },
+            { maxStep: 3, shortTitle: '参考图' },
+            { maxStep: 2, shortTitle: '找茬把关' },
+            { maxStep: 1, shortTitle: '进入创作' }
+          ],
+          finishLabel: '动手创作 ›',
+          finishButtonId: 'enterBuildBtn',
+          onStepChange: function (slideIdx, stepIdx) {
+            // Slide 1
+            if (slideIdx === 0) {
+              var s1Title = document.getElementById('s1Title');
+              var s1Sub = document.getElementById('s1Subtitle');
+              var s1Stage = document.getElementById('s1Stage');
+              var s1Concept = document.getElementById('s1ConceptBar');
+              if (stepIdx === 0) {
+                s1Title.textContent = '你选的这本绘本，是怎么画出来的？';
+                s1Sub.textContent = '先翻开样书看看背后藏着什么秘密';
+                SD.StarryDeckEngine.switchScene(s1Stage, 'intro');
+              } else {
+                SD.StarryDeckEngine.switchScene(s1Stage, 'compare');
+                if (stepIdx === 1) {
+                  s1Title.textContent = '同一句话：上网搜图 vs AI 生图';
+                  s1Sub.textContent = '分别点点左右两边，看看有什么不一样';
+                  s1Concept.hidden = true;
+                  s1Focal.setVisible(false);
+                } else {
+                  s1Title.textContent = '文生图：一句话画出全新画面';
+                  s1Sub.textContent = '听懂你的故事，照着画一张新图';
+                  if (!s1SearchDone) triggerS1Search(true);
+                  if (!s1AiDone) triggerS1Ai(true);
+                  s1Concept.hidden = false;
+                  s1Focal.setVisible(stepIdx >= 3);
+                }
+              }
+            }
+
+            // Slide 2
+            if (slideIdx === 1) {
+              var s2Sub = document.getElementById('s2Subtitle');
+              var s2Meta = document.getElementById('s2MetaphorPanel');
+              var s2Rand = document.getElementById('s2RandPanel');
+              var s2Exp = document.getElementById('s2RandExplain');
+              if (stepIdx === 0) {
+                s2Sub.textContent = '拖动进度条，像把起雾的玻璃窗慢慢擦干净';
+                s2Meta.hidden = false;
+                s2Rand.hidden = true;
+                s2Exp.hidden = true;
+                s2Focal.setVisible(false);
+              } else {
+                s2Sub.textContent = '同一句话连画 3 次，每次都会画出不一样的猫';
+                s2Meta.hidden = true;
+                s2Rand.hidden = false;
+                if (stepIdx === 1) {
+                  s2Exp.hidden = true;
+                  s2Focal.setVisible(false);
+                } else {
+                  ensureAllRandSlots(stepIdx === 2);
+                  s2Exp.hidden = false;
+                  s2Focal.setVisible(stepIdx >= 3);
+                }
+              }
+            }
+
+            // Slide 3
+            if (slideIdx === 2) {
+              var s3Title = document.getElementById('s3Title');
+              var s3Sub = document.getElementById('s3Subtitle');
+              var s3SceneWrap = document.querySelector('[data-slide="2"] .sd-stage');
+              var s3Blocks = document.getElementById('s3BlocksPanel');
+              var s3Styles = document.getElementById('s3StylesPanel');
+              if (stepIdx <= 1) {
+                SD.StarryDeckEngine.switchScene(s3SceneWrap, 'builder');
+                s3Focal.setVisible(false);
+                if (stepIdx === 0) {
+                  s3Title.textContent = '怎么让 AI 画出我心里想的样子？';
+                  s3Sub.textContent = '一块块补上看得见的细节，画面才会越来越贴近你的想法';
+                  s3Blocks.hidden = false;
+                  s3Styles.hidden = true;
+                  s3BuilderFocal.setVisible(false);
+                  setS3Level(s3Level, false);
+                } else {
+                  s3Title.textContent = '图像提示词：句子不动，只换画风词';
+                  s3Sub.textContent = '你开课时选的风格，就是一个画风词';
+                  s3Level = 3;
+                  s3Blocks.hidden = true;
+                  s3Styles.hidden = false;
+                  var curSt = STYLES.find(function (x) { return x.key === s3ActiveStyleKey; }) || STYLES[0];
+                  s3MainImg.src = curSt.src;
+                  s3CanvasTag.textContent = '画风词：' + curSt.label;
+                  renderS3Styles();
+                  s3BuilderFocal.setVisible(true);
+                }
+              } else {
+                s3Title.textContent = '反例小实验：「不要戴帽子」会怎样？';
+                s3Sub.textContent = '先点击生成看看，再试试正向说法';
+                SD.StarryDeckEngine.switchScene(s3SceneWrap, 'neg');
+                if (stepIdx === 2) {
+                  s3Focal.setVisible(false);
+                  applyS3NegState(s3NegState, false);
+                } else {
+                  if (s3NegState === 'idle') applyS3NegState('fail', false);
+                  s3Focal.setVisible(true);
+                }
+              }
+            }
+
+            // Slide 4
+            if (slideIdx === 3) {
+              var s4Title = document.getElementById('s4Title');
+              var s4Sub = document.getElementById('s4Subtitle');
+              var s4Stage = document.querySelector('[data-slide="3"] .sd-stage');
+              var s4RefBand = document.getElementById('s4RefBand');
+              var s4Analogy = document.getElementById('s4AnalogyTip');
+              if (stepIdx <= 1) {
+                SD.StarryDeckEngine.switchScene(s4Stage, 'spreads');
+                s4Focal.setVisible(false);
+                if (stepIdx === 0) {
+                  s4Title.textContent = '翻到下一页，主角怎么不变样？';
+                  s4Sub.textContent = '先试试不给参考图，翻开 3 页会发生什么';
+                  s4RefBand.hidden = true;
+                  s4Analogy.hidden = true;
+                } else {
+                  s4Title.textContent = '参考图：让 3 页都是同一只小猫';
+                  s4Sub.textContent = '把第 1 页拖进参考图格子，再翻 3 页看看';
+                  if (s4NoRefSpread.revealedCount < 3) {
+                    s4NoRefSpread.flipAll();
+                    s4NoRefBubble.hidden = false;
+                  }
+                  s4RefBand.hidden = false;
+                  s4Analogy.hidden = false;
+                }
+              } else {
+                s4Title.textContent = '小测验：哪些不变，哪些可以变？';
+                s4Sub.textContent = '把 5 张词卡分别放进左右两个框';
+                SD.StarryDeckEngine.switchScene(s4Stage, 'sort');
+                if (!s4RefLocked) generateS4RefPages(true);
+                if (stepIdx === 2) {
+                  s4SortBoard.setMode('sort');
+                  s4CheckSortBtn.textContent = '核对答案 ✨';
+                  s4Focal.setVisible(false);
+                } else {
+                  s4SortBoard.setMode('reveal');
+                  s4CheckSortBtn.textContent = '返回重分';
+                  s4Focal.setVisible(true);
+                }
+              }
+            }
+
+            // Slide 5
+            if (slideIdx === 4) {
+              var s5Sub = document.getElementById('s5Subtitle');
+              if (stepIdx === 0) {
+                s5Sub.textContent = 'AI 像画得很快但有点马虎的同学，仔细找找 3 处问题吧';
+                s5ModeSwitch.hidden = true;
+                setS5Mode('flaws', false);
+                s5Focal.setVisible(false);
+              } else {
+                s5Sub.textContent = '对比一下「找茬原图」和「修好后的装订版」';
+                s5Board.revealAll();
+                s5ModeSwitch.hidden = false;
+                s5Focal.setVisible(stepIdx >= 2);
+              }
+            }
+
+            // Slide 6
+            if (slideIdx === 5) {
+              var ctaBtn = document.getElementById('enterBuildBtn');
+              ctaBtn.classList.toggle('is-ready', stepIdx >= 1);
+              if (stepIdx === 0 && !SD.prefersReducedMotion()) {
+                SD.staggerElements(s6CardsGrid.querySelectorAll('.l2-rev-card'), { stepMs: 75, retrigger: true });
+              }
+              if (stepIdx >= 1 && !completePosted) {
+                completePosted = true;
+                postComplete();
+              }
+            }
+          },
+          onResetSlide: function (idx) {
+            if (idx === 0) resetS1();
+            else if (idx === 1) { s2Denoise.reset(); resetS2Rand(); }
+            else if (idx === 2) { setS3Level(0, false); applyS3NegState('idle', false); }
+            else if (idx === 3) {
+              s4NoRefSpread.reset(1);
+              s4NoRefBubble.hidden = true;
+              s4NoRefFlipBtn.textContent = '翻到下一页 →';
+              s4RefLocked = false;
+              s4AnchorSlot.classList.remove('is-locked');
+              s4AnchorHint.hidden = false;
+              s4AnchorImg.hidden = true;
+              s4PutRefBtn.disabled = false;
+              s4PutRefBtn.textContent = '放入参考图 📌';
+              s4RefGenBtn.disabled = true;
+              s4RefGenBtn.classList.remove('sd-nudge-glow');
+              s4RefSpread.reset(0);
+              s4SortBoard.reset();
+            } else if (idx === 4) {
+              s5Board.reset();
+              s5ModeSwitch.hidden = true;
+              setS5Mode('flaws', false);
+            } else if (idx === 5) {
+              s6Checked = {};
+              renderS6Cards();
+            }
+          }
+        });
+
+        deck.registerCleanup(function () {
+          if (s1Typer) { s1Typer.cancel(); s1Typer = null; }
+          s2Denoise.stopAuto();
+          s5Board.cancelPending();
+          var toast = document.getElementById('sdGlobalToast');
+          if (toast) toast.hidden = true;
+        });
+
+        syncSampleContext(selectedSample, true);
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initLesson2);
+      } else {
+        initLesson2();
+      }
+    })();
+  </script>
+</body>
+</html>
