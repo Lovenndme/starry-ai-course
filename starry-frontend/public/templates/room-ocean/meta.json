@@ -1,0 +1,33 @@
+{
+  "id": "room-ocean",
+  "arch": "A02",
+  "archTitle": "3D 沉浸式空间",
+  "no": "A02-02",
+  "name": "深海秘密基地",
+  "desc": "潜入蔚蓝海底，观察水族箱、研究桌和章鱼伙伴。",
+  "tags": [
+    "真实3D",
+    "海底探索"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "深海3D基地、观景窗、水族箱、研究桌、章鱼泡泡与创作馆",
+  "help": "拖动旋转，滚轮或双指缩放，靠近物件按 E 或直接点击。",
+  "coverTitle": "深海秘密基地",
+  "coverSub": "DEEP SEA BASE · 主题插画",
+  "coverColor": "#225c70",
+  "filename": "Xiaomu-Ocean-3D-V3.2.html",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.svg",
+    "coverMime": "image/svg+xml"
+  },
+  "runtime": {
+    "hasOriginalDownload": true,
+    "originalDownloadName": "Xiaomu-Ocean-3D-V3.2.html",
+    "cpuFallback": false,
+    "webgl2Precheck": true,
+    "requiresWebGL2": true
+  },
+  "bytes": 621270,
+  "sha256": "e57b2296e63d8691d5b0d0fb07110ea0de1b68c88aab9fa5ea78236f34a82725"
+}

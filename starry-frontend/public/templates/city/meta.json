@@ -1,0 +1,32 @@
+{
+  "id": "city",
+  "arch": "A04",
+  "archTitle": "2D 像素探索",
+  "no": "A04-03",
+  "name": "梦想之城",
+  "desc": "探索有街道、商店和发明实验室的像素城市。",
+  "tags": [
+    "像素城市",
+    "建筑探索"
+  ],
+  "style": "像素游戏",
+  "ref": "2D像素城市、街道、商店、篮球场、实验室、实时行走及建筑互动",
+  "help": "WASD / 方向键移动，靠近建筑按 E 互动",
+  "coverTitle": "梦想之城",
+  "coverSub": "DREAM CITY",
+  "coverColor": "#2d4c6d",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 127746,
+  "sha256": "fa105d485412fe4dc90f4d8d6f9ec26522e11ec058a52efd2a43f5da5a9043f0"
+}

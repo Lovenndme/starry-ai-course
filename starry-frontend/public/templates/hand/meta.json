@@ -1,0 +1,32 @@
+{
+  "id": "hand",
+  "arch": "A01",
+  "archTitle": "创意个人网页",
+  "no": "A01-01",
+  "name": "手绘奇妙世界",
+  "desc": "像翻开一本手账，绘画、贴纸、记录灵感。",
+  "tags": [
+    "手绘插画",
+    "作品馆"
+  ],
+  "style": "手绘手账",
+  "ref": "手绘手账布局、创作贴纸和个人作品展示",
+  "help": "点击不同手绘栏目，体验画板和贴纸",
+  "coverTitle": "手绘奇妙世界",
+  "coverSub": "HAND-DRAWN WORLD",
+  "coverColor": "#5a617c",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 335287,
+  "sha256": "e6b3eec1aded294cb293a75ca7ad67b6ade67c955d56b65e7c7011b6a19f1f49"
+}

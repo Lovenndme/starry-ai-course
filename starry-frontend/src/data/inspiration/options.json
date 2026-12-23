@@ -1,0 +1,336 @@
+{
+  "schema": "starry-inspiration-prompt-options/v1",
+  "origin": "starryailand.cn/inspiration/index.html #create（提示词表单）",
+  "promptVersion": "第一课个人AI空间Skill-V1.0",
+  "promptEngine": {
+    "name": "星启-第一课个人AI空间Skill-V1.0",
+    "id": "starry-creator-studio",
+    "revision": "RC5"
+  },
+  "groups": [
+    {
+      "id": "aboutMe",
+      "uiTitle": "认识小小创作者",
+      "uiNote": "只填写昵称，不用真实姓名。",
+      "promptSection": "一、我的信息"
+    },
+    {
+      "id": "myWorld",
+      "uiTitle": "想象我的世界",
+      "uiNote": "可以参考案例，也可以创造完全不同的世界。",
+      "promptSection": "二、我的世界与灵感"
+    }
+  ],
+  "fields": [
+    {
+      "key": "nickname",
+      "group": "aboutMe",
+      "label": "我的昵称",
+      "labelNote": "必填",
+      "type": "text",
+      "required": true,
+      "maxLength": 24,
+      "placeholder": "例如：小星、糖糖队长"
+    },
+    {
+      "key": "grade",
+      "group": "aboutMe",
+      "label": "我的年级",
+      "labelNote": "选填",
+      "type": "select",
+      "required": false,
+      "default": "",
+      "options": [
+        {
+          "value": "",
+          "label": "选择年级"
+        },
+        {
+          "value": "小学一年级",
+          "label": "小学一年级"
+        },
+        {
+          "value": "小学二年级",
+          "label": "小学二年级"
+        },
+        {
+          "value": "小学三年级",
+          "label": "小学三年级"
+        },
+        {
+          "value": "小学四年级",
+          "label": "小学四年级"
+        },
+        {
+          "value": "小学五年级",
+          "label": "小学五年级"
+        },
+        {
+          "value": "小学六年级",
+          "label": "小学六年级"
+        }
+      ]
+    },
+    {
+      "key": "hobbies",
+      "group": "aboutMe",
+      "label": "我喜欢做什么？",
+      "labelNote": "选填",
+      "type": "chips",
+      "required": false,
+      "chips": [
+        "画画",
+        "读故事",
+        "动物",
+        "恐龙",
+        "宇宙",
+        "旅行",
+        "游戏",
+        "手工",
+        "运动",
+        "自然"
+      ],
+      "promptJoinWith": "、",
+      "mergesWith": "hobbiesExtra"
+    },
+    {
+      "key": "hobbiesExtra",
+      "group": "aboutMe",
+      "label": "还喜欢什么？",
+      "labelSource": "placeholder-derived",
+      "labelNote": "原表单无独立 label；取输入框 placeholder 首句",
+      "type": "text",
+      "required": false,
+      "maxLength": 160,
+      "placeholder": "还喜欢什么？比如观察星星、研究恐龙",
+      "mergesInto": "hobbies"
+    },
+    {
+      "key": "dream",
+      "group": "aboutMe",
+      "label": "我的梦想",
+      "labelNote": "选填",
+      "type": "textarea",
+      "required": false,
+      "maxLength": 300,
+      "placeholder": "例如：我想成为宇宙探险家，发现新的星球。"
+    },
+    {
+      "key": "pet",
+      "group": "aboutMe",
+      "label": "我的好伙伴",
+      "labelNote": "选填",
+      "type": "text",
+      "required": false,
+      "maxLength": 120,
+      "placeholder": "例如：一只叫布丁的橙色小兔子"
+    },
+    {
+      "key": "world",
+      "group": "myWorld",
+      "label": "世界叫什么名字？",
+      "labelNote": "选填，AI 也可以帮你取名",
+      "type": "text",
+      "required": false,
+      "maxLength": 45,
+      "placeholder": "例如：小星的银河探索基地"
+    },
+    {
+      "key": "idea",
+      "group": "myWorld",
+      "label": "我想要的世界",
+      "labelNote": "选填",
+      "type": "textarea",
+      "required": false,
+      "maxLength": 900,
+      "placeholder": "里面有什么地方、角色、故事？例如：云朵上的城堡、彩虹花园，还有我的热气球。"
+    },
+    {
+      "key": "architecture",
+      "group": "myWorld",
+      "label": "创意空间形式",
+      "type": "select",
+      "required": false,
+      "default": "auto",
+      "options": [
+        {
+          "value": "auto",
+          "label": "让 AI 根据创意来选"
+        },
+        {
+          "value": "A01",
+          "label": "A01 创意个人网页"
+        },
+        {
+          "value": "A02",
+          "label": "A02 真实3D空间（需环境验证）"
+        },
+        {
+          "value": "A03",
+          "label": "A03 载具地图探索"
+        },
+        {
+          "value": "A04",
+          "label": "A04 人物自由探索"
+        }
+      ],
+      "promptTitles": {
+        "A01": "创意个人网页",
+        "A02": "3D 沉浸式空间",
+        "A03": "载具地图探索",
+        "A04": "2D 像素探索"
+      },
+      "note": "表单选项文案与提示词里的架构名称不同：提示词用 promptTitles（如 A02→3D 沉浸式空间、A04→2D 像素探索）。"
+    },
+    {
+      "key": "style",
+      "group": "myWorld",
+      "label": "我喜欢的画风",
+      "type": "select",
+      "required": false,
+      "default": "",
+      "options": [
+        {
+          "value": "",
+          "label": "让 AI 帮我设计"
+        },
+        {
+          "value": "童话插画",
+          "label": "童话插画"
+        },
+        {
+          "value": "像素游戏",
+          "label": "像素游戏"
+        },
+        {
+          "value": "手绘手账",
+          "label": "手绘手账"
+        },
+        {
+          "value": "英伦复古奇幻插画",
+          "label": "英伦复古奇幻插画"
+        },
+        {
+          "value": "立体剪纸",
+          "label": "立体剪纸"
+        },
+        {
+          "value": "可爱毛毡",
+          "label": "可爱毛毡"
+        },
+        {
+          "value": "圆润黏土",
+          "label": "圆润黏土"
+        },
+        {
+          "value": "低多边形立体美术",
+          "label": "低多边形立体美术"
+        },
+        {
+          "value": "国风童话",
+          "label": "国风童话"
+        },
+        {
+          "value": "梦幻科幻",
+          "label": "梦幻科幻"
+        }
+      ]
+    },
+    {
+      "key": "colors",
+      "group": "myWorld",
+      "label": "我喜欢的颜色",
+      "labelNote": "可多选",
+      "type": "chips",
+      "required": false,
+      "chips": [
+        {
+          "value": "天空蓝",
+          "label": "天空蓝",
+          "hex": "#75b8f2"
+        },
+        {
+          "value": "梦幻粉",
+          "label": "梦幻粉",
+          "hex": "#f5a2c4"
+        },
+        {
+          "value": "森林绿",
+          "label": "森林绿",
+          "hex": "#79b680"
+        },
+        {
+          "value": "奶油黄",
+          "label": "奶油黄",
+          "hex": "#ffe28b"
+        },
+        {
+          "value": "星空紫",
+          "label": "星空紫",
+          "hex": "#a994dd"
+        },
+        {
+          "value": "活力橙",
+          "label": "活力橙",
+          "hex": "#f8ac64"
+        },
+        {
+          "value": "海洋蓝",
+          "label": "海洋蓝",
+          "hex": "#3989ce"
+        }
+      ],
+      "promptJoinWith": "、",
+      "mergesWith": "colorsExtra"
+    },
+    {
+      "key": "colorsExtra",
+      "group": "myWorld",
+      "label": "其他喜欢的颜色",
+      "type": "text",
+      "required": false,
+      "maxLength": 100,
+      "placeholder": "其他颜色（选填）",
+      "mergesInto": "colors",
+      "sourceNote": "原页 #colors 的 DOM maxlength=100，但生成器 combine() 统一按 160 截断；prompt-builder 按生成器行为截断 160。"
+    },
+    {
+      "key": "plays",
+      "group": "myWorld",
+      "label": "我想在世界里做什么？",
+      "labelNote": "可多选",
+      "type": "chips",
+      "required": false,
+      "chips": [
+        "自由探索",
+        "照顾宠物",
+        "自由绘画",
+        "设计装扮",
+        "收集图鉴",
+        "创作故事",
+        "种植采集",
+        "趣味小游戏",
+        "作品展示"
+      ],
+      "promptJoinWith": "、",
+      "sourceNote": "原页 generate() 在未选任何玩法时会因 plays.length 为 0 仍通过 filter，在提示词中输出独立一行「0」；当前逐字保留，是否修掉待主人拍板。"
+    },
+    {
+      "key": "extra",
+      "group": "myWorld",
+      "label": "其他玩法或修改",
+      "labelSource": "aria-label",
+      "promptLabel": "其他创意与修改",
+      "type": "textarea",
+      "required": false,
+      "maxLength": 500,
+      "placeholder": "还想要什么有趣的功能？或者想对案例做哪些改变？"
+    }
+  ],
+  "referenceCase": {
+    "field": "referenceId",
+    "optional": true,
+    "source": "prompt/references.json",
+    "note": "不选案例时提示词输出「不选固定案例，根据我的想象进行自由原创。」；选了案例则带上案例的 name / arch / ref。"
+  }
+}

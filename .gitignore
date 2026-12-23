@@ -1,0 +1,10 @@
+# 密钥、依赖、日志、构建产物
+.env.local
+node_modules/
+.deepseek-test-logs/
+dist/
+starry-frontend/docs/pipeline/preview/
+
+# 内部材料，只留在本机
+/02_课程资料/第1课_灵感启航/内部审阅包/
+/04_归档记录/

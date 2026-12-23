@@ -1,0 +1,32 @@
+{
+  "id": "galaxy",
+  "arch": "A03",
+  "archTitle": "载具地图探索",
+  "no": "A03-02",
+  "name": "银河探索基地",
+  "desc": "驾驶宇宙飞船，探索属于你的神秘星球。",
+  "tags": [
+    "宇宙",
+    "飞船改造"
+  ],
+  "style": "梦幻科幻",
+  "ref": "球形星球、飞船导航、停靠登陆及改装工坊",
+  "help": "WASD / 方向键飞行，点击星球，靠近停靠点按 E",
+  "coverTitle": "银河探索基地",
+  "coverSub": "GALAXY EXPLORER",
+  "coverColor": "#252854",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 155451,
+  "sha256": "b69bdb643c05f525b71d1fa88e9fc4147f17cd827a5dfa1c303a4dbe7b22b45a"
+}

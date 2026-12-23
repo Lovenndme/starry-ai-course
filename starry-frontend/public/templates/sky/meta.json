@@ -1,0 +1,32 @@
+{
+  "id": "sky",
+  "arch": "A03",
+  "archTitle": "载具地图探索",
+  "no": "A03-04",
+  "name": "天空奇遇记",
+  "desc": "乘坐热气球，穿过云海，登陆梦幻浮空岛。",
+  "tags": [
+    "浮空岛",
+    "热气球"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "热气球、云海、浮空岛、停靠探索与气球装扮",
+  "help": "WASD / 方向键飞行，点击岛屿，靠近停靠点按 E",
+  "coverTitle": "天空奇遇记",
+  "coverSub": "SKY ADVENTURE",
+  "coverColor": "#476d99",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 277632,
+  "sha256": "8c8a3409bd6ef93022562ee4b04bdea1b78f5f5b0cad538eb56f67169a6371d9"
+}

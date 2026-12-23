@@ -1,0 +1,33 @@
+{
+  "id": "room-st07",
+  "arch": "A02",
+  "archTitle": "3D 沉浸式空间",
+  "no": "A02-01",
+  "name": "林见星的3D小屋",
+  "desc": "温馨微缩小屋，跟着麻薯兔探索个人介绍、作品与秘密花盆。",
+  "tags": [
+    "真实3D",
+    "兔子伙伴"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "微缩房间、麻薯兔、自由行走、跳跃、家具热点与作品展示",
+  "help": "拖动旋转视角，点击地板或 WASD 移动，空格跳跃。",
+  "coverTitle": "林见星的3D小屋",
+  "coverSub": "COZY LITTLE ROOM · 主题插画",
+  "coverColor": "#625476",
+  "filename": "ST-07-3D小屋-双端优化版.html",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.svg",
+    "coverMime": "image/svg+xml"
+  },
+  "runtime": {
+    "hasOriginalDownload": true,
+    "originalDownloadName": "ST-07-3D小屋-双端优化版.html",
+    "cpuFallback": false,
+    "webgl2Precheck": true,
+    "requiresWebGL2": true
+  },
+  "bytes": 675005,
+  "sha256": "bc5570ddedab44160e47c171505c0d3fcd8a3169e8daec7a8be4a4886a1529d7"
+}

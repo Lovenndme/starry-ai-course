@@ -1,0 +1,32 @@
+{
+  "id": "coast",
+  "arch": "A04",
+  "archTitle": "2D 像素探索",
+  "no": "A04-01",
+  "name": "蔚蓝海岸",
+  "desc": "在椰风沙滩上散步，钓鱼、捡贝壳，探索海边小屋。",
+  "tags": [
+    "海岛像素",
+    "钓鱼收藏"
+  ],
+  "style": "像素游戏",
+  "ref": "2D像素沙滩、椰树、码头、人物自由行走、钓鱼、贝壳收集、小屋探索",
+  "help": "WASD / 方向键行走，靠近互动点按 E，也可使用屏幕操作",
+  "coverTitle": "蔚蓝海岸",
+  "coverSub": "BLUE COAST",
+  "coverColor": "#175966",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 118289,
+  "sha256": "7b4152666ea340e4e7202a2419036268f1a89192d33cf2b78bebf694d88bd637"
+}

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 166 154">
+<defs>
+ <linearGradient id="fur" x2=".3" y2="1"><stop stop-color="#8BD7FF"/><stop offset=".42" stop-color="#5AA7FF"/><stop offset="1" stop-color="#4D78EF"/></linearGradient>
+ <linearGradient id="tip" x1="0" y1="0" x2=".6" y2="1"><stop stop-color="#fff89d"/><stop offset="1" stop-color="#ffbf22"/></linearGradient>
+ <linearGradient id="cheek" x1="0" y1="0" x2="0" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#e7f5ff"/></linearGradient>
+ <g id="fox" stroke="#3564bd" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+ <path fill="url(#fur)" d="M87 110Q119 124 132 91C157 115 133 145 91 137Z"/>
+ <path d="M133 93Q142 105 137 117L131 111L128 117L123 113L120 121L115 117Q125 112 133 93" fill="#f5fcff" stroke="none"/>
+ <path fill="#5489f5" d="M52 123q-12 17-1 18q11 3 16-3h10q5 6 17 3q8-2-2-17"/>
+ <path d="M53 91Q27 132 58 137Q75 141 91 136Q110 128 89 89Z" fill="url(#fur)"/>
+ <ellipse cx="71" cy="119" rx="18" ry="16" fill="url(#cheek)" stroke="none"/>
+ <path d="M50 103C31 108 30 86 21 87C8 88 23 125 45 122" fill="url(#fur)" />
+ <path d="M94 103C113 108 106 127 96 123Q88 120 88 111" fill="url(#fur)"/>
+ <g transform="rotate(-5 70 65)">
+ <path d="M27 50Q14 -1 27 9Q41 14 54 30Q72 24 89 30Q117 0 118 15Q118 30 112 49C131 85 101 107 70 106C37 107 9 85 27 50Z" fill="url(#fur)"/>
+ <path d="M30 39L26 17Q36 21 45 32Z M98 32Q105 23 112 20L109 40Z" fill="#fff8f3" stroke="none"/>
+ <path d="M21.8 70C44 64 48 83 70 83C91 83 97 64 116.9 70C115 112 28 119 21.8 70Z" fill="url(#cheek)" stroke="none"/>
+ <path d="M30 72Q42 72 49 79" fill="none" stroke="white" stroke-width="4"/>
+ <g fill="#1f3467" stroke="none"><ellipse cx="50" cy="67" rx="6.6" ry="8.4"/><ellipse cx="88" cy="67" rx="6.6" ry="8.4"/>
+ <path d="M64 80Q69 77 74 80Q76 82 69 86Q62 82 64 80Z"/></g>
+ <path d="M62 87Q69 98 76 87" stroke="#253763" stroke-width="2.4" fill="#f48795"/>
+ <g fill="white" stroke="none"><circle cx="48" cy="64" r="2.5"/><circle cx="86" cy="64" r="2.5"/><circle cx="52" cy="70" r="1.3"/><circle cx="90" cy="70" r="1.3"/></g>
+ <path stroke="#b9e4ff" stroke-width="3.5" fill="none" d="M50 53l-4 1M87 53l4 1"/>
+ <g fill="#ffb3be" stroke="none"><ellipse cx="39" cy="79" rx="7.5" ry="4"/><ellipse cx="99" cy="79" rx="7.5" ry="4"/></g>
+ <path fill="#e0f9ff" stroke="none" d="M69 34Q70 43 77 44Q70 45 69 53Q68 45 61 44Q68 43 69 34"/>
+ </g>
+ <path d="M136 71Q138 68 140 72L144 79L152 81Q155 82 152 85L146 91L147 99Q147 103 143 101L135 97L127 100Q123 101 124 97L126 89L120 82Q118 79 122 79L131 78Z" fill="url(#tip)" stroke="#e79c22" stroke-width="2.8"/>
+ </g>
+</defs>
+<use href="#fox" style="filter:drop-shadow(2px 0 white) drop-shadow(-2px 0 white) drop-shadow(0 2px white) drop-shadow(0 -2px white)"/>
+</svg>

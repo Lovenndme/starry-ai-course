@@ -1,0 +1,114 @@
+{
+  "schema": "starry-picturebook-prompt-references/v1",
+  "note": "旧书仅作美术画风参考；新书全部使用原创角色、原创剧情与原创页面。",
+  "usagePolicy": {
+    "oldBooksAreStyleReferencesOnly": true,
+    "useOriginalCharacters": true,
+    "useOriginalStory": true,
+    "useOriginalPages": true
+  },
+  "styles": [
+    {
+      "id": "warm-handpainted",
+      "styleId": "ST-P01",
+      "name": "温暖手绘童话风",
+      "visual": "原创手绘童话插画，水彩透叠结合水粉柔和厚涂，自然纸纹与手绘笔触，柔和光线与温暖色彩层次，留出自然笔触和文字空间。",
+      "palette": "奶油白 #F8EBD1、鼠尾草绿 #A4B875、珊瑚橙 #F2A16F、柔紫 #AE91D4、湖水蓝 #83BDD4、暖木棕 #986746",
+      "caseIds": [
+        "dino",
+        "color"
+      ]
+    },
+    {
+      "id": "fresh-geometric",
+      "styleId": "ST-P06",
+      "name": "清新几何版画风",
+      "visual": "原创清新几何版画绘本，圆形、圆角矩形、半圆、简洁弧线和几何剪影构成角色与场景，哑光色块带轻微印刷颗粒与叠色，日夜光源随剧情变化。",
+      "palette": "清透天蓝 #A8DBEE、湖青 #238A8E、草木绿 #78AE3C、柠檬黄 #F8C62B、橙红 #EC8734、夜蓝 #23466B、暖白 #F8F1D9",
+      "caseIds": [
+        "race",
+        "sun"
+      ]
+    },
+    {
+      "id": "layered-paper",
+      "styleId": "ST-P07",
+      "name": "精品立体剪纸风",
+      "visual": "原创精品立体剪纸与手工立体书艺术，多层纸片、清晰切割边缘、真实折痕、卷曲镂空结构、细腻纸纤维与柔和纸层投影，前中远景层次清楚。",
+      "palette": "墨绿 #194E47、深海蓝 #163755、青蓝 #58BED3、香槟金 #EACF83、奶油白 #F3E4C4、珊瑚橙 #E99654、柔粉 #E7A9AF",
+      "caseIds": [
+        "wind",
+        "alien"
+      ]
+    },
+    {
+      "id": "cinematic-3d",
+      "styleId": "ST-P05",
+      "name": "精品3D动画电影风",
+      "visual": "原创动画电影剧照式绘本，自然年龄比例与细腻面部表演，立体布料、柔软毛发、木质与金属等真实材质，哑光肤色、柔和电影灯光、适当景深，镜头随剧情切换。",
+      "palette": "暖奶油白 #F5E5C9、青绿 #287D79、森林绿 #274E41、深绛红 #63202C、香槟金 #E9C781、橘黄 #E7A044、深蓝 #253B56、胡桃木 #835535",
+      "caseIds": [
+        "court",
+        "idiom"
+      ]
+    }
+  ],
+  "references": [
+    {
+      "id": "dino",
+      "title": "恐龙的冰淇淋店",
+      "style": "warm-handpainted",
+      "styleId": "ST-P01",
+      "ref": "暖色纸感、水粉铺色、自然日光与微缩童话店铺的远近景层次，手绘食物细节丰富而有秩序。"
+    },
+    {
+      "id": "color",
+      "title": "偷吃颜色的小怪兽",
+      "style": "warm-handpainted",
+      "styleId": "ST-P01",
+      "ref": "饱满水粉叠色、柔和线条、明亮高彩点缀与流动笔触，善于用画面色彩变化推进情绪。"
+    },
+    {
+      "id": "race",
+      "title": "终点线逃跑啦！",
+      "style": "fresh-geometric",
+      "styleId": "ST-P06",
+      "ref": "简洁几何车身、明朗蓝天、弧形动线与高低起伏色块，轻柔印刷颗粒带来版画质感。"
+    },
+    {
+      "id": "sun",
+      "title": "太阳今天不上班",
+      "style": "fresh-geometric",
+      "styleId": "ST-P06",
+      "ref": "深蓝夜空与暖灯小镇形成清晰冷暖对照，圆润几何造型、软边印刷颗粒与清透日光变化。"
+    },
+    {
+      "id": "wind",
+      "title": "风从图书馆逃跑了",
+      "style": "layered-paper",
+      "styleId": "ST-P07",
+      "ref": "墨绿暖金立体书空间、多层纸雕、弧形纸带、折纸与悬挂装饰，纸层投影和留白层次分明。"
+    },
+    {
+      "id": "alien",
+      "title": "全宇宙最失败的外星间谍",
+      "style": "layered-paper",
+      "styleId": "ST-P07",
+      "ref": "复古青绿纸雕、分层纸板、圆润控制台与星球造型，校园科幻配色清爽而有层次。"
+    },
+    {
+      "id": "court",
+      "title": "我被猫告上法庭了！",
+      "style": "cinematic-3d",
+      "styleId": "ST-P05",
+      "ref": "深绿帷幕与胡桃木质感、柔和电影光影、细腻毛发织物与角色特写，镜头焦点清楚。"
+    },
+    {
+      "id": "idiom",
+      "title": "成语成真啦！",
+      "style": "cinematic-3d",
+      "styleId": "ST-P05",
+      "ref": "绛红剧场光影、金色光环、蓬松云朵与细腻毛线纤维，人物表情和动作自然生动。"
+    }
+  ]
+}

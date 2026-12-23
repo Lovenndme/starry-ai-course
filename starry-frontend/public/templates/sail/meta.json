@@ -1,0 +1,32 @@
+{
+  "id": "sail",
+  "arch": "A03",
+  "archTitle": "载具地图探索",
+  "no": "A03-01",
+  "name": "奇妙航海世界",
+  "desc": "开着自己的小船，去岛屿上寻找新发现。",
+  "tags": [
+    "航海",
+    "海岛探索"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "驾驶船只、海图探索、停靠和登岛步行",
+  "help": "WASD / 方向键驾驶，点击目的地，靠岸后按 E",
+  "coverTitle": "奇妙航海世界",
+  "coverSub": "OCEAN ADVENTURE",
+  "coverColor": "#216778",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 169360,
+  "sha256": "4b07853c42394395d8bdfd4abb98ca3f9ed0f7abf032575d6d6c95ab595b220e"
+}

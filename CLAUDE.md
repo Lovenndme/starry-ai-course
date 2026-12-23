@@ -1,0 +1,97 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## 这是什么
+
+面向青少年的 AI 课程「Starry 星启」：网站代码、课程资料、样片和绘本。由 2026-12-22 的周成果归档包（主干 `main@4a2e1de` 的快照）整理而来，不是上线发布包。唯一持续开发的代码在 `starry-frontend/`，其余目录是定稿件，内容和入口见 `README.md`。
+
+容易弄错的边界：
+
+- 第 1–3 课有互动 PPT 和动手创作，第 4、5 课只有讲授稿。`Starry-01至09-完整组合版.html` 里的「01–09」是页面编号，不是课次。
+- `02_课程资料/第1课_灵感启航/设计定稿对照/` 只是设计对照，正式实现在第 1 课课件里。
+- `03_样片与绘本/` 是人工制作的，`02_课程资料/第3课_造梦片场/交互原型/` 不接后端，都不能当作自动生图、自动动画已经打通的证据。
+- 仓库是公开的。`04_归档记录/` 和 `02_课程资料/第1课_灵感启航/内部审阅包/` 是内部材料，只留在本机，由 `.gitignore` 挡着，不要传上去。
+- `04_归档记录/文件清单-SHA256.md` 记的是整理前 548 个文件的旧路径和哈希，只作历史记录，以后改文件不用再对它。新旧位置见同目录的 `新旧位置对照.md`。
+
+## 常用命令
+
+在 `starry-frontend/` 下执行。仓库不带 `node_modules`，先跑 `npm ci`。
+
+```bash
+npm run dev             # Vite 开发服务
+npm run typecheck       # tsc --noEmit，只覆盖 src/
+npm run build           # 先重建 legacy-01-06.html，再 vite build
+npm run bundle:single   # build 后打包离线单文件到 docs/pipeline/preview/
+npm run build:legacy    # 只重建 04–06 课堂页
+
+node --test tests/*.test.mjs                    # 全部测试（没有 npm test 脚本）
+node --test tests/picturebook-core.test.mjs     # 单个文件
+node --test --test-name-pattern="deriveStudioStage" tests/picturebook-studio-flow.test.mjs  # 单个用例
+
+node scripts/deepseek-test-server.mjs           # 本机 AI 代理，127.0.0.1:4180
+
+bash scripts/lesson3-art/make.sh <空文件夹>      # 重做第 3 课的角色素材包，要有 Python 3、numpy、Pillow
+node scripts/lesson3-art/films.mjs <案例视频文件夹>  # 从资源包的 1080p 原片压出第 3 课的八部片子，要有 ffmpeg
+```
+
+- 没有配置 lint。
+- 测试直接 import `.ts` 源文件，靠 Node 自带的类型剥离运行（Node 24 上验证通过）。所以被测试引用的模块，相对导入要写全扩展名（`./types.ts`），导入 JSON 要带 `with { type: 'json' }`。
+- `picturebook-mcp` 里有 1 个用例在没装本机生图服务时会跳过，属于正常情况。
+
+只看离线预览：双击或用静态服务器打开 `01_离线预览/`，首页是 `Starry-01至09-完整组合版.html`。
+
+## 前端架构
+
+### 两套页面拼在一起
+
+`src/App.tsx` 是按 hash 分发的总路由，没有用路由库：
+
+- `#1` 身份、`#2` 航线、`#3` 第 1 课详情、`#lesson2` / `#lesson2-studio` 第 2 课、`#lesson3` / `#lesson3-studio` 第 3 课、`#create`、`#achievements`、`#profile`：React 页面。
+- `#4` / `#5` / `#6` 第 1 课课堂：一个常驻的 iframe（离开时只隐藏、不卸载），加载 `public/legacy-01-06.html`。
+
+**`public/legacy-01-06.html` 是生成物，不要手改**，下次 build 会被覆盖。它由 `scripts/build-legacy-01-06.cjs` 读取只读原稿 `设计原稿/前端示例新/源文件/`，再经 `scripts/classroom-redesign-patch.cjs` 按字符串锚点打补丁生成。改第 1 课课堂要改这两个脚本；不改原稿。
+
+### 页面之间靠 postMessage 通信
+
+- React ↔ 课堂 iframe：消息名为 `starry:*`，如 `set-hash`、`hydrate-theme`、`agent-request` / `agent-response`、`lesson1-saved`。React 侧在 `App.tsx`，iframe 侧在 `classroom-redesign-patch.cjs`，改一个消息两边都要改。
+- 课件 ↔ 宿主：消息名为 `starry-ppt-complete`、`starry-ppt-pause`、`starry-lesson2-context`。第 1 课课件嵌在课堂 iframe 里，第 2、3 课课件嵌在 `PicturebookStudioPage.tsx`、`AnimationStudioPage.tsx` 里。
+
+### 互动课件
+
+`public/courseware/lessonN-ppt.html` 是不经 Vite 编译的静态页，共用 `shared/deck-engine.{js,css}`。引擎必须保持普通 `<script>` + IIFE，不能用 ES module，否则 `file://` 双击打不开。改引擎会同时影响三课。`shared/starry-{stage,sound,puppets}.js` 是第 3 课的放映引擎，课件、片场和学生带走的网页用的是同一份。交互规则的依据是 `02_课程资料/第N课_*/第N课_交互式PPT逻辑与状态机规格.md`。
+
+### AI 生成
+
+- **第 1 课个人空间**：`src/lib/inspiration/`。适配器可插拔，`App.tsx` 先探测本机代理，不可用就退回静态 mock。提示词留痕的数据契约见 `02_课程资料/第1课_灵感启航/agent-prompt-trace-contract.md`。
+- **第 2 课绘本**：`src/lib/picturebook/`。`studioFlow.ts` 是纯状态机，`agent.ts` 调代理，`storage.ts` 用 IndexedDB 存全文、localStorage 存目录，`renderer.ts` 输出可离线打开的单文件 HTML。
+- **第 3 课动画**：`src/lib/animation/`。AI 只写剧本（JSON），画面由放映引擎照剧本当场演，不生成视频。剧本规则在 `film-{vocabulary,director,script,revise}.mjs`，浏览器和代理共用，只从 `film-script.mjs` 导入；连不上 AI 时由 `film-director.mjs` 按固定规则排。剪纸台（从插画里剪角色、自己画演员）的计算在 `scissors.ts`。流程、数据格式和取舍见 `02_课程资料/第3课_造梦片场/第3课_动手创作与动画剧本规格.md`。
+- **代理**：`scripts/deepseek-test-server.mjs`，从环境变量或 `.env.local` 读 `DEEPSEEK_*`，环境变量优先。API Key 只留在服务端。前端把地址写死为 `127.0.0.1:4180`，改 `PORT` 后前端连不上。
+- 健康检查是 `/api/{agent,picturebook,animation}/health`，对应三节课。里面的 `configured` 只检查有没有 API Key；没填 `DEEPSEEK_BASE_URL` 时它仍显示 `true`，但生成会失败。
+- **生图**：默认关闭，要设 `PICTUREBOOK_IMAGE_MCP_ENABLED=1`，并且依赖写死的 macOS 路径（`/opt/homebrew/bin/node` 等），在 Windows 上用不了。
+
+`*.origin.mjs` 是提示词和模板隔离的原始逻辑。`src/lib/inspiration/` 下的两个从原页面抽出，正文要求与原页逐字一致，不要顺手改写；需要扩展时在外层模块里做。
+
+### 离线单文件
+
+`scripts/bundle-single-html.cjs` 把构建产物、课堂页和 16 套灵感模板内联进一个 HTML，通过 `window.__STARRY_*__` 全局变量传给页面；`courseware/` 和 `picturebook/` 仍是旁边的目录，要一起分发。新增静态资源时，要同时确认 `npm run dev` 和离线单文件都能加载。前端源码里不能同时出现 `<!--` 和 `<script`，否则打包后整页白屏，要写成 `<!-{2}`（`tests/film-export.test.mjs` 守着）。
+
+打包结果写到 `starry-frontend/docs/pipeline/preview/`，不会自动更新 `01_离线预览/`，需要时手动同步。
+
+### 数据来源
+
+- 课程名称和顺序：`src/domain/courses.ts`（第 3 课造梦片场、第 4 课逻辑工坊，已对调过）。
+- 16 套灵感模板：`src/data/inspiration/catalog.json`，React 页面、课堂补丁和打包脚本都读它。
+- 第 3 课：三本样书的分段、默认剧本和字幕在 `src/data/animation/sample-films.json`，八部案例片子和招数在 `films.json`。`public/courseware/lesson3/` 下的 `pack-*.js`、`films/`、`icons/`、`walk.*` 是 `scripts/lesson3-art/` 生成的，不要手改。
+- 8 本样书的字节数和 SHA-256 写在 `tests/picturebook-samples.test.mjs` 里，替换样书要同步更新。
+
+## 内容约束
+
+- 学生看得到的文案和报错只用儿童能懂的中文，不出现技术词、英文异常、内部路径或思考过程。
+- 改课程概念或比喻要先经用户确认，并对照 `02_课程资料/五课理论课件_使用说明.md` 的「不能改错的地方」和「跨课呼应」两节，改一处要看另一处。
+- 讲授稿里的时长、版本说明和讲法原则只给制作方看，不上屏。
+
+## 样片工程
+
+- `03_样片与绘本/小龙宝宝的花丛午睡/制作工程/film/`：Node + `@napi-rs/canvas`，`npm ci` 后用 `npm run build` 生成网页版 `out/movie.html`，用 `npm run video` 生成视频。部分素材预处理脚本（`ingest.cjs`、`prep.cjs`）读写 `../pages/`，归档里没有这个目录。
+- `03_样片与绘本/小狐狸与发光蝴蝶/制作脚本/v2/`：脚本读写 `../../新版/`，这里对应的目录叫 `成片/`，直接运行会找不到路径。

@@ -1,0 +1,77 @@
+<section class="panel workspace example" id="example" aria-label="认识个人空间" hidden>
+  <div class="deck">
+    <div class="deck-label"><span>@@bulb@@<b id="activity">想一想</b></span><span id="counter">1 / 5</span></div>
+    <h2 id="question">一个有趣的个人空间，最吸引人的是哪三样东西？</h2>
+    <p id="clue">先猜一猜，再翻开卡片看看答案吧！</p>
+    <div class="slide discovery">
+      <div class="flips">@@cards@@</div>
+      <div class="flip-progress" aria-live="polite"><span>已翻开 <b id="turnCount">0</b> / 3 张</span><span class="mini-progress" aria-hidden="true"><i></i><i></i><i></i></span></div>
+    </div>
+    <div class="slide exampleStage" hidden>
+      <div class="browser-frame">
+        <div class="window-bar"><div class="traffic" aria-hidden="true"><i></i><i></i><i></i></div><div class="page-label">喵喵的个人 AI 空间</div></div>
+        <div class="island-view"><img id="island" alt="喵喵的小岛上，有三间小屋。">
+          <button data-hut="0" aria-label="关于我"></button><button data-hut="1" aria-label="我的画册"></button><button data-hut="2" aria-label="贝壳收藏"></button>
+        </div>
+      </div>
+    </div>
+    <div class="slide quiz" hidden></div>
+    <div class="slide quiz" hidden></div>
+    <div class="slide story" hidden>
+      <div class="story-art"><img src="@@sky@@" alt=""><img src="@@moon@@" alt=""></div>
+      <p>我是<span>喵喵</span>，喜欢画画。请帮我做一个<span>太空画廊</span>，让朋友<span>点一下月亮</span>，就能看到我的画。</p>
+    </div>
+  </div>
+  <div class="study-footer">
+    <div class="pager" role="group" aria-label="认识个人空间翻页">
+      <button id="slidePrev" class="physical-control v2-button v2-outline" aria-label="上一页" disabled><span class="physical-face">@@prev@@</span></button>
+      <div id="pageDots"></div>
+      <button id="slideNext" class="physical-control v2-button v2-outline" aria-label="下一页"><span class="physical-face">@@next@@</span></button>
+    </div>
+    <button id="exampleNext" class="physical-control v2-button v2-primary v2-button-large"><span class="physical-face">去设置伙伴性格 @@arrow@@</span></button>
+  </div>
+</section>
+<section class="panel workspace preferences" id="personas" aria-label="设置伙伴性格" hidden>
+  <div class="partner-grid">
+    <div class="configure">
+      <div class="settings-title"><h2>给伙伴定个性</h2><p>选好这三样，点「试一试」看它怎么说。</p></div>
+      <div class="fields">
+        <div class="setting" data-field="name">
+          <label for="petName">@@personIcon@@名字<small>它叫什么？</small></label>
+          <input id="petName" value="小蓝" autocomplete="off" maxlength="6" placeholder="给伙伴取个名字" required>
+          <div class="presets" role="group" aria-label="推荐名字"></div>
+        </div>
+        <div class="setting" data-field="trait">
+          <label for="petTrait">@@moodIcon@@性格<small>它是什么脾气？</small></label>
+          <input id="petTrait" value="好奇" autocomplete="off" maxlength="10" placeholder="写下它的性格" required>
+          <div class="presets" role="group" aria-label="推荐性格"></div>
+        </div>
+        <div class="setting" data-field="style">
+          <label for="petStyle">@@voiceIcon@@说话方式<small>它怎么跟你说话？</small></label>
+          <input id="petStyle" value="爱说短句" autocomplete="off" maxlength="12" placeholder="写下它的说话方式" required>
+          <div class="presets" role="group" aria-label="推荐说话方式"></div>
+        </div>
+      </div>
+    </div>
+    <div class="tryout">
+      <div class="test-row">
+        <div class="test-field"><span>对它说</span><span id="testSentence">介绍一下你自己吧！</span><button id="shuffle">@@dice@@换一句</button></div>
+        <button id="tryIt" class="physical-control v2-button v2-primary"><span class="physical-face">@@spark@@试一试</span></button>
+      </div>
+      <div class="comparison-head"><h3>试说对比</h3><span>只改一项，看看哪里变了</span></div>
+      <div id="compare" aria-live="polite">
+        <section class="reply was"><h4>上一次</h4>
+          <div class="empty"><img src="@@speech@@" alt=""><p>再试一次，就能在这里看到上次的回答。</p></div>
+          <div class="reply-body" hidden></div>
+        </section>
+        <section class="reply now"><h4>这一次</h4>
+          <div class="empty"><div class="wave"><img src="@@fox@@" alt=""><span><i></i><i></i><i></i></span></div><p>点「试一试」，看看伙伴怎么回答。</p></div>
+          <div class="reply-body" hidden></div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="study-footer">
+    <button id="useVoice" class="physical-control v2-button v2-primary v2-button-large"><span class="physical-face">设定好了，去搭空间 @@arrow@@</span></button>
+  </div>
+</section>

@@ -1,0 +1,33 @@
+{
+  "id": "room-tree",
+  "arch": "A02",
+  "archTitle": "3D 沉浸式空间",
+  "no": "A02-03",
+  "name": "树梢秘密花园",
+  "desc": "走进森林树屋，观察昆虫、照料花圃，和伙伴栗栗冒险。",
+  "tags": [
+    "真实3D",
+    "森林树屋"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "树梢3D小屋、昆虫观察、花圃、作品屋、伙伴栗栗及跳跃探索",
+  "help": "拖动旋转，点击地板或 WASD 移动，E 互动，空格跳跃。",
+  "coverTitle": "树梢秘密花园",
+  "coverSub": "SECRET TREEHOUSE · 主题插画",
+  "coverColor": "#426a50",
+  "filename": "Linlin-Treehouse-Beta34.html",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.svg",
+    "coverMime": "image/svg+xml"
+  },
+  "runtime": {
+    "hasOriginalDownload": true,
+    "originalDownloadName": "Linlin-Treehouse-Beta34.html",
+    "cpuFallback": false,
+    "webgl2Precheck": true,
+    "requiresWebGL2": true
+  },
+  "bytes": 623670,
+  "sha256": "dccfafec5e63e92032e828e3871dfb3ad165620287be3a16da4690256518e397"
+}

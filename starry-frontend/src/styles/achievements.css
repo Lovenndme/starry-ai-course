@@ -1,0 +1,107 @@
+/* ===== 08 · 学习成就（1440 × 810 基准：主区 1250 × 741） ===== */
+.ach-main{background:radial-gradient(120% 90% at 85% 0%,#EEF6FD 0%,transparent 55%),linear-gradient(180deg,#F8FAFC 0%,#F4F7FA 100%)}
+.ach-scroll{position:relative;z-index:1;height:100%;overflow-x:hidden;overflow-y:auto;padding:44px 46px 40px;display:grid;grid-template-rows:auto minmax(0,1fr);gap:36px}
+
+/* 背景点阵与星芒 */
+.ach-deco{position:absolute;inset:0;pointer-events:none;z-index:0}
+.ach-dots{position:absolute;right:0;top:12px;width:470px;height:420px;background-image:radial-gradient(circle,#D3DDE8 1.3px,transparent 1.6px);background-size:27px 27px;-webkit-mask-image:linear-gradient(225deg,#000 10%,transparent 62%);mask-image:linear-gradient(225deg,#000 10%,transparent 62%);opacity:.8}
+.ach-spark{position:absolute;animation:ach-twinkle 3.6s ease-in-out infinite}
+.ach-spark-a{right:30px;top:52px}
+.ach-spark-b{right:228px;top:148px;animation-delay:1.2s}
+.ach-spark-c{right:12px;top:330px;animation-delay:2.1s}
+@keyframes ach-twinkle{0%,100%{opacity:.45;transform:scale(.82) rotate(0)}50%{opacity:1;transform:scale(1.08) rotate(20deg)}}
+
+/* 入场 */
+.ach-title,.ach-stat,.ach-card,.ach-badge,.ach-step,.ach-cheer{animation:ach-rise .56s var(--easing-enter) backwards;animation-delay:var(--d,0ms)}
+@keyframes ach-rise{from{opacity:0;transform:translateY(14px)}}
+
+/* 标题与统计胶囊 */
+.ach-head{display:flex;align-items:center;justify-content:space-between;gap:24px;min-width:0}
+.ach-title{font-size:36px;line-height:1.2;font-weight:800;color:#253C54;letter-spacing:.5px;white-space:nowrap}
+.ach-stats{list-style:none;padding:0;display:flex;gap:20px;min-width:0}
+.ach-stat{display:flex;align-items:center;gap:11px;height:62px;padding:0 22px 0 18px;background:var(--starry-surface);border:2px solid var(--starry-line);border-bottom-width:4px;border-radius:17px;font-size:18px;font-weight:600;color:#34475C;white-space:nowrap;transition:transform .18s var(--easing-standard),border-color .22s linear,box-shadow .22s linear}
+.ach-stat:active{transform:translateY(1px) scale(.98)}
+.ach-stat b{font-weight:800;color:#253C54;font-variant-numeric:tabular-nums}
+.ach-stat-icon{display:grid;place-items:center;width:30px;height:30px;transition:transform .36s cubic-bezier(.3,1.6,.5,1)}
+.ach-stat:hover{transform:translateY(-2px);box-shadow:0 8px 18px #2F80DD14}
+.ach-stat:hover .ach-stat-icon{transform:rotate(-10deg) scale(1.12)}
+.ach-stat-star:hover{border-color:#FFE29A}
+.ach-stat-lesson:hover{border-color:#BFE4F6}
+.ach-stat-work:hover{border-color:#A8E9D9}
+
+/* 双白卡 */
+.ach-grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:32px;min-height:0}
+.ach-card{background:var(--starry-surface);border:1px solid #E4EBF2;border-radius:24px;box-shadow:0 10px 30px #1F4F7A0D,0 1px 0 #FFFFFF inset;padding:26px 30px 28px;min-height:0;min-width:0;display:flex;flex-direction:column}
+.ach-card-title{display:flex;align-items:center;gap:12px;font-size:22px;line-height:1.3;font-weight:800;color:#253C54}
+
+/* 徽章墙 */
+.ach-badge-grid{list-style:none;padding:0;margin-top:16px;flex:1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));gap:12px 10px;align-items:center}
+.ach-badge{width:100%;display:flex;flex-direction:column;align-items:center;text-align:center;outline:none;border-radius:18px;padding:4px 0;cursor:pointer;transition:transform .16s ease}
+.ach-badge:active{transform:scale(.96)}
+.ach-badge.is-pop .ach-medal-disc{animation:ach-tap .42s cubic-bezier(.3,1.5,.5,1)}
+@keyframes ach-tap{35%{transform:translateY(-8px) scale(1.07)}100%{transform:translateY(0) scale(1)}}
+.ach-badge:focus-visible{outline:3px solid #62BEEB;outline-offset:2px}
+.ach-medal{position:relative;display:block;width:122px;height:136px}
+.ach-medal-svg{position:relative;display:block;width:100%;height:100%;overflow:visible}
+.ach-medal-disc{transform-box:fill-box;transform-origin:50% 100%;transition:transform .42s cubic-bezier(.3,1.5,.5,1)}
+.ach-medal-glow{position:absolute;left:50%;top:44%;width:108px;height:108px;margin:-54px 0 0 -54px;border-radius:50%;opacity:0;transition:opacity .3s linear}
+.ach-badge-name{margin-top:10px;font-size:19px;line-height:1.3;font-weight:800;color:#253C54}
+.ach-badge-desc{margin-top:3px;font-size:14px;line-height:1.45;font-weight:500;color:#546B80}
+
+.ach-badge.is-earned .ach-medal{animation:ach-pop .7s cubic-bezier(.3,1.5,.5,1) backwards;animation-delay:calc(var(--d,0ms) + 80ms)}
+@keyframes ach-pop{0%{transform:scale(.6);opacity:0}60%{opacity:1}}
+.ach-badge.is-earned:nth-child(1) .ach-medal-glow,.ach-badge-grid li:nth-child(1) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#43CDB155,transparent 70%)}
+.ach-badge-grid li:nth-child(2) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#4C9BF055,transparent 70%)}
+.ach-badge-grid li:nth-child(3) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#FFC83F66,transparent 70%)}
+.ach-badge-grid li:nth-child(4) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#FF8E8655,transparent 70%)}
+.ach-badge-grid li:nth-child(5) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#9B82F555,transparent 70%)}
+.ach-badge-grid li:nth-child(6) .ach-badge.is-earned .ach-medal-glow{background:radial-gradient(circle,#43CDB155,transparent 70%)}
+.ach-badge.is-earned:hover .ach-medal-disc,.ach-badge.is-earned:focus-visible .ach-medal-disc{transform:translateY(-7px) rotate(-3deg)}
+.ach-badge.is-earned:hover .ach-medal-glow,.ach-badge.is-earned:focus-visible .ach-medal-glow{opacity:1}
+.ach-shine{transform:skewX(-20deg) translateX(0)}
+.ach-badge.is-earned:hover .ach-shine,.ach-badge.is-earned:focus-visible .ach-shine{animation:ach-shine .9s ease-out}
+@keyframes ach-shine{from{transform:skewX(-20deg) translateX(0)}to{transform:skewX(-20deg) translateX(190px)}}
+.ach-twinkle{transform-box:fill-box;transform-origin:center;animation:ach-twinkle 2.8s ease-in-out infinite}
+.ach-twinkle-b{animation-delay:1.3s}
+/* 已获得徽章依次轻闪一次，提示“已点亮” */
+.ach-shine-in{transform:skewX(-20deg) translateX(190px);animation:ach-shine 1.1s ease-out backwards;animation-delay:calc(var(--d,0ms) + 700ms)}
+
+.ach-badge.is-locked .ach-badge-name{color:#3D5064}
+.ach-badge.is-locked .ach-badge-desc{color:#5F7487}
+.ach-lock-ring{transform-box:fill-box;transform-origin:center}
+.ach-badge.is-locked:hover .ach-lock-ring,.ach-badge.is-locked:focus-visible .ach-lock-ring{animation:ach-spin 6s linear infinite}
+.ach-badge.is-locked:hover .ach-medal-disc,.ach-badge.is-locked:focus-visible .ach-medal-disc{transform:translateY(-3px)}
+@keyframes ach-spin{to{transform:rotate(360deg)}}
+
+/* 成长足迹 */
+.ach-timeline{list-style:none;padding:0 0 0 44px;margin-top:22px;position:relative;display:grid;gap:22px}
+.ach-timeline::before{content:"";position:absolute;left:12px;top:50px;bottom:50px;width:3px;border-radius:3px;background:linear-gradient(180deg,#62BEEB,#9FD3F3);transform-origin:top;animation:ach-line .9s var(--easing-enter) backwards;animation-delay:560ms}
+@keyframes ach-line{from{transform:scaleY(0)}}
+.ach-step{position:relative}
+.ach-step-dot{position:absolute;left:-38px;top:50%;width:15px;height:15px;margin-top:-7.5px;border-radius:50%;background:#4AA1E4;box-shadow:0 0 0 4px #FFFFFF;transition:transform .28s cubic-bezier(.3,1.6,.5,1),box-shadow .28s linear;animation:ach-dot .5s cubic-bezier(.3,1.6,.5,1) backwards;animation-delay:var(--d,0ms)}
+@keyframes ach-dot{from{transform:scale(0)}}
+.ach-step-card{width:100%;text-align:left;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:6px;min-height:100px;padding:14px 22px;background:#F5F8FC;border:2px solid #E6EDF4;border-radius:16px;transition:transform .22s var(--easing-standard),background-color .2s linear,border-color .2s linear,box-shadow .24s linear}
+.ach-step-card:active{transform:translateX(2px) scale(.99)}
+.ach-step-card strong{font-size:17px;line-height:1.35;font-weight:800;color:#253C54}
+.ach-step-card span{font-size:15px;line-height:1.4;font-weight:500;color:#546B80}
+.ach-step:hover .ach-step-card{transform:translateX(4px);background:#FFFFFF;border-color:#BFE4F6;box-shadow:0 8px 18px #2F80DD12}
+.ach-step:hover .ach-step-dot{transform:scale(1.3);box-shadow:0 0 0 4px #FFFFFF,0 0 0 9px #62BEEB33}
+
+.ach-cheer{position:relative;width:100%;text-align:left;justify-content:flex-start;margin-top:auto;display:flex;align-items:center;min-height:54px;padding:10px 20px 10px 92px;background:var(--starry-info-bg);border-radius:16px;color:var(--starry-info-ink);transition:transform .2s ease,background-color .2s ease}
+.ach-cheer:hover{background:#DCF2FD;transform:translateY(-2px)}
+.ach-cheer:active{transform:translateY(0) scale(.99)}
+.ach-cheer p{font-size:16px;line-height:1.45;font-weight:600}
+.ach-cheer-fox{position:absolute;left:10px;bottom:0;width:78px;height:auto;transform-origin:50% 100%;animation:ach-fox 3.2s ease-in-out infinite;animation-delay:1.6s}
+@keyframes ach-fox{0%,100%{transform:translateY(0) rotate(0)}30%{transform:translateY(-3px) rotate(-4deg)}60%{transform:translateY(0) rotate(2deg)}}
+.ach-cheer:hover .ach-cheer-fox{animation:ach-hop .6s cubic-bezier(.3,1.5,.5,1)}
+@keyframes ach-hop{40%{transform:translateY(-8px) rotate(-6deg)}}
+
+/* 矮视口：主区纵向滚动，不横向溢出 */
+@media (max-height:760px),(max-width:1180px){
+  .ach-scroll{grid-template-rows:auto auto}
+  .ach-grid,.ach-card{min-height:auto}
+  .ach-badge-grid{flex:none;grid-template-rows:auto auto;gap:22px 10px}
+  .ach-cheer{margin-top:26px}
+}
+@media (max-width:1320px){.ach-head{flex-wrap:wrap}.ach-stats{flex-wrap:wrap;gap:12px}.ach-stat{font-size:16px;height:54px}.ach-badge-desc{font-size:13px}}
+@media (max-width:1180px){.ach-grid{grid-template-columns:minmax(0,1fr)}}

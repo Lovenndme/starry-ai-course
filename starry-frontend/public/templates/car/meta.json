@@ -1,0 +1,32 @@
+{
+  "id": "car",
+  "arch": "A03",
+  "archTitle": "载具地图探索",
+  "no": "A03-03",
+  "name": "奇妙汽车旅行",
+  "desc": "驾驶越野房车，在森林、雪山和湖畔旅行。",
+  "tags": [
+    "公路",
+    "房车DIY"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "自然公路、汽车驾驶、停车步行、露营和汽车改造",
+  "help": "WASD / 方向键驾驶，点击目的地，停车后按 E",
+  "coverTitle": "奇妙汽车旅行",
+  "coverSub": "ROAD TRIP WORLD",
+  "coverColor": "#3c5b48",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 224601,
+  "sha256": "c9f148c2e9a22d364c0da68d2009ba936fb0e3a49f69830439062ebc1a2ec0ed"
+}

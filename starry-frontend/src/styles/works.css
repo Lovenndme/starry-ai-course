@@ -1,0 +1,159 @@
+/* ===== 07D 预设作品：太空猫披萨店 / 恐龙大冒险 / 太空甜品店 / 通用兜底 ===== */
+
+/* 太空猫披萨店 */
+.pz{position:absolute;inset:0;background:#141E4E}
+.pz-svg{width:100%;height:100%;display:block;font-family:var(--font-system)}
+.pz-dot{animation:twinkle-fill 2.6s ease-in-out infinite}
+.pz-bulb{animation:bulb 1.8s ease-in-out infinite}
+@keyframes bulb{50%{opacity:.45}}
+.pz-berry{animation:berry-spin 8s ease-in-out infinite;transform-origin:820px 92px}
+@keyframes berry-spin{50%{transform:rotate(12deg) translateY(-6px)}}
+.pz-score-label{fill:#fff;font-size:24px;font-weight:700}
+.pz-score{fill:#FFD35A;font-size:34px;font-weight:800;animation:score-pop .5s cubic-bezier(.3,1.8,.5,1);transform-box:fill-box;transform-origin:center}
+@keyframes score-pop{from{transform:scale(1.8)}}
+.pz-tag{fill:#DCE6FF;font-size:13px;font-weight:600}
+.pz-tag-big{fill:#FFF3C4;font-size:19px;font-weight:800}
+.pz-timer-num{fill:#fff;font-size:18px;font-weight:800}
+.pz-timer{animation:pop-svg .5s cubic-bezier(.3,1.6,.5,1)}
+@keyframes pop-svg{from{opacity:0}}
+.pz-oven{cursor:pointer;outline:none}
+.pz-oven:hover .pz-flame,.pz-oven:focus-visible .pz-flame{transform:scale(1.12)}
+.pz-flame{transform-box:fill-box;transform-origin:50% 100%;animation:flame .5s ease-in-out infinite alternate;transition:transform .2s}
+.pz-oven.baking .pz-flame{animation-duration:.18s;transform:scale(1.25)}
+@keyframes flame{to{transform:scaleY(1.12) scaleX(.94)}}
+.pz-oven-pizza{opacity:0;transition:opacity .3s}
+.pz-oven.baking .pz-oven-pizza{opacity:1}
+.pz-progress{transform-box:fill-box;transform-origin:0 50%;animation:bake-bar 1.6s linear forwards}
+@keyframes bake-bar{from{transform:scaleX(0)}}
+.pz-cat{transition:transform .3s}
+.pz-cat-head{animation:cat-bob 2.4s ease-in-out infinite;transform-box:fill-box;transform-origin:50% 100%}
+@keyframes cat-bob{50%{transform:rotate(-4deg) translateY(-3px)}}
+.pz-cat.served .pz-cat-head{animation:cat-cheer .5s ease-in-out 3}
+@keyframes cat-cheer{50%{transform:translateY(-14px) rotate(6deg)}}
+.pz-hand-pizza{animation:pizza-hover 2.4s ease-in-out infinite}
+@keyframes pizza-hover{50%{transform:translate(-92px,30px)}}
+.pz-topping{transform-box:fill-box;transform-origin:center;animation:topping-drop .4s cubic-bezier(.3,1.6,.5,1) both}
+@keyframes topping-drop{from{transform:translateY(-30px) scale(.4);opacity:0}}
+.pz-ufo{animation:ufo-hover 2.6s ease-in-out infinite}
+@keyframes ufo-hover{50%{transform:translateY(-6px)}}
+.pz-ufo.served{animation:ufo-go 1.6s cubic-bezier(.5,0,.3,1) forwards}
+@keyframes ufo-go{40%{transform:translate(-20px,-30px)}100%{transform:translate(260px,-260px) scale(.3);opacity:0}}
+.pz-beam{animation:beam-blink 1.2s ease-in-out infinite}
+@keyframes beam-blink{50%{opacity:.15}}
+.pz-key,.pz-go{cursor:pointer;outline:none}
+.pz-key rect{fill:#fff;stroke:#9AA6BC;stroke-width:2.5;transition:fill .15s}
+.pz-key text{fill:#34475C;font-size:14px;font-weight:700}
+.pz-key.on rect{fill:#FFF0B8;stroke:#E7A92A}
+.pz-key:hover rect,.pz-key:focus-visible rect{stroke:#4AA1E4}
+.pz-go rect{fill:#62BEEB;stroke:#4AA1E4;stroke-width:3}
+.pz-go text{fill:#fff;font-size:16px;font-weight:800}
+.pz-go:hover rect{fill:#5BB5E9}
+.pz-go:active{transform:translate(86px,37px)}
+.pz-go.busy rect{fill:#9AA6BC;stroke:#7E8AA3}
+.pz-pop text{fill:#FFD35A;font-size:44px;font-weight:900;stroke:#7A4A00;stroke-width:2;paint-order:stroke}
+.pz-pop{animation:float-up 1.2s ease-out forwards}
+@keyframes float-up{to{transform:translate(450px,90px);opacity:0}}
+.pz-burst path{transform-box:fill-box;transform-origin:center;animation:burst .9s ease-out forwards}
+@keyframes burst{from{transform:rotate(var(--a)) translateY(0) scale(.4)}to{transform:rotate(var(--a)) translateY(-120px) scale(1.2);opacity:0}}
+.pz-meteors path{animation:meteor-svg 2.8s linear infinite;opacity:0}
+.pz-meteors .m1{animation-delay:0s}.pz-meteors .m2{animation-delay:1s}.pz-meteors .m3{animation-delay:1.9s}
+@keyframes meteor-svg{0%{transform:translate(950px,-20px);opacity:0}8%{opacity:1}60%{transform:translate(500px,150px);opacity:0}100%{opacity:0}}
+.pz-meteors .m2{transform-origin:0 0}
+
+/* 恐龙大冒险 */
+.dino-canvas{position:absolute;inset:0;width:100%;height:100%;display:block;cursor:pointer;touch-action:manipulation}
+
+/* 太空甜品店 */
+.ds{position:absolute;inset:0;overflow:hidden;color:#fff;background:linear-gradient(#1C1A4A,#3D2F7E 60%,#7A5FB8);font-family:var(--font-system)}
+.ds.ds-theme-strawberry{background:linear-gradient(#5B2350,#A2407A 60%,#F7A8C8)}
+.ds.ds-theme-mint{background:linear-gradient(#0F3A44,#1E6E72 60%,#86DCC6)}
+.ds-sky i{position:absolute;width:3px;height:3px;border-radius:50%;background:#fff;animation:twinkle-fill 2.4s ease-in-out infinite}
+.ds-meteor{position:absolute;top:-10px;width:120px;height:2px;background:linear-gradient(90deg,#fff,transparent);transform:rotate(-30deg);animation:ds-meteor 3s linear infinite}
+.ds-meteor.m1{left:70%}.ds-meteor.m2{left:40%;animation-delay:1.1s}.ds-meteor.m3{left:90%;animation-delay:2s}
+@keyframes ds-meteor{0%{transform:rotate(-30deg) translateX(0);opacity:0}10%{opacity:1}60%{transform:rotate(-30deg) translateX(-420px);opacity:0}100%{opacity:0}}
+.ds-title{position:absolute;top:16px;left:0;right:0;text-align:center;font-family:Art,var(--font-system);font-size:clamp(22px,3.4vw,34px);font-weight:700;color:#FFFAF0;text-shadow:0 3px 0 #2A1E5A99}
+.ds-stage{position:absolute;left:0;right:0;top:12%;bottom:88px}
+.ds-moon{position:absolute;left:-6%;right:-6%;bottom:-40px;height:42%;border-radius:50% 50% 0 0;background:radial-gradient(ellipse at 50% 0,#F5F1FF,#C8C0E8 70%);box-shadow:inset 0 10px 30px #fff}
+.ds-shop{position:absolute;left:50%;bottom:22%;width:180px;margin-left:-90px;transition:transform .8s cubic-bezier(.3,1.2,.4,1),opacity .6s}
+.ds-donut{position:relative;width:90px;height:90px;margin:0 auto -10px;border-radius:50%;background:radial-gradient(circle,transparent 24%,#FF8FB8 25%,#FF8FB8 60%,#E86A9A 62%);box-shadow:0 0 30px #FFB3D0;animation:donut-spin 6s linear infinite;z-index:2}
+.ds-donut span{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,#FFE07A 0 4%,transparent 4% 12%,#7FD3FF 12% 16%,transparent 16% 26%,#fff 26% 30%,transparent 30% 42%,#9FE38A 42% 46%,transparent 46% 60%,#FFE07A 60% 64%,transparent 64% 78%,#7FD3FF 78% 82%,transparent 82%);mask:radial-gradient(circle,transparent 30%,#000 31%,#000 56%,transparent 57%)}
+@keyframes donut-spin{to{transform:rotate(360deg)}}
+.ds-roof{width:200px;height:34px;margin-left:-10px;border-radius:14px 14px 4px 4px;background:repeating-linear-gradient(90deg,#FF6F91 0 25px,#FFF 25px 50px)}
+.ds-house{position:relative;height:96px;background:#FFF3E0;border-radius:0 0 10px 10px;box-shadow:0 10px 20px #00000033}
+.ds-window{position:absolute;top:18px;width:40px;height:34px;border-radius:8px;background:#FFE07A;box-shadow:0 0 16px #FFE07A;animation:window-glow 2s ease-in-out infinite}
+.ds-window.w1{left:18px}.ds-window.w2{right:18px;animation-delay:.6s}
+@keyframes window-glow{50%{box-shadow:0 0 30px #FFE07A}}
+.ds-door{position:absolute;left:50%;bottom:0;width:36px;height:56px;margin-left:-18px;border-radius:18px 18px 0 0;background:#9B6BD8}
+.ds-cat{position:absolute;left:18%;bottom:20%;width:70px;height:70px;transition:transform .8s cubic-bezier(.3,1.2,.4,1)}
+.ds-cat-helmet{position:absolute;inset:0;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffffffaa,#BFE6FF44 60%);border:3px solid #CFEAFF}
+.ds-cat-face{position:absolute;inset:12px;border-radius:50%;background:#F2C99C}
+.ds-cat-face::before,.ds-cat-face::after{content:"";position:absolute;top:16px;width:6px;height:8px;border-radius:50%;background:#3A2A20}
+.ds-cat-face::before{left:12px}.ds-cat-face::after{right:12px}
+.ds-icecream{position:absolute;right:20%;bottom:22%;width:56px;height:120px;transition:transform 1.2s cubic-bezier(.5,0,.3,1)}
+.ds-scoop{position:absolute;left:4px;width:48px;height:40px;border-radius:50% 50% 40% 40%}
+.ds-scoop.s1{bottom:44px;background:#FF8FB8}.ds-scoop.s2{bottom:68px;background:#9FE38A}.ds-scoop.s3{bottom:92px;background:#7FD3FF}
+.ds-cone{position:absolute;left:8px;bottom:0;width:0;height:0;border-left:20px solid transparent;border-right:20px solid transparent;border-top:56px solid #F2B45A}
+.ds-flame{position:absolute;left:18px;bottom:-30px;width:20px;height:30px;border-radius:50% 50% 50% 50%/40% 40% 60% 60%;background:linear-gradient(#FFE07A,#FF7A3C);opacity:0;transition:opacity .4s;animation:flame-css .2s ease-in-out infinite alternate}
+@keyframes flame-css{to{transform:scaleY(1.3)}}
+.ds-jam{position:absolute;inset:0;opacity:0;transition:opacity .6s}
+.ds-jam span{position:absolute;top:-20px;width:18px;height:18px;border-radius:50% 0 50% 50%;background:#FF4D6D;transform:rotate(-45deg);animation:jam-fall 2.2s ease-in infinite}
+.ds-jam span:nth-child(1){left:24%}.ds-jam span:nth-child(2){left:52%;animation-delay:.7s}.ds-jam span:nth-child(3){left:76%;animation-delay:1.4s}
+@keyframes jam-fall{to{transform:translateY(340px) rotate(-45deg)}}
+.ds-cupcake-planet{position:absolute;right:10%;top:4%;width:64px;height:64px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fff,#FFC2D8 40%,#E86A9A);box-shadow:0 0 20px #FF8FB8aa;animation:orb-float 4s ease-in-out infinite}
+.ds-robot{position:absolute;left:0;bottom:16%;width:56px;height:80px;animation:robot-glide 7s ease-in-out infinite}
+.ds-robot-head{position:absolute;left:10px;top:0;width:36px;height:28px;border-radius:10px;background:#DDE6F5;box-shadow:inset 0 -4px 0 #B8C6DC}
+.ds-robot-head::before{content:"";position:absolute;left:8px;top:10px;width:20px;height:6px;border-radius:3px;background:#7FD3FF;animation:typing 1.2s infinite}
+.ds-robot-body{position:absolute;left:6px;top:30px;width:44px;height:40px;border-radius:12px;background:#C9D6EA}
+.ds-robot-tray{position:absolute;left:-8px;top:40px;width:30px;height:6px;border-radius:3px;background:#FFE07A;box-shadow:0 -10px 0 -2px #FF8FB8}
+@keyframes robot-glide{0%,100%{transform:translateX(30px)}50%{transform:translateX(calc(100cqw - 90px))}}
+.ds-stage{container-type:inline-size}
+.ds[data-scene="1"] .ds-icecream{transform:translateY(-140px) rotate(8deg)}
+.ds[data-scene="1"] .ds-flame{opacity:1}
+.ds[data-scene="1"] .ds-cat{transform:translateX(40px) rotate(-8deg)}
+.ds[data-scene="2"] .ds-jam{opacity:1}
+.ds[data-scene="2"] .ds-shop{transform:scale(1.08)}
+.ds[data-scene="3"] .ds-window{background:#FFF7C8;box-shadow:0 0 40px #FFE07A}
+.ds[data-scene="3"] .ds-cat{transform:translateX(90px) scale(.9)}
+.ds[data-scene="3"] .ds-sky{filter:brightness(1.4)}
+.ds-caption{position:absolute;left:16px;right:16px;bottom:14px;padding:12px 16px;border-radius:16px;background:#0D0B2Ecc;backdrop-filter:blur(6px);display:flex;flex-direction:column;gap:8px}
+.ds-caption p{font-size:15px;line-height:1.5;animation:msg-in .45s both}
+.ds-nav{display:flex;align-items:center;justify-content:space-between}
+.ds-nav button{color:#fff}
+.ds-nav>button:first-child{width:30px;height:28px;font-size:22px;border-radius:8px;background:#ffffff22}
+.ds-dots{display:flex;gap:7px}
+.ds-dots button{width:9px;height:9px;border-radius:50%;background:#ffffff55;transition:all .25s}
+.ds-dots button[aria-current]{width:24px;border-radius:5px;background:#FFE07A}
+.ds-next{height:30px;padding:0 14px;border-radius:999px;background:#FFE07A;color:#5B3A00!important;font-weight:700;font-size:14px;box-shadow:0 3px 0 #E7A92A}
+.ds-next:active{transform:translateY(2px);box-shadow:none}
+
+/* 通用兜底 */
+.gw{position:absolute;inset:0;overflow:hidden;background:linear-gradient(150deg,#E7F3FF,#F3ECFF 55%,#FFF2E5);font-family:var(--font-system)}
+.gw.gw-theme-strawberry{background:linear-gradient(150deg,#FFE3EE,#FFD0E2 55%,#FFF2E5)}
+.gw.gw-theme-mint{background:linear-gradient(150deg,#DFF8F0,#E8FBF4 55%,#F4FFE8)}
+.gw.gw-theme-night{background:linear-gradient(150deg,#1B2A5E,#3B3F8A 55%,#5B4FA6)}
+.gw.gw-theme-night .gw-copy{color:#fff}
+.gw.gw-theme-night .gw-copy p{color:#DCE6FF}
+.gw-blob{position:absolute;border-radius:50%;filter:blur(30px);opacity:.6;animation:blob 9s ease-in-out infinite}
+.gw-blob.b1{left:-10%;top:-10%;width:50%;height:60%;background:#9FD2FF}
+.gw-blob.b2{right:-10%;top:20%;width:45%;height:55%;background:#D7C8FF;animation-delay:-3s}
+.gw-blob.b3{left:30%;bottom:-20%;width:50%;height:50%;background:#FFD9A8;animation-delay:-6s}
+@keyframes blob{50%{transform:translate(30px,-20px) scale(1.15)}}
+.gw-meteor{position:absolute;top:-10px;width:120px;height:2px;background:linear-gradient(90deg,#FFD35A,transparent);transform:rotate(-30deg);animation:ds-meteor 3s linear infinite}
+.gw-meteor.m1{left:70%}.gw-meteor.m2{left:40%;animation-delay:1.1s}.gw-meteor.m3{left:90%;animation-delay:2s}
+.gw-copy{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);text-align:center;color:#253C54;padding:0 24px;pointer-events:none}
+.gw-copy h2{font-family:Art,var(--font-system);font-size:clamp(26px,4vw,44px);font-weight:700;animation:rise .7s cubic-bezier(.2,.9,.3,1.2) both}
+.gw-copy p{margin-top:10px;font-size:16px;color:#546B80;animation:rise .7s .1s both}
+.gw-count{display:inline-block;margin-top:16px;padding:6px 14px;border-radius:999px;background:#ffffffcc;color:#2F6FB8;font-weight:700;font-size:14px;box-shadow:0 4px 14px #2F80DD22}
+.gw-star{position:absolute;padding:0;filter:drop-shadow(0 3px 6px #00000022);animation:gw-float 3.4s ease-in-out infinite;transition:transform .2s}
+.gw-star svg{width:100%;height:100%}
+.gw-star:hover:not(:disabled){transform:scale(1.25) rotate(12deg)}
+.gw-star.got{animation:gw-got .6s ease-out forwards;pointer-events:none}
+@keyframes gw-float{50%{translate:0 -10px;rotate:12deg}}
+@keyframes gw-got{40%{transform:scale(1.6)}100%{transform:scale(0) rotate(180deg);opacity:0}}
+.gw-fox{position:absolute;right:6%;bottom:6%;width:120px;animation:fox-float 3s ease-in-out infinite}
+.gw-fox img{width:100%}
+.gw-fox span{position:absolute;right:90%;top:-6px;white-space:nowrap;padding:6px 12px;border-radius:14px 14px 4px 14px;background:#fff;color:#2F6FB8;font-weight:700;font-size:14px;box-shadow:0 4px 12px #2F80DD22;animation:pop-in .5s .3s cubic-bezier(.3,1.6,.5,1) both}
+.gw-fireworks{position:absolute;left:50%;top:50%;pointer-events:none}
+.gw-fireworks i{position:absolute;width:10px;height:10px;border-radius:50%;background:#FFD35A;animation:fw 1s ease-out forwards}
+.gw-fireworks i:nth-child(3n){background:#7FD3FF}.gw-fireworks i:nth-child(3n+1){background:#FF9EC4}
+@keyframes fw{from{transform:rotate(var(--a)) translateY(0)}to{transform:rotate(var(--a)) translateY(-160px);opacity:0}}

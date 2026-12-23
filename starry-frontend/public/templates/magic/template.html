@@ -1,0 +1,2030 @@
+<!doctype html><html lang="zh"><head><meta name="starry-project" content="xiaofeng-magic-011"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>小枫的星露魔法镇 · Starry</title><style>
+:root{--ink:#344b66;--line:#7d9eb4;--paper:#fff8e6;--sky:#d5edfb;--gold:#f8d479;--shadow:#667f9a}*{box-sizing:border-box}html,body{margin:0;height:100%;width:100%;overflow:hidden;font-family:system-ui,'PingFang SC',sans-serif;color:var(--ink);background:#8fc680}button,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;background:var(--paper);border:1.5px solid var(--line);box-shadow:0 3px 0 #839bb0;border-radius:11px;font-weight:700;padding:9px 13px;touch-action:manipulation}button:active{transform:translateY(2px);box-shadow:0 1px 0 #839bb0}button:disabled{opacity:.5;cursor:default}button:focus-visible{outline:3px solid #e5a646}button.primary{background:#f9db88;border-color:#c5a05b;box-shadow:0 3px 0 #b9975b}#world{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;display:block;touch-action:none}#hud{position:absolute;top:14px;left:14px;background:var(--paper);border:2px solid #7090a9;border-radius:17px;box-shadow:0 4px #6d91a2;padding:10px 15px;display:flex;align-items:center;gap:12px;pointer-events:none}#crest{width:43px;height:43px;background:#d3e9f8;border-radius:12px;display:grid;place-items:center;font-size:26px}#hud b{display:block;font-size:18px}#hud small{color:#55728a;font-size:11px}#location{position:absolute;right:14px;top:14px;display:flex;align-items:center;gap:7px;flex-direction:column;background:#fff8e6ed;padding:8px 10px;border:2px solid #8ca9b8;border-radius:14px;font-size:12px;font-weight:800}#mini{width:116px;height:85px;image-rendering:pixelated;border:1px solid #9db8b5;border-radius:6px}#notice{position:absolute;top:95px;left:50%;transform:translateX(-50%);background:#fff8e9;border:2px solid #deb86c;border-radius:14px;box-shadow:0 3px #c3a36e;padding:10px 15px;text-align:center;font-weight:700;max-width:85%;z-index:4;pointer-events:none}#near{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);background:#ffe4a0;border:2px solid #c6a05d;border-radius:12px;padding:9px 15px;font-weight:800;white-space:nowrap;z-index:2}#dock{position:absolute;bottom:16px;left:50%;transform:translateX(-50%);display:flex;gap:7px;background:#fff9e9f2;border:1px solid #829eb1;border-radius:16px;padding:8px;box-shadow:0 5px #6b889755}#dock button{display:flex;align-items:center;gap:5px;white-space:nowrap;background:#f6f5e8}#dock button span{font-size:18px}#stick{position:absolute;bottom:20px;left:20px;width:100px;height:100px;border:3px solid #e8f5ef;border-radius:50%;background:#edf5e97c;display:grid;place-items:center;touch-action:none;user-select:none}#stick:after{content:'✥';background:#fff8e6;border:1px solid #a0babd;border-radius:50%;padding:13px;color:#52738d;font-size:24px}#action{position:absolute;bottom:32px;right:23px;border-radius:50%;width:72px;height:72px;font-size:18px;background:#f8da86;border:2px solid #bba16c;box-shadow:0 5px #b99d61}#action small{display:block;font-size:11px}#hint{position:absolute;bottom:140px;left:20px;background:#fff9e8d9;border-radius:9px;padding:7px 10px;font-size:11px;line-height:1.5;pointer-events:none}#overlay{position:absolute;inset:0;background:#233b58a8;display:grid;place-items:center;padding:12px;z-index:9} [hidden]{display:none!important}.panel{background:var(--paper);width:min(760px,100%);max-height:100%;overflow:auto;border:2px solid #7c99b7;border-radius:23px;padding:20px;box-shadow:0 8px 0 #56728f;overscroll-behavior:contain}.bar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:13px}.bar h2{margin:0;font-size:24px}.bar small{display:block;font-size:11px;letter-spacing:1px;color:#6283a0}p{line-height:1.55;margin:8px 0 14px}.sub{color:#63788d;font-size:13px}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}.tile{padding:12px;border:1px solid #a4b8c7;border-radius:12px;background:#fffdf6}.tile strong{display:block}.tile small{display:block;color:#688198;margin-top:6px}.ops{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}.brew-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.artbox{background:#e8f3f5;border:1px solid #a3bdc9;border-radius:15px;min-height:160px;display:grid;place-items:center;padding:10px}.artbox canvas{max-width:100%;image-rendering:pixelated}.choice{display:flex;flex-wrap:wrap;gap:7px}.choice button[aria-pressed=true]{background:#d4eafb;outline:2px solid #5888b6}.pill{display:inline-block;padding:5px 10px;border-radius:8px;background:#d9edfa;margin:3px;font-size:13px}input[type=text]{min-height:44px;max-width:100%;width:200px;padding:8px 10px;border:1px solid #90aabb;border-radius:10px;background:#fffdf8}#msg{min-height:24px;font-size:14px;color:#365d79}.mine{display:grid;place-items:center;gap:8px}.mine canvas{width:180px;image-rendering:pixelated}#petart{width:176px;height:132px;image-rendering:pixelated}.progress{height:12px;background:#dddccf;border-radius:10px;overflow:hidden;width:min(260px,100%)}.progress i{display:block;height:100%;background:#82b4db}.work{display:flex;align-items:center;gap:12px;justify-content:space-between;border:1px solid #b6c6d0;background:#fffdf6;border-radius:12px;padding:9px 12px;margin:7px 0}.work small{display:block;color:#647f96}.gemdot{display:inline-block;width:18px;height:18px;transform:rotate(45deg);border:2px solid #7895b2;margin:5px 10px 5px 4px}.big{font-size:19px;font-weight:800}.muted{opacity:.6}.panel h3{font-size:16px;margin:14px 0 8px}@media(max-width:650px){#hud{left:8px;top:8px;padding:7px 9px;gap:7px}#hud b{font-size:15px}#crest{width:34px;height:34px;font-size:20px}#hud small{font-size:10px}#location{right:8px;top:8px;padding:5px 7px;font-size:11px}#mini{width:78px;height:58px}#dock{bottom:9px;padding:5px;gap:4px}#dock button{font-size:12px;padding:8px 9px}#dock button span{font-size:15px}#stick{bottom:80px;left:12px;width:88px;height:88px}#action{bottom:89px;right:12px;width:65px;height:65px}#near{bottom:176px;font-size:12px;padding:8px 12px}#hint{display:none}#notice{top:91px;font-size:13px}.panel{padding:14px}.bar h2{font-size:20px}.brew-grid{grid-template-columns:1fr}.artbox{min-height:130px}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-height:470px) and (min-width:651px){#stick{width:74px;height:74px;bottom:12px}#action{width:55px;height:55px;bottom:12px}#near{bottom:78px}#hint{display:none}#hud{top:6px;left:8px}#location{top:6px;right:8px}#mini{width:83px;height:61px}.panel{padding:12px}.artbox{min-height:100px}}
+</style></head><body>
+<canvas id="world" aria-label="星露魔法镇像素探索地图"></canvas><header id="hud" data-starry-role="profile"><div id="crest">✦</div><div><b>小枫的星露魔法镇</b><small>STARLIGHT VILLAGE · 魔法见习生</small></div></header><div id="location"><span id="zone">正在开启魔法世界…</span><canvas id="mini" width="136" height="100"></canvas></div><div id="notice" hidden></div><div id="near" hidden></div><div id="stick" aria-label="移动摇杆"></div><button id="action" aria-label="互动">E<small>互动</small></button><div id="hint">方向键 / WASD 移动<br>靠近地点按 E 或点击标签</div><nav id="dock"><button id="profile"><span>✦</span>我的故事</button><button id="pet"><span>♡</span>闪闪</button><button id="gallery" data-starry-role="portfolio"><span>▣</span>作品馆</button><button id="guide"><span>⌁</span>地图</button></nav>
+<div id="overlay" hidden data-starry-role="interaction"><section class="panel" role="dialog" aria-modal="true" aria-labelledby="heading"><div class="bar"><div><small>STARLIGHT · 小枫的创作世界</small><h2 id="heading"></h2></div><button id="back">返回世界 ↗</button></div><div id="content"></div><div id="msg" aria-live="polite"></div></section></div>
+<script>
+/* No layout, no theme, no rendering. */
+(()=>{'use strict'; const MAX=2000000, TYPES=new Set(['ip','book','game','video','music','art','other']);
+const clone=x=>JSON.parse(JSON.stringify(x)); const plain=x=>x!==null&&typeof x==='object'&&!Array.isArray(x); const keyOK=k=>typeof k==='string'&&/^[\w-]{1,80}$/.test(k)&&!['__proto__','constructor','prototype'].includes(k); const validWork=w=>plain(w)&&keyOK(w.id)&&typeof w.title==='string'&&w.title.length>0&&w.title.length<=100&&TYPES.has(w.type)&&Number.isFinite(w.created)&&Number.isFinite(w.updated)&&Object.hasOwn(w,'data');
+function create(){const id=document.querySelector('meta[name="starry-project"]')?.content;if(!id||!/^[\w-]{6,64}$/.test(id))throw Error('missing project ID');const key='starry-studio-v1:'+id;const empty=()=>({version:1,projectId:id,state:{},works:[]});let s=empty(),baseline=null,known=false,dirty=false,code='unavailable',corrupt=null;
+function parse(t){if(typeof t!=='string'||t.length>MAX)throw Error('存档太大或无效');const x=JSON.parse(t);if(!plain(x)||x.version!==1||x.projectId!==id||!plain(x.state)||!Object.keys(x.state).every(keyOK)||!Array.isArray(x.works)||x.works.length>50||!x.works.every(validWork)||new Set(x.works.map(w=>w.id)).size!==x.works.length)throw Error('存档格式或项目不匹配');return x;}
+function status(){return {code,dirty,persisted:!dirty&&(code==='ready'||code==='empty'),canRecoverRaw:corrupt!==null};}
+function load(){let t;try{t=localStorage.getItem(key);}catch(e){code='unavailable';return {ok:false,...status(),error:'无法读取本地存档'};}let next;try{next=t===null?empty():parse(t);}catch(e){corrupt=t;code='corrupt';return {ok:false,...status(),error:'原始存档无法解析，已保护不覆盖'};}s=next;baseline=t;known=true;dirty=false;corrupt=null;code=t===null?'empty':'ready';return {ok:true,...status()};}
+load();
+function commit(n){let t;try{t=JSON.stringify(n);parse(t);}catch(e){return {ok:false,persisted:false,error:e.message};}
+// Never overwrite an unreadable initial save or an unobserved change from another page.
+if(!known){s=JSON.parse(t);dirty=true;return {ok:true,persisted:false,reason:code};}
+let current;try{current=localStorage.getItem(key);}catch(e){s=JSON.parse(t);dirty=true;code='unavailable';return {ok:true,persisted:false,reason:code};}
+if(current!==baseline){code='conflict';try{if(current!==null)parse(current);}catch(e){corrupt=current;code='corrupt';}return {ok:false,persisted:false,reason:code,error:'本地存档已被其他页面修改或损坏；请先导出当前作品，再明确刷新存档'};}
+s=JSON.parse(t);dirty=true;try{localStorage.setItem(key,t);baseline=t;dirty=false;code='ready';corrupt=null;return {ok:true,persisted:true};}catch(e){code='unavailable';return {ok:true,persisted:false,reason:code};}}
+return {projectId:id,status,recoveryText(){return corrupt;},refresh({discardUnsaved=false}={}){if(dirty&&discardUnsaved!==true)return {ok:false,...status(),error:'存在未持久化作品，请先导出备份'};return load();},flush(){return commit(s);},read(k,f=null){return keyOK(k)&&Object.hasOwn(s.state,k)?clone(s.state[k]):f;},write(k,v){if(!keyOK(k))return {ok:false,error:'无效键'};try{const n=clone(s);n.state[k]=clone(v);return commit(n);}catch(e){return {ok:false,error:e.message};}},listWorks(){return clone(s.works);},saveWork(w){try{const n=clone(s),now=Date.now(),wid=w.id||('w-'+now.toString(36)+'-'+Math.random().toString(36).slice(2,10));const i=n.works.findIndex(a=>a.id===wid),item={id:wid,title:w.title,type:w.type,data:clone(w.data),created:i<0?now:n.works[i].created,updated:now};if(!validWork(item))throw Error('无效作品');if(i<0)n.works.push(item);else n.works[i]=item;return {...commit(n),id:wid};}catch(e){return {ok:false,error:e.message};}},removeWork(wid){const n=clone(s);n.works=n.works.filter(w=>w.id!==wid);return commit(n);},exportText(){return JSON.stringify(s,null,0);},importText(t){try{const x=parse(t),n=clone(s);for(const k of Object.keys(x.state))n.state[k]=x.state[k];const m=new Map(n.works.map(w=>[w.id,w]));for(const w of x.works)if(!m.has(w.id)||m.get(w.id).updated<w.updated)m.set(w.id,w);n.works=[...m.values()];return commit(n);}catch(e){return {ok:false,error:e.message};}},download(){const a=document.createElement('a'),u=URL.createObjectURL(new Blob([JSON.stringify(s)],{type:'application/json'}));a.href=u;a.download=id+'-save.json';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000);}};}
+window.Starry=Object.freeze({create});})();
+
+</script><script>
+/* Optional geometry/input engine. No art, map, UI, theme or world supplied. */
+(()=>{'use strict';
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+function createWorld({width,height,obstacles=[],spots=[],start,radius=8,speed=130}){
+ if(![width,height,radius,speed,start?.x,start?.y].every(Number.isFinite)||width<2*radius||height<2*radius||radius<=0||speed<=0)throw Error('invalid world');
+ const p={x:start.x,y:start.y,dx:0,dy:0};
+ function valid(x,y){return x>=radius&&y>=radius&&x<=width-radius&&y<=height-radius&&!obstacles.some(o=>x+radius>o.x&&x-radius<o.x+o.w&&y+radius>o.y&&y-radius<o.y+o.h);}
+ if(!valid(p.x,p.y))throw Error('blocked spawn');
+ function move(dx,dy,dt){if(![dx,dy,dt].every(Number.isFinite)||dt<=0)return;let len=Math.hypot(dx,dy);if(!len)return;dx/=Math.max(1,len);dy/=Math.max(1,len);let d=Math.min(dt,.1)*speed,n=Math.max(1,Math.ceil(d/Math.max(1,radius/2)));for(let i=0;i<n;i++){if(valid(p.x+dx*d/n,p.y))p.x+=dx*d/n;if(valid(p.x,p.y+dy*d/n))p.y+=dy*d/n;}p.dx=dx;p.dy=dy;}
+ function nearby(){return spots.filter(s=>Math.hypot(p.x-s.x,p.y-s.y)<=(s.range??48)).sort((a,b)=>Math.hypot(p.x-a.x,p.y-a.y)-Math.hypot(p.x-b.x,p.y-b.y))[0]||null;}
+ function camera(w,h){return {x:clamp(p.x-w/2,0,Math.max(0,width-w)),y:clamp(p.y-h/2,0,Math.max(0,height-h))};}
+ return {p,width,height,move,nearby,camera,valid,interact(){const s=nearby();if(!s)return false;s.run?.(s);return true;}};
+}
+function mount({canvas,world,draw,stick,action,onNear=()=>{},viewWidth=560}){
+ const ctx=canvas.getContext('2d');if(!ctx)throw Error('Canvas unavailable');const keys=new Set(),clean=[];let vec=[0,0],pointer=null,paused=false,frame=0,last=0,nearId=null;function on(el,t,fn,opt){if(!el)return;el.addEventListener(t,fn,opt);clean.push(()=>el.removeEventListener(t,fn,opt));}
+ const directions={ArrowLeft:[-1,0],a:[-1,0],ArrowRight:[1,0],d:[1,0],ArrowUp:[0,-1],w:[0,-1],ArrowDown:[0,1],s:[0,1]};
+ const typing=e=>e.target?.closest?.('input,textarea,select,button,[contenteditable=true]');
+ on(window,'keydown',e=>{if(paused||typing(e))return;let k=e.key.length===1?e.key.toLowerCase():e.key;if(directions[k]){keys.add(k);e.preventDefault();}if(k==='e'&&!e.repeat){world.interact();e.preventDefault();}});on(window,'keyup',e=>keys.delete(e.key.length===1?e.key.toLowerCase():e.key));const reset=()=>{keys.clear();vec=[0,0];pointer=null;};on(window,'blur',reset);on(document,'visibilitychange',reset);
+ if(stick){stick.style.touchAction='none';let update=e=>{let r=stick.getBoundingClientRect(),x=(e.clientX-r.left-r.width/2)/(r.width/2),y=(e.clientY-r.top-r.height/2)/(r.height/2),l=Math.max(1,Math.hypot(x,y));vec=[x/l,y/l];};on(stick,'pointerdown',e=>{if(paused||pointer!==null)return;pointer=e.pointerId;stick.setPointerCapture?.(pointer);update(e);});on(stick,'pointermove',e=>{if(pointer===e.pointerId)update(e);});for(const t of ['pointerup','pointercancel','lostpointercapture'])on(stick,t,e=>{if(pointer===e.pointerId)reset();});}
+ on(action,'click',()=>{if(!paused)world.interact();});
+ function tick(now){let dt=last?Math.min((now-last)/1000,.05):0;last=now;if(!paused){let [x,y]=vec;for(let k of keys){x+=directions[k][0];y+=directions[k][1];}world.move(x,y,dt);}let w=canvas.clientWidth,h=canvas.clientHeight;if(w>0&&h>0){let dpr=Math.min(window.devicePixelRatio||1,2);if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}let vw=typeof viewWidth==='function'?viewWidth(w,h):viewWidth;if(!Number.isFinite(vw)||vw<=0)vw=560;let scale=w/vw,vh=h/scale,cam=world.camera(vw,vh);ctx.setTransform(dpr*scale,0,0,dpr*scale,-cam.x*dpr*scale,-cam.y*dpr*scale);draw(ctx,world,cam,now);let s=world.nearby();if(s?.id!==nearId){nearId=s?.id;onNear(s);}}frame=requestAnimationFrame(tick);}
+ frame=requestAnimationFrame(tick);return {pause(v=true){paused=v;reset();},destroy(){cancelAnimationFrame(frame);clean.forEach(fn=>fn());reset();}};
+}
+// Optional ride primitive. Author supplies route, boarding rules, art and landing checks.
+function createRide(points,{speed=100}={}){
+ if(!Array.isArray(points)||points.length<2||points.length>1000||!points.every(p=>Number.isFinite(p.x)&&Number.isFinite(p.y))||!Number.isFinite(speed)||speed<=0)throw Error('invalid route');
+ const path=points.map(p=>({x:p.x,y:p.y})), lengths=path.slice(1).map((p,i)=>Math.hypot(p.x-path[i].x,p.y-path[i].y));
+ if(lengths.some(d=>d<=0))throw Error('duplicate route point');const total=lengths.reduce((a,b)=>a+b,0);if(!Number.isFinite(total)||total<=0)throw Error('invalid route length');let distance=0,active=false,done=false;
+ function position(){let d=distance,i=0;while(i<lengths.length-1&&d>lengths[i]){d-=lengths[i++];}let f=clamp(d/lengths[i],0,1);return {x:path[i].x+(path[i+1].x-path[i].x)*f,y:path[i].y+(path[i+1].y-path[i].y)*f,progress:distance/total,active,done};}
+ return {start(){distance=0;active=true;done=false;return position();},step(dt){if(active&&Number.isFinite(dt)&&dt>0){distance=Math.min(total,distance+speed*Math.min(dt,.1));if(total-distance<1e-8){distance=total;active=false;done=true;}}return position();},position};
+}
+window.StarryExplore=Object.freeze({createWorld,mount,createRide});})();
+
+</script><script>
+/* Optional free-steering and zone transitions. No map, art, theme, vehicle model or UI. */
+(()=>{'use strict';
+const idOK=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v);
+const pointOK=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y);
+const copy=p=>({x:p.x,y:p.y});
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function createTravel({zones,links=[],startZone,onTransition=()=>{}}){
+ if(!window.StarryExplore)throw Error('travel requires explore');
+ if(!Array.isArray(zones)||!zones.length||zones.length>64||!Array.isArray(links)||links.length>512||typeof onTransition!=='function')throw Error('invalid travel configuration');
+ const worlds=new Map(), exits=new Map(), modes=new Map(), ids=new Set();
+ for(const z of zones){
+  if(!z||!idOK(z.id)||worlds.has(z.id)||!['walk','vehicle'].includes(z.mode))throw Error('invalid or duplicate zone');
+  const {obstacles=[],spots=[]}=z;
+  if(!Array.isArray(obstacles)||!obstacles.every(o=>pointOK(o)&&Number.isFinite(o.w)&&o.w>0&&Number.isFinite(o.h)&&o.h>0)||!Array.isArray(spots))throw Error('invalid zone geometry');
+  const spotIds=new Set();for(const s of spots){if(!s||!idOK(s.id)||spotIds.has(s.id)||!pointOK(s)||(s.range!==undefined&&(!Number.isFinite(s.range)||s.range<=0))||(s.run!==undefined&&typeof s.run!=='function'))throw Error('invalid spot');spotIds.add(s.id);}
+  worlds.set(z.id,window.StarryExplore.createWorld({...z,obstacles:obstacles.map(o=>({...o})),spots:spots.map(s=>({...s}))}));exits.set(z.id,[]);modes.set(z.id,z.mode);
+ }
+ if(!worlds.has(startZone))throw Error('unknown start zone');
+ for(const l of links){
+  if(!l||!idOK(l.id)||ids.has(l.id)||!worlds.has(l.from)||!worlds.has(l.to)||l.from===l.to||!pointOK(l.entry)||!pointOK(l.arrival)||!Number.isFinite(l.range??32)||(l.range??32)<=0)throw Error('invalid link');
+  if(!worlds.get(l.from).valid(l.entry.x,l.entry.y)||!worlds.get(l.to).valid(l.arrival.x,l.arrival.y))throw Error('blocked link endpoint');
+  ids.add(l.id);exits.get(l.from).push({id:l.id,from:l.from,to:l.to,entry:copy(l.entry),arrival:copy(l.arrival),range:l.range??32,label:String(l.label??l.id)});
+ }
+ let current=startZone,changing=false;const active=()=>worlds.get(current);
+ function nearLink(){return exits.get(current).filter(l=>dist(active().p,l.entry)<=l.range).sort((a,b)=>dist(active().p,a.entry)-dist(active().p,b.entry))[0]||null;}
+ function nearby(){const l=nearLink(),s=active().nearby();if(l&&(!s||dist(active().p,l.entry)<=dist(active().p,s)))return {id:`${current}:link:${l.id}`,kind:'link',linkId:l.id,label:l.label,x:l.entry.x,y:l.entry.y};return s?{...s,id:`${current}:spot:${s.id}`,kind:'spot',spotId:s.id}:null;}
+ function cross(id){if(changing)return false;const l=exits.get(current).find(q=>q.id===id);if(!l||dist(active().p,l.entry)>l.range)return false;const target=worlds.get(l.to);if(!target.valid(l.arrival.x,l.arrival.y))return false;
+  const from=current;changing=true;try{Object.assign(target.p,{...l.arrival,dx:0,dy:0});current=l.to;onTransition({from,to:current,linkId:l.id,mode:modes.get(current)});}finally{changing=false;}return true;
+ }
+ function snapshot(){return {version:1,zone:current,...copy(active().p)};}
+ function restore(s){if(changing||!s||s.version!==1||!worlds.has(s.zone)||!pointOK(s)||!worlds.get(s.zone).valid(s.x,s.y))return false;const from=current;changing=true;try{current=s.zone;Object.assign(active().p,{x:s.x,y:s.y,dx:0,dy:0});onTransition({from,to:current,linkId:null,mode:modes.get(current),restored:true});}finally{changing=false;}return true;}
+ // Compatible with StarryExplore.mount; one input loop follows the active zone.
+ return {get zone(){return current;},get mode(){return modes.get(current);},get p(){return active().p;},get width(){return active().width;},get height(){return active().height;},move(dx,dy,dt){if(!changing)active().move(dx,dy,dt);},valid(x,y){return active().valid(x,y);},camera(w,h){return active().camera(w,h);},nearby,cross,interact(){if(changing)return false;const s=nearby();return s?.kind==='link'?cross(s.linkId):s?active().interact():false;},snapshot,restore};
+}
+window.StarryTravel=Object.freeze({createTravel});})();
+
+</script><script>
+/* Optional nearest-neighbor sprite renderer. No map or visual shell. */
+(()=>{'use strict';
+function walker({frameWidth=24,frameHeight=32,anchorX=12,anchorY=30,fps=8,scale=1}={}){
+ if(![frameWidth,frameHeight,anchorX,anchorY,fps,scale].every(Number.isFinite)||frameWidth<=0||frameHeight<=0||fps<=0||scale<=0)throw Error('invalid sprite options');
+ let prior=null,dir=0,phase=0,frame=0;
+ function update(x,y,now){if(![x,y,now].every(Number.isFinite))throw Error('invalid sprite position');if(prior){const dx=x-prior.x,dy=y-prior.y,dt=Math.max(0,Math.min(100,now-prior.now));if(Math.hypot(dx,dy)>.01){dir=Math.abs(dx)>Math.abs(dy)?(dx<0?1:2):(dy<0?3:0);phase+=dt;frame=[1,2,3,2][Math.floor(phase*fps/1000)%4];}else{phase=0;frame=0;}}prior={x,y,now};return {row:dir,col:frame};}
+ function draw(ctx,img,x,y,now){const f=update(x,y,now);if(!img.complete||!img.naturalWidth)return false;if(img.naturalWidth<4*frameWidth||img.naturalHeight<4*frameHeight)throw Error('sprite sheet too small');ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(img,f.col*frameWidth,f.row*frameHeight,frameWidth,frameHeight,Math.round(x-anchorX*scale),Math.round(y-anchorY*scale),frameWidth*scale,frameHeight*scale);ctx.restore();return true;}
+ return {update,draw,reset(){prior=null;dir=0;phase=0;frame=0;}};
+}
+function stamp(ctx,img,x,y,anchorX=0,anchorY=0,scale=1){if(!img.complete||!img.naturalWidth)return false;ctx.save();ctx.imageSmoothingEnabled=false;ctx.drawImage(img,Math.round(x-anchorX*scale),Math.round(y-anchorY*scale),img.naturalWidth*scale,img.naturalHeight*scale);ctx.restore();return true;}
+// Geometry is supplied by the author; no preset map, palette or UI.
+function terrain({rows,tileSize=32,tiles,transitions=[]}={}){
+ if(!Array.isArray(rows)||!rows.length||!Array.isArray(rows[0])||!rows[0].length||!Number.isInteger(tileSize)||tileSize<8||tileSize>64)throw Error('invalid terrain');
+ const h=rows.length,w=rows[0].length;if(w>128||h>128||w*h*tileSize*tileSize>4194304||!tiles||!Array.isArray(transitions)||transitions.length>16)throw Error('terrain budget');
+ const grid=rows.map(r=>{if(!Array.isArray(r)||r.length!==w||r.some(k=>typeof k!=='string'||!Object.hasOwn(tiles,k)))throw Error('invalid terrain row');return r.slice()});
+ const rules=transitions.map(t=>{if(!t||!Object.hasOwn(tiles,t.tile)||!Object.hasOwn(tiles,t.against)||t.tile===t.against||!Array.isArray(t.bands)||!t.bands.length||t.bands.length>8)throw Error('invalid transition');let prev=0;const bands=t.bands.map(b=>{if(!b||!Number.isFinite(b.until)||b.until<=prev||b.until>tileSize/2||typeof b.color!=='string'||!/^#[0-9a-f]{6}$/i.test(b.color))throw Error('invalid band');prev=b.until;return {until:b.until,color:b.color}});return {tile:t.tile,against:t.against,bands}});
+ function neighbors(x,y,k){const a=[];for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)if((dx||dy)&&grid[y+dy]?.[x+dx]===k)a.push([dx,dy]);return a;}
+ function bandAt(ns,bands,px,py){let d=Infinity;for(const [dx,dy] of ns){const lx=dx*tileSize,ly=dy*tileSize;const ax=Math.max(lx-px,px-(lx+tileSize),0),ay=Math.max(ly-py,py-(ly+tileSize),0);d=Math.min(d,Math.hypot(ax,ay));}return bands.find(b=>d<b.until)?.color||null;}
+ function sample(x,y,px,py){if(!Number.isInteger(x)||!Number.isInteger(y)||!Number.isInteger(px)||!Number.isInteger(py)||!grid[y]||x<0||x>=w||px<0||py<0||px>=tileSize||py>=tileSize)throw Error('invalid terrain sample');let out=null;for(const r of rules)if(grid[y][x]===r.tile)out=bandAt(neighbors(x,y,r.against),r.bands,px+.5,py+.5)||out;return out;}
+ function draw(ctx){for(const k of new Set(grid.flat())){const i=tiles[k];if(!i||!i.complete||!i.naturalWidth||!i.naturalHeight)return false;}ctx.save();try{ctx.imageSmoothingEnabled=false;for(let y=0;y<h;y++)for(let x=0;x<w;x++){const k=grid[y][x],ox=x*tileSize,oy=y*tileSize;ctx.drawImage(tiles[k],ox,oy,tileSize,tileSize);for(const r of rules){if(k!==r.tile)continue;const ns=neighbors(x,y,r.against);if(!ns.length)continue;for(let py=0;py<tileSize;py++){let start=0,prior=null;for(let px=0;px<=tileSize;px++){const col=px===tileSize?null:bandAt(ns,r.bands,px+.5,py+.5);if(col!==prior){if(prior){ctx.fillStyle=prior;ctx.fillRect(ox+start,oy+py,px-start,1);}start=px;prior=col;}}}}}}finally{ctx.restore();}return true;}
+ return Object.freeze({width:w*tileSize,height:h*tileSize,draw,sample});
+}
+// Stable foot-depth ordering. Draw callbacks remain author-owned; no physics.
+function depth(items){if(!Array.isArray(items)||items.length>4096||items.some(i=>!i||!Number.isFinite(i.y)||!Number.isFinite(i.layer??0)||typeof i.draw!=='function'))throw Error('invalid depth items');return items.map((i,n)=>({i,n})).sort((a,b)=>(a.i.layer??0)-(b.i.layer??0)||a.i.y-b.i.y||a.n-b.n).map(o=>o.i);}
+window.StarryPixel=Object.freeze({walker,stamp,terrain,depth});})();
+
+</script><script>
+/* A04 map compiler. Author supplies all map geometry, artwork, interactions and UI. */
+(()=>{'use strict';
+const need=(c,m)=>{if(!c)throw Error(m)},id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,64}$/.test(v),num=Number.isFinite,point=p=>p&&num(p.x)&&num(p.y),rect=o=>point(o)&&num(o.w)&&num(o.h)&&o.w>0&&o.h>0,dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+function footprint({x,y,anchor,box,scale=1}){need(point({x,y})&&Array.isArray(anchor)&&anchor.length===2&&anchor.every(num)&&Array.isArray(box)&&box.length===4&&box.every(num)&&box[2]>0&&box[3]>0&&num(scale)&&scale>0,'invalid sprite footprint');return {x:x+(box[0]-anchor[0])*scale,y:y+(box[1]-anchor[1])*scale,w:box[2]*scale,h:box[3]*scale}}
+function compile(spec){need(spec&&Array.isArray(spec.zones)&&spec.zones.length>0&&spec.zones.length<=16&&Array.isArray(spec.links??[])&&(spec.links??[]).length<=128,'invalid RPG zones');const maps=new Map();
+for(const z of spec.zones){need(z&&id(z.id)&&!maps.has(z.id)&&Number.isInteger(z.tileSize)&&z.tileSize>=8&&z.tileSize<=64&&Array.isArray(z.rows)&&z.rows.length>0&&z.rows.length<=96,'invalid zone');const rows=z.rows.map(r=>typeof r==='string'?Array.from(r):Array.isArray(r)?r.slice():[]),h=rows.length,w=rows[0].length,t=z.tileSize;need(w>0&&w<=96&&w*h*t*t<=4194304&&rows.every(r=>r.length===w&&r.every(k=>typeof k==='string'&&k.length>0&&k.length<=32)),'invalid tile rows');need(z.tiles&&typeof z.tiles==='object'&&!Array.isArray(z.tiles),'invalid tiles');for(const k of rows.flat())need(Object.hasOwn(z.tiles,k)&&typeof z.tiles[k]?.walkable==='boolean','unknown tile: '+k);const obstacles=[];
+// Merge adjacent solid cells into horizontal strips; visual tiles remain author-owned.
+for(let y=0;y<h;y++){let x=0;while(x<w){if(z.tiles[rows[y][x]].walkable){x++;continue}const a=x;while(x<w&&!z.tiles[rows[y][x]].walkable)x++;obstacles.push({x:a*t,y:y*t,w:(x-a)*t,h:t})}}
+need(Array.isArray(z.obstacles??[])&&(z.obstacles??[]).length<=512&&(z.obstacles??[]).every(rect),'invalid obstacles');for(const o of z.obstacles??[])obstacles.push({...o});need(Array.isArray(z.props??[])&&(z.props??[]).length<=512,'invalid props');for(const p of z.props??[]){need(point(p),'invalid prop');if(p.box)obstacles.push(footprint(p))}const radius=z.radius??6,speed=z.speed??110;need(num(radius)&&radius>=2&&radius<=t/2&&num(speed)&&speed>0&&point(z.start),'invalid player');const spots=(z.spots??[]).map(s=>({...s}));need(spots.length<=128&&spots.every(s=>id(s.id)&&point(s)&&num(s.range??28)&&(s.range??28)>0)&&new Set(spots.map(s=>s.id)).size===spots.length,'invalid spots');const config={id:z.id,mode:'walk',width:w*t,height:h*t,start:{...z.start},radius,speed,obstacles,spots};const world=StarryExplore.createWorld(config);maps.set(z.id,{rows,t,w,h,config,world});}
+need(maps.has(spec.startZone),'unknown start zone');const links=(spec.links??[]).map(l=>({...l,entry:{...l.entry},arrival:{...l.arrival}}));StarryTravel.createTravel({zones:[...maps.values()].map(m=>m.config),links,startZone:spec.startZone});return {maps,links,startZone:spec.startZone};}
+// Conservative sampled reachability. Grid edges also check intermediate positions; no diagonal corner cutting.
+function audit(spec){const c=compile(spec),results=[],arrivals=new Map();for(const [k,m] of c.maps)arrivals.set(k,[{id:'spawn',...m.config.start}]);for(const l of c.links)arrivals.get(l.to).push({id:'arrival:'+l.id,...l.arrival});const reached=new Set([c.startZone]);const local=new Map();
+for(const [id,m] of c.maps){const {world,config}=m,step=Math.max(2,Math.min(m.t/2,config.radius)),nx=Math.floor(world.width/step),ny=Math.floor(world.height/step);need(nx*ny<=180000,'reachability grid budget exceeded');const seen=new Int32Array(nx*ny),valid=new Uint8Array(nx*ny);let gen=0;const pos=i=>({x:(i%nx+.5)*step,y:(Math.floor(i/nx)+.5)*step});for(let i=0;i<valid.length;i++){const p=pos(i);valid[i]=world.valid(p.x,p.y)?1:0;}function segment(a,b){const n=Math.max(1,Math.ceil(dist(a,b)/(config.radius/2)));for(let j=0;j<=n;j++)if(!world.valid(a.x+(b.x-a.x)*j/n,a.y+(b.y-a.y)*j/n))return false;return true}
+const targets=[...config.spots.map(s=>({id:'spot:'+s.id,x:s.x,y:s.y,range:s.range??28})),...c.links.filter(l=>l.from===id).map(l=>({id:'link:'+l.id,...l.entry,range:l.range??32}))];
+function flood(start){gen++;let q=[],hits=new Set();for(const t of targets)if(dist(start,t)<=t.range)hits.add(t.id);let ix=Math.floor(start.x/step),iy=Math.floor(start.y/step);for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const x=ix+dx,y=iy+dy,i=y*nx+x;if(x>=0&&x<nx&&y>=0&&y<ny&&valid[i]&&seen[i]!==gen&&segment(start,pos(i))){seen[i]=gen;q.push(i)}}for(let h=0;h<q.length;h++){let i=q[h],x=i%nx,y=Math.floor(i/nx),p=pos(i);for(const t of targets)if(!hits.has(t.id)&&dist(p,t)<=t.range)hits.add(t.id);for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){let a=x+dx,b=y+dy,j=b*nx+a;if(a>=0&&a<nx&&b>=0&&b<ny&&valid[j]&&seen[j]!==gen&&segment(p,pos(j))){seen[j]=gen;q.push(j)}}}return {reachable:[...hits],missing:targets.map(t=>t.id).filter(t=>!hits.has(t)),sampledCells:q.length}}
+const entries=arrivals.get(id).map(p=>({entry:p.id,...flood(p)}));local.set(id,entries);results.push({zone:id,entries});}
+// Traverse actual reachable transitions, from the real starting spawn (not arbitrary zone spawns).
+const queue=[{zone:c.startZone,entry:'spawn'}],states=new Set();while(queue.length){const s=queue.shift(),key=s.zone+'/'+s.entry;if(states.has(key))continue;states.add(key);reached.add(s.zone);const e=local.get(s.zone).find(x=>x.entry===s.entry);for(const l of c.links.filter(l=>l.from===s.zone&&e.reachable.includes('link:'+l.id)))queue.push({zone:l.to,entry:'arrival:'+l.id});}
+const unreachableZones=[...c.maps.keys()].filter(k=>!reached.has(k));const requiredFailures=[];for(const r of results){const active=r.entries.filter(e=>states.has(r.zone+'/'+e.entry));for(const e of active)for(const t of e.missing)requiredFailures.push({zone:r.zone,entry:e.entry,target:t});}return {pass:!unreachableZones.length&&!requiredFailures.length,unreachableZones,requiredFailures,zones:results,note:'保守采样可达性预检，非真实操作验收；窄通道可能误报，所有入口仍需实走。'};}
+function create(spec,{actions={},onTransition=()=>{}}={}){const c=compile(spec);const zones=[...c.maps.values()].map(m=>({...m.config,spots:m.config.spots.map(s=>({...s,run:()=>actions[m.config.id]?.[s.id]?.(s)}))}));return StarryTravel.createTravel({zones,links:c.links,startZone:c.startZone,onTransition});}
+function ground({rows,tileSize,tiles,transitions=[]}){const terrain=StarryPixel.terrain({rows:rows.map(r=>typeof r==='string'?Array.from(r):r),tileSize,tiles,transitions}),canvas=document.createElement('canvas');canvas.width=terrain.width;canvas.height=terrain.height;if(!terrain.draw(canvas.getContext('2d')))throw Error('tiles not decoded');return canvas;}
+window.StarryRPG=Object.freeze({compile,audit,create,footprint,ground});})();
+
+</script><script>
+/* Small, UI-independent creative data engines. No visual assets or templates. */
+(()=>{'use strict';const cp=x=>JSON.parse(JSON.stringify(x)), need=(ok,msg)=>{if(!ok)throw new Error(msg)},int=(n,a,b)=>Number.isInteger(n)&&n>=a&&n<=b, key=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,64}$/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
+function history(initial,validate){let s=validate(initial),past=[],future=[];function set(v){let n=validate(v);if(JSON.stringify(n)===JSON.stringify(s))return state();past.push(s);if(past.length>40)past.shift();s=n;future=[];return state()}function state(){return cp(s)}function undo(){if(past.length){future.push(s);s=past.pop()}return state()}function redo(){if(future.length){past.push(s);s=future.pop()}return state()}return {set,state,undo,redo,reset:()=>set(initial),canUndo:()=>past.length>0,canRedo:()=>future.length>0}}
+function pixel({width=16,height=16,palette}){need(int(width,1,64)&&int(height,1,64)&&Array.isArray(palette)&&palette.length>=1&&palette.length<=64&&palette.every(x=>typeof x==='string'&&/^#[0-9a-fA-F]{6}$/.test(x)),'invalid pixel config');palette=palette.slice();const empty=Array(width*height).fill(-1);const h=history(empty,v=>{need(Array.isArray(v)&&v.length===empty.length&&v.every(x=>int(x,-1,palette.length-1)),'invalid pixels');return v.slice()});const pos=(x,y)=>{need(int(x,0,width-1)&&int(y,0,height-1),'invalid pixel position');return y*width+x};const color=c=>need(int(c,-1,palette.length-1),'invalid color');function paint(points,c){color(c);need(Array.isArray(points)&&points.length<=4096,'invalid stroke');const v=h.state();for(let p of points)v[pos(p.x,p.y)]=c;return h.set(v)}function fill(x,y,c){color(c);let v=h.state(),i=pos(x,y),old=v[i];if(old===c)return v;let q=[i];v[i]=c;for(let j=0;j<q.length;j++){let k=q[j],a=k%width,b=Math.floor(k/width);for(let [xx,yy] of [[a-1,b],[a+1,b],[a,b-1],[a,b+1]]){if(!int(xx,0,width-1)||!int(yy,0,height-1))continue;let n=yy*width+xx;if(v[n]===old){v[n]=c;q.push(n)}}}return h.set(v)}return {...h,paint,fill,exportData:()=>({width,height,palette:palette.slice(),cells:h.state()}),importData(d){need(d&&d.width===width&&d.height===height&&JSON.stringify(d.palette)===JSON.stringify(palette),'pixel format mismatch');return h.set(d.cells)}}}
+function assemble({slots,initial={}}){need(slots&&typeof slots==='object'&&!Array.isArray(slots)&&Object.keys(slots).length>=1&&Object.keys(slots).length<=32,'invalid slots');slots=cp(slots);for(let k of Object.keys(slots))need(key(k)&&Array.isArray(slots[k])&&slots[k].length>0&&slots[k].length<=100&&slots[k].every(key)&&new Set(slots[k]).size===slots[k].length,'invalid slot choices');const validate=v=>{need(v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).every(k=>Object.hasOwn(slots,k)&&slots[k].includes(v[k])),'invalid assembly');return cp(v)};let h=history(cp(initial),validate);return {...h,choose(k,v){need(Object.hasOwn(slots,k)&&slots[k].includes(v),'invalid choice');let n=h.state();n[k]=v;return h.set(n)},remove(k){let n=h.state();delete n[k];return h.set(n)},exportData:h.state,importData:h.set}}
+// Free arrangement of authored assets: normalized positions and bounded transform.
+function arrange({assets,initial=[],limit=40}){need(Array.isArray(assets)&&assets.length>=1&&assets.length<=200&&assets.every(key)&&new Set(assets).size===assets.length&&int(limit,1,100),'invalid arrangement config');assets=assets.slice();const num=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;function validate(v){need(Array.isArray(v)&&v.length<=limit&&v.every(o=>o&&key(o.id)&&assets.includes(o.asset)&&num(o.x,0,1)&&num(o.y,0,1)&&num(o.scale,.2,3)&&num(o.rotation,-180,180))&&new Set(v.map(o=>o.id)).size===v.length,'invalid arrangement');return v.map(({id,asset,x,y,scale,rotation})=>({id,asset,x,y,scale,rotation}))}const h=history(cp(initial),validate);function add(o){return h.set([...h.state(),{scale:1,rotation:0,...o}])}function update(id,patch){need(patch&&Object.keys(patch).every(k=>['x','y','scale','rotation'].includes(k)),'invalid transform');const v=h.state(),i=v.findIndex(o=>o.id===id);need(i>=0,'missing item');v[i]={...v[i],...patch};return h.set(v)}function remove(id){return h.set(h.state().filter(o=>o.id!==id))}function raise(id){let v=h.state(),i=v.findIndex(o=>o.id===id);need(i>=0,'missing item');v.push(v.splice(i,1)[0]);return h.set(v)}return {...h,add,update,remove,raise,exportData:h.state,importData:h.set}}
+// Free drawing with normalized coordinates; renderer and pointer sampling supplied by author.
+function strokes({palette=['#172c44'],limit=100,initial=[]}={}){need(Array.isArray(palette)&&palette.length>0&&palette.length<=64&&palette.every(c=>typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c))&&int(limit,1,200),'invalid drawing config');palette=palette.slice();const n=(x,a,b)=>typeof x==='number'&&Number.isFinite(x)&&x>=a&&x<=b;function validate(v){need(Array.isArray(v)&&v.length<=limit,'too many strokes');let count=0;return v.map(s=>{need(s&&int(s.color,0,palette.length-1)&&n(s.width,.001,.1)&&Array.isArray(s.points)&&s.points.length>=1&&s.points.length<=512,'invalid stroke');count+=s.points.length;need(count<=20000,'drawing too large');return {color:s.color,width:s.width,points:s.points.map(p=>{need(p&&n(p.x,0,1)&&n(p.y,0,1),'invalid point');return{x:p.x,y:p.y}})}})}const h=history(initial,validate);return {...h,add(s){return h.set([...h.state(),s])},clear(){return h.set([])},exportData:()=>({palette:palette.slice(),strokes:h.state()}),importData(d){need(d&&JSON.stringify(d.palette)===JSON.stringify(palette),'drawing palette mismatch');return h.set(d.strokes)}}}
+// Lightweight illustrated story/comic sequence; artwork IDs are authored local assets, never executable URLs.
+function pages({assets=[],limit=12,initial=[]}={}){need(Array.isArray(assets)&&assets.length<=200&&assets.every(key)&&new Set(assets).size===assets.length&&int(limit,1,24),'invalid page config');assets=assets.slice();function validate(v){need(Array.isArray(v)&&v.length<=limit&&new Set(v.map(p=>p?.id)).size===v.length,'invalid pages');return v.map(p=>{need(p&&key(p.id)&&typeof p.text==='string'&&p.text.length<=500&&(p.art===null||assets.includes(p.art)),'invalid page');return{id:p.id,text:p.text,art:p.art}})}const h=history(initial,validate);return {...h,add(p){return h.set([...h.state(),{art:null,text:'',...p}])},edit(id,patch){need(patch&&Object.keys(patch).every(k=>['text','art'].includes(k)),'invalid edit');let v=h.state(),i=v.findIndex(p=>p.id===id);need(i>=0,'missing page');v[i]={...v[i],...patch};return h.set(v)},remove(id){return h.set(h.state().filter(p=>p.id!==id))},move(id,index){let v=h.state(),i=v.findIndex(p=>p.id===id);need(i>=0&&int(index,0,v.length-1),'invalid page position');v.splice(index,0,v.splice(i,1)[0]);return h.set(v)},exportData:h.state,importData:h.set}}
+// A small grid construction engine; the author chooses the original objects and draws the board.
+function buildGrid({width=8,height=8,layers=3,assets,initial=[]}={}){
+ need(int(width,1,32)&&int(height,1,32)&&int(layers,1,6)&&Array.isArray(assets)&&assets.length>0&&assets.length<=100&&assets.every(key)&&new Set(assets).size===assets.length,'invalid grid config');assets=assets.slice();
+ const cell=(x,y,z)=>need(int(x,0,width-1)&&int(y,0,height-1)&&int(z,0,layers-1),'invalid cell');const id=o=>`${o.x},${o.y},${o.z}`;
+ function validate(v){need(Array.isArray(v)&&v.length<=width*height*layers,'invalid grid');let seen=new Set();return v.map(o=>{need(o&&assets.includes(o.asset),'unknown block');cell(o.x,o.y,o.z);need(!seen.has(id(o)),'occupied cell');seen.add(id(o));return {x:o.x,y:o.y,z:o.z,asset:o.asset}}).sort((a,b)=>a.z-b.z||a.y-b.y||a.x-b.x)}
+ const h=history(initial,validate);return {...h,place(x,y,z,asset){cell(x,y,z);need(assets.includes(asset),'unknown block');return h.set([...h.state().filter(o=>id(o)!==`${x},${y},${z}`),{x,y,z,asset}])},remove(x,y,z){cell(x,y,z);return h.set(h.state().filter(o=>id(o)!==`${x},${y},${z}`))},exportData:()=>({width,height,layers,cells:h.state()}),importData(d){need(d&&d.width===width&&d.height===height&&d.layers===layers,'grid format mismatch');return h.set(d.cells)}};
+}
+// Original step-sequencer patterns, no supplied or copyrighted melodies.
+function sequence({steps=16,notes=[60,62,64,65,67,69,71,72],bpm=100,initial}={}){
+ need(int(steps,4,32)&&Array.isArray(notes)&&notes.length>0&&notes.length<=16&&notes.every(n=>int(n,36,96))&&new Set(notes).size===notes.length&&int(bpm,60,160),'invalid sequence config');notes=notes.slice();
+ function validate(v){need(v&&int(v.bpm,60,160)&&Array.isArray(v.events)&&v.events.length<=steps*notes.length,'invalid sequence');const seen=new Set();return {bpm:v.bpm,events:v.events.map(e=>{need(e&&int(e.step,0,steps-1)&&notes.includes(e.note),'invalid note');let k=e.step+':'+e.note;need(!seen.has(k),'duplicate note');seen.add(k);return {step:e.step,note:e.note}}).sort((a,b)=>a.step-b.step||a.note-b.note)}}
+ const h=history(initial===undefined?{bpm,events:[]}:initial,validate);return {...h,toggle(step,note){need(int(step,0,steps-1)&&notes.includes(note),'invalid note');let v=h.state(),i=v.events.findIndex(e=>e.step===step&&e.note===note);if(i<0)v.events.push({step,note});else v.events.splice(i,1);return h.set(v)},tempo(n){let v=h.state();v.bpm=n;return h.set(v)},timeline(){let v=h.state(),beat=60/v.bpm/4;return {duration:steps*beat,events:v.events.map(e=>({at:e.step*beat,frequency:440*2**((e.note-69)/12),duration:beat*.8}))}},exportData:()=>({steps,notes:notes.slice(),...h.state()}),importData(d){need(d&&d.steps===steps&&JSON.stringify(d.notes)===JSON.stringify(notes),'sequence format mismatch');return h.set({bpm:d.bpm,events:d.events})}};
+}
+window.StarryCreate=Object.freeze({pixel,assemble,arrange,strokes,pages,buildGrid,sequence});})();
+
+</script><script>
+/* Gentle fictional companion: no offline decay, penalties, or claims of consciousness. */
+(()=>{'use strict';const actions=['pet','feed','rest','emote'];const copy=x=>JSON.parse(JSON.stringify(x));const fresh=()=>({counts:{pet:0,feed:0,rest:0,emote:0},last:null,expression:'neutral'});function create(initial){let s=fresh();function restore(v){if(!v||!v.counts||!actions.every(a=>Number.isInteger(v.counts[a])&&v.counts[a]>=0&&v.counts[a]<=100000)||!(v.last===null||actions.includes(v.last))||!['neutral','happy','satisfied','sleepy','playful'].includes(v.expression))throw Error('invalid companion data');s={counts:Object.fromEntries(actions.map(a=>[a,v.counts[a]])),last:v.last,expression:v.expression};return state()}function state(){return copy(s)}function act(a){if(!actions.includes(a))return {ok:false,...state()};s.counts[a]=Math.min(100000,s.counts[a]+1);s.last=a;s.expression={pet:'happy',feed:'satisfied',rest:'sleepy',emote:'playful'}[a];return {ok:true,...state()}}if(initial!==undefined)restore(initial);return {state,act,restore,reset(){s=fresh();return state()}}}// Optional identity, wardrobe, custom gestures and positive activity journal. Legacy create() remains compatible.
+const validId=x=>typeof x==='string'&&/^[a-zA-Z0-9_-]{1,48}$/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
+const requireOK=(v,m)=>{if(!v)throw Error(m)};
+function studio({name='小伙伴',species='原创伙伴',slots={},gestures=[],abilities=[],initial}={}){
+ const label=x=>typeof x==='string'&&x.trim().length>0&&x.length<=40;
+ requireOK(label(name)&&label(species),'invalid identity');
+ requireOK(slots&&typeof slots==='object'&&!Array.isArray(slots)&&Object.keys(slots).length<=24,'invalid slots');slots=copy(slots);
+ for(const [k,v] of Object.entries(slots))requireOK(validId(k)&&Array.isArray(v)&&v.length>0&&v.length<=80&&v.every(validId)&&new Set(v).size===v.length,'invalid slot');
+ for(const v of [gestures,abilities])requireOK(Array.isArray(v)&&v.length<=32&&v.every(validId)&&new Set(v).size===v.length,'invalid actions');gestures=gestures.slice();abilities=abilities.slice();
+ const freshStudio=()=>({version:1,name,species,look:{},following:false,care:fresh(),last:null,journal:[]});let s=freshStudio();
+ function validate(v){requireOK(v&&v.version===1&&label(v.name)&&label(v.species)&&typeof v.following==='boolean'&&v.look&&typeof v.look==='object'&&!Array.isArray(v.look)&&Object.entries(v.look).every(([k,id])=>Object.hasOwn(slots,k)&&slots[k].includes(id)),'invalid companion profile');const care=create(v.care).state();const validEvent=e=>e&&['care','gesture','ability','explore','play'].includes(e.kind)&&(e.kind==='care'?actions.includes(e.id):e.kind==='gesture'?gestures.includes(e.id):e.kind==='ability'?abilities.includes(e.id):validId(e.id));requireOK(Array.isArray(v.journal)&&v.journal.length<=60&&v.journal.every(validEvent)&&(v.last===null||validEvent(v.last)),'invalid journal');return {version:1,name:v.name,species:v.species,look:copy(v.look),following:v.following,care,last:v.last===null?null:{kind:v.last.kind,id:v.last.id},journal:v.journal.map(({kind,id})=>({kind,id}))}}
+ const state=()=>copy(s);function restore(v){const next=validate(v);s=next;return state()}
+ function record(kind,id){const e={kind,id};s.last=e;s.journal.push(e);if(s.journal.length>60)s.journal.shift();return state()}
+ if(initial!==undefined)restore(initial);
+ return {state,restore,reset(){s=freshStudio();return state()},rename(n){requireOK(label(n),'invalid name');s.name=n;return state()},choose(slot,id){requireOK(Object.hasOwn(slots,slot)&&(id===null||slots[slot].includes(id)),'invalid choice');if(id===null)delete s.look[slot];else s.look[slot]=id;return state()},follow(on){requireOK(typeof on==='boolean','invalid follow');s.following=on;return state()},act(id){requireOK(actions.includes(id),'invalid care action');const c=create(s.care);c.act(id);s.care=c.state();return record('care',id)},gesture(id){requireOK(gestures.includes(id),'unknown gesture');return record('gesture',id)},ability(id){requireOK(abilities.includes(id),'unknown ability');return record('ability',id)},explore(id){requireOK(validId(id),'invalid destination');return record('explore',id)},play(id){requireOK(validId(id),'invalid activity');return record('play',id)},snapshot(){return {name:s.name,species:s.species,look:copy(s.look),expression:s.care.expression,last:s.last?copy(s.last):null}}};
+}
+// A bounded follower target; author integrates collision/pathfinding and rendering.
+function followStep({x,y,targetX,targetY,speed=60,distance=24,dt}){requireOK([x,y,targetX,targetY,speed,distance,dt].every(Number.isFinite)&&speed>=0&&distance>=0&&dt>=0&&dt<=1,'invalid follow motion');let dx=targetX-x,dy=targetY-y,d=Math.hypot(dx,dy),step=Math.min(speed*dt,Math.max(0,d-distance));return d>0?{x:x+dx/d*step,y:y+dy/d*step,moving:step>0}:{x,y,moving:false}}
+// Deterministic bounded four-way grid routing; use authored collision grid, never cross walls.
+function route({rows,start,goal}){
+ requireOK(Array.isArray(rows)&&rows.length>0&&rows.length<=80&&typeof rows[0]==='string'&&rows[0].length>0&&rows[0].length<=80&&rows.every(r=>typeof r==='string'&&r.length===rows[0].length&&/^[.#]+$/.test(r)),'invalid route grid');
+ const H=rows.length,W=rows[0].length,valid=p=>p&&Number.isInteger(p.x)&&Number.isInteger(p.y)&&p.x>=0&&p.x<W&&p.y>=0&&p.y<H&&rows[p.y][p.x]==='.';
+ requireOK(valid(start)&&valid(goal),'invalid route endpoint');const a=start.y*W+start.x,b=goal.y*W+goal.x,prev=new Int32Array(W*H).fill(-1),q=[a];prev[a]=a;
+ for(let i=0;i<q.length&&prev[b]===-1;i++){let n=q[i],x=n%W,y=Math.floor(n/W);for(let [dx,dy] of [[1,0],[0,1],[-1,0],[0,-1]]){let p={x:x+dx,y:y+dy};if(!valid(p))continue;let k=p.y*W+p.x;if(prev[k]!==-1)continue;prev[k]=n;q.push(k)}}
+ if(prev[b]===-1)return null;let path=[];for(let n=b;;n=prev[n]){path.push({x:n%W,y:Math.floor(n/W)});if(n===a)break}return path.reverse();
+}
+// Capture only the author's locally drawn game canvas, not device camera or private photos.
+function captureArt(canvas,{maxSide=512,maxChars=350000}={}){
+ requireOK(canvas&&Number.isInteger(canvas.width)&&Number.isInteger(canvas.height)&&canvas.width>0&&canvas.height>0&&Number.isInteger(maxSide)&&maxSide>=32&&maxSide<=768&&Number.isInteger(maxChars)&&maxChars>=1000&&maxChars<=500000,'invalid capture config');
+ let c=document.createElement('canvas'),scale=Math.min(1,maxSide/Math.max(canvas.width,canvas.height));c.width=Math.max(1,Math.round(canvas.width*scale));c.height=Math.max(1,Math.round(canvas.height*scale));let ctx=c.getContext('2d');requireOK(ctx,'canvas unavailable');ctx.drawImage(canvas,0,0,c.width,c.height);let image=c.toDataURL('image/png');requireOK(typeof image==='string'&&/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(image)&&image.length<=maxChars,'capture too large or unavailable');return {kind:'canvas-art',width:c.width,height:c.height,image};
+}
+window.StarryCompanion=Object.freeze({create,studio,followStep,route,captureArt});})();
+
+</script><script>
+/* Architecture-neutral components: no default scene, theme, or visual assets. */
+(()=>{'use strict';
+const copy=v=>JSON.parse(JSON.stringify(v)),need=(ok,msg)=>{if(!ok)throw Error(msg)},idOK=s=>typeof s==='string'&&/^[a-zA-Z0-9_-]{1,40}$/.test(s)&&!['__proto__','constructor','prototype'].includes(s),hex=s=>typeof s==='string'&&/^#[0-9a-f]{6}$/i.test(s),clamp=(n,a,b)=>Math.min(b,Math.max(a,n));
+function scope(app,id,type){need(app&&idOK(id),'invalid component scope');const key='component-'+id;return {read:()=>app.read(key,null),write:v=>app.write(key,v),list:()=>app.listWorks().filter(w=>w.type===type&&w.data?.component===id&&w.data?.version===1),save:(title,payload,editId)=>{if(editId&&!app.listWorks().some(w=>w.id===editId&&w.type===type&&w.data?.component===id&&w.data?.version===1))return {ok:false,error:'作品不属于该组件'};return app.saveWork({...(editId?{id:editId}:{}),title,type,data:{component:id,version:1,payload:copy(payload)}})}}}
+// Synchronous lifecycle; scene-level async transitions remain owned by viewFlow.
+function host(){const entries=new Map();let active=null;function close(){if(!active)return false;const c=active;active=null;c.exit?.();return true}return {register(id,c){need(idOK(id)&&!entries.has(id)&&c&&typeof c.enter==='function','invalid component registration');entries.set(id,c);return c},open(id,params){const c=entries.get(id);need(c,'unknown component');close();active=c;try{c.enter(params);return true}catch(e){active=null;try{c.exit?.()}catch{}throw e}},close,get active(){for(const [id,c] of entries)if(c===active)return id;return null},destroy(){try{close()}finally{for(const c of entries.values())c.destroy?.();entries.clear()}}}}
+function drawing({app,id,canvas,palette,background='#fffdf6',onChange=()=>{}}){need(canvas&&hex(background)&&Array.isArray(palette)&&palette.length>0&&palette.length<=32&&palette.every(hex),'invalid drawing config');palette=palette.slice();const store=scope(app,id,'art'),context=canvas.getContext('2d');need(context,'2d context unavailable');let strokes=[],past=[],future=[],draft=null,editId=null,color=palette[0],width=.014,erase=false,enabled=true;const oldTouch=canvas.style.touchAction;canvas.style.touchAction='none';
+function validate(v){need(Array.isArray(v)&&v.length<=160,'too many strokes');let count=0;return v.map(s=>{need(s&&hex(s.color)&&typeof s.erase==='boolean'&&Number.isFinite(s.width)&&s.width>=.002&&s.width<=.1&&Array.isArray(s.points)&&s.points.length>0&&s.points.length<=500,'invalid stroke');count+=s.points.length;need(count<=20000,'drawing too large');return {color:s.color,erase:s.erase,width:s.width,points:s.points.map(p=>{need(Array.isArray(p)&&p.length===2&&p.every(x=>Number.isFinite(x)&&x>=0&&x<=1),'invalid point');return p.slice()})}})}
+function paint(target=canvas,lines=strokes){const c=target.getContext('2d'),w=target.width,h=target.height;c.clearRect(0,0,w,h);c.fillStyle=background;c.fillRect(0,0,w,h);for(const s of lines){c.strokeStyle=c.fillStyle=s.erase?background:s.color;c.lineWidth=s.width*Math.min(w,h);c.lineCap=c.lineJoin='round';c.beginPath();let p=s.points[0];if(s.points.length===1){c.arc(p[0]*w,p[1]*h,c.lineWidth/2,0,Math.PI*2);c.fill()}else{c.moveTo(p[0]*w,p[1]*h);for(const q of s.points.slice(1))c.lineTo(q[0]*w,q[1]*h);c.stroke()}}}
+const state=()=>copy(strokes);function redraw(){paint(canvas,draft?[...strokes,draft.stroke]:strokes);onChange(state(),{draft:!!draft,editId})}function commit(v){const next=validate(v);past.push(strokes);if(past.length>30)past.shift();strokes=next;future=[];redraw()}
+function pos(e){const r=canvas.getBoundingClientRect();return [r.width?clamp(Math.round((e.clientX-r.left)/r.width*10000)/10000,0,1):0,r.height?clamp(Math.round((e.clientY-r.top)/r.height*10000)/10000,0,1):0]}
+function down(e){if(!enabled||draft||e.button!==0||strokes.length>=160||strokes.reduce((n,s)=>n+s.points.length,0)>=20000)return;draft={id:e.pointerId,stroke:{color,erase,width,points:[pos(e)]}};try{canvas.setPointerCapture(e.pointerId)}catch{}redraw()}
+function move(e){if(!draft||e.pointerId!==draft.id)return;const a=draft.stroke.points,p=pos(e),q=a[a.length-1];if(a.length<500&&strokes.reduce((n,s)=>n+s.points.length,0)+a.length<20000&&Math.hypot(p[0]-q[0],p[1]-q[1])>.0015){a.push(p);redraw()}}
+function end(e){if(!draft||e.pointerId!==draft.id)return;finish()}
+function finish(){if(!draft)return;const s=draft.stroke;draft=null;commit([...strokes,s])}
+const events={pointerdown:down,pointermove:move,pointerup:end,pointercancel:end,lostpointercapture:end};for(const [k,v] of Object.entries(events))canvas.addEventListener(k,v);
+function load(w){need(w&&store.list().some(v=>v.id===w.id),'unknown drawing');const actual=store.list().find(v=>v.id===w.id);const next=validate(actual.data.payload.strokes);draft=null;strokes=next;past=[];future=[];editId=w.id;redraw()}
+redraw();return {state,paint(target){paint(target)},color(c){need(palette.includes(c),'unknown color');color=c;erase=false},eraser(v){erase=!!v},brush(v){need(Number.isFinite(v)&&v>=.002&&v<=.1,'invalid brush');width=v},undo(){finish();if(past.length){future.push(strokes);strokes=past.pop();redraw()}},redo(){finish();if(future.length){past.push(strokes);strokes=future.pop();redraw()}},clear(){finish();commit([])},newWork(){draft=null;editId=null;strokes=[];past=[];future=[];redraw()},list:store.list,load,save(title){finish();if(!strokes.some(s=>!s.erase))return {ok:false,error:'请先画画'};const r=store.save(title,{strokes:state()},editId);if(r.ok)editId=r.id;return r},enter(){enabled=true;redraw()},exit(){enabled=false;finish()},destroy(){enabled=false;draft=null;for(const [k,v] of Object.entries(events))canvas.removeEventListener(k,v);canvas.style.touchAction=oldTouch}}}
+function pet({app,id,onChange=()=>{},...config}){const store=scope(app,id,'other'),raw=store.read(),engine=StarryCompanion.studio(config);let recovery=null;if(raw!==null){try{engine.restore(raw)}catch(e){recovery=String(e)}}const notify=(event,result)=>{onChange(engine.snapshot(),event,result);return result};function change(event,fn){const old=engine.state();fn();if(recovery){engine.restore(old);return notify(event,{ok:false,error:'伙伴旧存档无效，已保护；请先导出备份'})}const r=store.write(engine.state());if(!r.ok)engine.restore(old);return notify(event,r)}return {state:engine.state,get recovery(){return recovery},act:a=>change({kind:'care',id:a},()=>engine.act(a)),choose:(slot,value)=>change({kind:'wardrobe',slot,id:value},()=>engine.choose(slot,value)),enter(){notify({kind:'enter'},null)},exit(){notify({kind:'exit'},null)}}}
+function diy({app,id,slots,initial={},onChange=()=>{}}){const store=scope(app,id,'other');let engine=StarryCreate.assemble({slots,initial}),editId=null;const update=()=>onChange(engine.state());return {state:()=>engine.state(),choose(k,v){engine.choose(k,v);update()},remove(k){engine.remove(k);update()},undo(){engine.undo();update()},redo(){engine.redo();update()},newWork(){engine=StarryCreate.assemble({slots,initial});editId=null;update()},list:store.list,load(w){const actual=store.list().find(v=>v.id===w.id);need(actual,'unknown design');const next=StarryCreate.assemble({slots,initial:actual.data.payload});engine=next;editId=w.id;update()},save(title){const r=store.save(title,engine.exportData(),editId);if(r.ok)editId=r.id;return r},enter:update,exit(){}}}
+window.StarryComponents=Object.freeze({host,drawing,pet,diy});})();
+
+</script>
+<script>
+const spec={
+  "startZone": "town",
+  "zones": [
+    {
+      "id": "town",
+      "tileSize": 32,
+      "rows": [
+        "gggggggggggggggwwwgggggggggggggggg",
+        "gggggggggggggggwwwgggggggggggggggg",
+        "ggggggggggggggggwwwgggggggwwwwgggg",
+        "ggggggggggggggggwwwggggggwwwwwwggg",
+        "ggggggggggggggggwwwgggggwwwwwwwwgg",
+        "ggggggpppgggggggwwwgggggwwwwwwwwgg",
+        "ggggggpppgggggggwwwggggggwwwwwwggg",
+        "ggggggpppgggggggwwwgggggggwwwwgggg",
+        "ggggggpppgggggggwwwgggggggpppggggg",
+        "ggggggpppggggggwwwggggggggpppggggg",
+        "gggppppppppppppwwwpppppppppppppggg",
+        "gggppppppppppppbbbpppppppppppppggg",
+        "gggppppppppppppbbbpppppppppppppggg",
+        "gggppppppppppppbbbpppppppppppppggg",
+        "ggggggpppggggggwwwggggggggpppggggg",
+        "ggggggpppgggggwwwgggggggggpppggggg",
+        "ggggggpppgggggwwwgggggggggpppggggg",
+        "ggggggpppgggggwwwgggggggggpppggggg",
+        "ggggggpppgggggwwwgggggggggpppggggg",
+        "ggggggpppggggggwwwggggggggpppggggg",
+        "ggggggpppggggggwwwggggggggpppggggg",
+        "ggggggpppggggggwwwggggggggpppggggg",
+        "ggggggggggggggggwwwggggggggggggggg",
+        "ggggggggggggggggwwwggggggggggggggg",
+        "ggggggggggggggggwwwggggggggggggggg"
+      ],
+      "tiles": {
+        "g": {
+          "walkable": true
+        },
+        "w": {
+          "walkable": false
+        },
+        "p": {
+          "walkable": true
+        },
+        "b": {
+          "walkable": true
+        }
+      },
+      "start": {
+        "x": 240,
+        "y": 390
+      },
+      "radius": 8,
+      "speed": 155,
+      "props": [
+        {
+          "sprite": "lab",
+          "x": 240,
+          "y": 256,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -53,
+            -36,
+            106,
+            40
+          ]
+        },
+        {
+          "sprite": "home",
+          "x": 240,
+          "y": 648,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -53,
+            -36,
+            106,
+            40
+          ]
+        },
+        {
+          "sprite": "cave",
+          "x": 864,
+          "y": 320,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -53,
+            -36,
+            106,
+            40
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 44,
+          "y": 80,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 112,
+          "y": 80,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 384,
+          "y": 80,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1019,
+          "y": 80,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1061,
+          "y": 80,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 48,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 101,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 375,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1021,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1060,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 50,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 114,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 375,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1008,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1059,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 379,
+          "y": 300,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1009,
+          "y": 300,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1047,
+          "y": 300,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 387,
+          "y": 490,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1025,
+          "y": 490,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1046,
+          "y": 490,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 389,
+          "y": 565,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1017,
+          "y": 565,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1059,
+          "y": 565,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 50,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 114,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 390,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1010,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1064,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 30,
+          "y": 765,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 111,
+          "y": 765,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 372,
+          "y": 765,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1006,
+          "y": 765,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "tree",
+          "x": 1046,
+          "y": 765,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -10,
+            -12,
+            20,
+            14
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 102,
+          "y": 135,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 152,
+          "y": 175,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 96,
+          "y": 220,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 375,
+          "y": 105,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 420,
+          "y": 198,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 62,
+          "y": 560,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 130,
+          "y": 698,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 380,
+          "y": 725,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 720,
+          "y": 95,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 755,
+          "y": 150,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 1000,
+          "y": 520,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 1010,
+          "y": 710,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 640,
+          "y": 705,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -9,
+            -12,
+            18,
+            15
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 102,
+          "y": 265,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 154,
+          "y": 290,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 345,
+          "y": 235,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 402,
+          "y": 320,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 170,
+          "y": 420,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 320,
+          "y": 460,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 132,
+          "y": 520,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 344,
+          "y": 635,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 754,
+          "y": 395,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 960,
+          "y": 395,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 730,
+          "y": 570,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 960,
+          "y": 670,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 690,
+          "y": 720,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 610,
+          "y": 205,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 118,
+          "y": 288,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 354,
+          "y": 273,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 395,
+          "y": 110,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 135,
+          "y": 390,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 723,
+          "y": 280,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 982,
+          "y": 445,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 710,
+          "y": 660,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 850,
+          "y": 600,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 900,
+          "y": 600,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 950,
+          "y": 600,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 850,
+          "y": 650,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 900,
+          "y": 650,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "garden",
+          "x": 950,
+          "y": 650,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -17,
+            -12,
+            34,
+            24
+          ]
+        },
+        {
+          "sprite": "portal",
+          "x": 652,
+          "y": 410,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "crystal",
+          "x": 738,
+          "y": 204,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "sign",
+          "x": 240,
+          "y": 306,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "sign",
+          "x": 240,
+          "y": 692,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "sign",
+          "x": 864,
+          "y": 365,
+          "anchor": [
+            0,
+            0
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "id": "forest",
+          "x": 130,
+          "y": 275,
+          "range": 30,
+          "label": "神奇森林 · 星光菇"
+        },
+        {
+          "id": "lake",
+          "x": 738,
+          "y": 228,
+          "range": 30,
+          "label": "水晶湖 · 月露"
+        },
+        {
+          "id": "garden",
+          "x": 900,
+          "y": 694,
+          "range": 32,
+          "label": "魔法花园 · 太阳花"
+        }
+      ]
+    },
+    {
+      "id": "lab",
+      "tileSize": 32,
+      "rows": [
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp"
+      ],
+      "tiles": {
+        "p": {
+          "walkable": true
+        }
+      },
+      "start": {
+        "x": 256,
+        "y": 296
+      },
+      "radius": 8,
+      "speed": 145,
+      "props": [
+        {
+          "sprite": "shelf",
+          "x": 110,
+          "y": 100,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -38,
+            -18,
+            76,
+            22
+          ]
+        },
+        {
+          "sprite": "cauldron",
+          "x": 256,
+          "y": 155,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -36,
+            -24,
+            72,
+            28
+          ]
+        },
+        {
+          "sprite": "shelf",
+          "x": 402,
+          "y": 100,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -38,
+            -18,
+            76,
+            22
+          ]
+        },
+        {
+          "sprite": "crystal",
+          "x": 410,
+          "y": 240,
+          "anchor": [
+            0,
+            0
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "id": "brew",
+          "x": 256,
+          "y": 198,
+          "label": "制作魔法药水",
+          "range": 32
+        }
+      ],
+      "obstacles": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 512,
+          "h": 40
+        }
+      ]
+    },
+    {
+      "id": "home",
+      "tileSize": 32,
+      "rows": [
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp"
+      ],
+      "tiles": {
+        "p": {
+          "walkable": true
+        }
+      },
+      "start": {
+        "x": 256,
+        "y": 296
+      },
+      "radius": 8,
+      "speed": 145,
+      "props": [
+        {
+          "sprite": "bed",
+          "x": 110,
+          "y": 110,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -42,
+            -25,
+            84,
+            40
+          ]
+        },
+        {
+          "sprite": "shelf",
+          "x": 407,
+          "y": 100,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -38,
+            -18,
+            76,
+            22
+          ]
+        },
+        {
+          "sprite": "desk",
+          "x": 256,
+          "y": 125,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -45,
+            -20,
+            90,
+            25
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "id": "profile",
+          "x": 256,
+          "y": 160,
+          "label": "小枫的故事",
+          "range": 32
+        },
+        {
+          "id": "gallery",
+          "x": 407,
+          "y": 148,
+          "label": "作品馆",
+          "range": 32
+        }
+      ],
+      "obstacles": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 512,
+          "h": 40
+        }
+      ]
+    },
+    {
+      "id": "cave",
+      "tileSize": 32,
+      "rows": [
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp"
+      ],
+      "tiles": {
+        "p": {
+          "walkable": true
+        }
+      },
+      "start": {
+        "x": 256,
+        "y": 310
+      },
+      "radius": 8,
+      "speed": 145,
+      "props": [
+        {
+          "sprite": "rock",
+          "x": 90,
+          "y": 115,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 0
+        },
+        {
+          "sprite": "rock",
+          "x": 256,
+          "y": 115,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 1
+        },
+        {
+          "sprite": "rock",
+          "x": 422,
+          "y": 115,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 2
+        },
+        {
+          "sprite": "rock",
+          "x": 90,
+          "y": 240,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 3
+        },
+        {
+          "sprite": "rock",
+          "x": 256,
+          "y": 240,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 4
+        },
+        {
+          "sprite": "rock",
+          "x": 422,
+          "y": 240,
+          "anchor": [
+            0,
+            0
+          ],
+          "box": [
+            -20,
+            -16,
+            40,
+            20
+          ],
+          "gem": 5
+        }
+      ],
+      "spots": [
+        {
+          "id": "gem0",
+          "x": 90,
+          "y": 148,
+          "label": "挖掘晶石 1",
+          "range": 25
+        },
+        {
+          "id": "gem1",
+          "x": 256,
+          "y": 148,
+          "label": "挖掘晶石 2",
+          "range": 25
+        },
+        {
+          "id": "gem2",
+          "x": 422,
+          "y": 148,
+          "label": "挖掘晶石 3",
+          "range": 25
+        },
+        {
+          "id": "gem3",
+          "x": 90,
+          "y": 273,
+          "label": "挖掘晶石 4",
+          "range": 25
+        },
+        {
+          "id": "gem4",
+          "x": 256,
+          "y": 273,
+          "label": "挖掘晶石 5",
+          "range": 25
+        },
+        {
+          "id": "gem5",
+          "x": 422,
+          "y": 273,
+          "label": "挖掘晶石 6",
+          "range": 25
+        }
+      ],
+      "obstacles": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 512,
+          "h": 40
+        }
+      ]
+    },
+    {
+      "id": "grove",
+      "tileSize": 32,
+      "rows": [
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp",
+        "pppppppppppppppp"
+      ],
+      "tiles": {
+        "p": {
+          "walkable": true
+        }
+      },
+      "start": {
+        "x": 256,
+        "y": 296
+      },
+      "radius": 8,
+      "speed": 145,
+      "props": [
+        {
+          "sprite": "tree",
+          "x": 95,
+          "y": 115,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "pine",
+          "x": 410,
+          "y": 100,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "crystal",
+          "x": 256,
+          "y": 134,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "flowers",
+          "x": 100,
+          "y": 245,
+          "anchor": [
+            0,
+            0
+          ]
+        },
+        {
+          "sprite": "mush",
+          "x": 400,
+          "y": 245,
+          "anchor": [
+            0,
+            0
+          ]
+        }
+      ],
+      "spots": [
+        {
+          "id": "secret",
+          "x": 256,
+          "y": 180,
+          "label": "发现星光秘密",
+          "range": 32
+        }
+      ],
+      "obstacles": [
+        {
+          "x": 0,
+          "y": 0,
+          "w": 512,
+          "h": 40
+        }
+      ]
+    }
+  ],
+  "links": [
+    {
+      "id": "in_lab",
+      "to": "lab",
+      "entry": {
+        "x": 240,
+        "y": 306
+      },
+      "arrival": {
+        "x": 256,
+        "y": 296
+      },
+      "range": 28,
+      "label": "魔法研究所",
+      "from": "town"
+    },
+    {
+      "id": "out_lab",
+      "to": "town",
+      "entry": {
+        "x": 256,
+        "y": 296
+      },
+      "arrival": {
+        "x": 240,
+        "y": 306
+      },
+      "range": 22,
+      "label": "返回小镇",
+      "from": "lab"
+    },
+    {
+      "id": "in_home",
+      "to": "home",
+      "entry": {
+        "x": 240,
+        "y": 692
+      },
+      "arrival": {
+        "x": 256,
+        "y": 296
+      },
+      "range": 28,
+      "label": "温馨小屋",
+      "from": "town"
+    },
+    {
+      "id": "out_home",
+      "to": "town",
+      "entry": {
+        "x": 256,
+        "y": 296
+      },
+      "arrival": {
+        "x": 240,
+        "y": 692
+      },
+      "range": 22,
+      "label": "返回小镇",
+      "from": "home"
+    },
+    {
+      "id": "in_cave",
+      "to": "cave",
+      "entry": {
+        "x": 864,
+        "y": 365
+      },
+      "arrival": {
+        "x": 256,
+        "y": 310
+      },
+      "range": 28,
+      "label": "宝石洞穴",
+      "from": "town"
+    },
+    {
+      "id": "out_cave",
+      "to": "town",
+      "entry": {
+        "x": 256,
+        "y": 310
+      },
+      "arrival": {
+        "x": 864,
+        "y": 365
+      },
+      "range": 22,
+      "label": "返回小镇",
+      "from": "cave"
+    },
+    {
+      "id": "in_grove",
+      "to": "grove",
+      "entry": {
+        "x": 652,
+        "y": 410
+      },
+      "arrival": {
+        "x": 256,
+        "y": 296
+      },
+      "range": 28,
+      "label": "神秘传送门",
+      "from": "town"
+    },
+    {
+      "id": "out_grove",
+      "to": "town",
+      "entry": {
+        "x": 256,
+        "y": 296
+      },
+      "arrival": {
+        "x": 652,
+        "y": 410
+      },
+      "range": 22,
+      "label": "返回小镇",
+      "from": "grove"
+    }
+  ]
+};
+// Original pixel art; sprites drawn on a logical grid, no external assets.
+const C={grass:'#8fc680',grassDark:'#69a56e',grassLight:'#a6d890',water:'#60b9ce',deep:'#4799be',sand:'#e8d5a0',ink:'#344a62',wood:'#9a684b',cream:'#fff0c9',gold:'#f6cf68',blue:'#77bce9',purple:'#a391de'};
+const rng=(x,y,n=0)=>((Math.imul(x+123,73856093)^Math.imul(y+456,19349663)^Math.imul(n+9,83492791))>>>0)/4294967296;
+function canvas(w,h){let c=document.createElement('canvas');c.width=w;c.height=h;return c}
+function rect(c,x,y,w,h,col){c.fillStyle=col;c.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(h))}
+function poly(c,pts,col){c.fillStyle=col;c.beginPath();pts.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.closePath();c.fill()}
+function oval(c,x,y,rx,ry,col){c.fillStyle=col;c.beginPath();c.ellipse(x,y,rx,ry,0,0,Math.PI*2);c.fill()}
+function gem(c,x,y,s,col='#87d8ef'){poly(c,[[x-s,y],[x-s*.55,y-s],[x+s*.55,y-s],[x+s,y],[x,y+s*1.25]],'#476d8d');poly(c,[[x-s+2,y],[x-s*.55+1,y-s+2],[x+s*.55-1,y-s+2],[x+s-2,y],[x,y+s*1.25-2]],col);poly(c,[[x-s+2,y],[x,y-s+2],[x,y+s*1.25-2]],'#e2f6e5');poly(c,[[x,y-s+2],[x+s-2,y],[x,y+s*1.25-2]],'#608ec5');rect(c,x-3,y-s+3,3,3,'#fff6d8')}
+function star(c,x,y,col='#fff0a2',s=3){rect(c,x-s,y-1,s*2+1,2,col);rect(c,x-1,y-s,2,s*2+1,col)}
+function tree(c,pine=false){oval(c,0,-2,24,9,'#487b5a55');rect(c,-5,-35,10,35,'#795d47');rect(c,-2,-30,3,28,'#b38455');if(pine){for(let j=0;j<3;j++){let y=-57+j*17,w=19+j*6;poly(c,[[0,y-25],[-w,y+17],[w,y+17]],'#396d69');poly(c,[[0,y-22],[-w+5,y+13],[w-6,y+13]],j%2?'#6aaf80':'#77b997');poly(c,[[0,y-22],[0,y+13],[-w+5,y+13]],'#8fcba1');}}else{for(const [x,y,rx,ry] of [[-16,-44,21,24],[16,-46,21,25],[0,-65,27,26],[0,-38,33,19]]){oval(c,x,y,rx,ry,'#447e5f');oval(c,x-1,y-4,rx-2,ry-2,'#6aaa6d');oval(c,x-5,y-8,rx*.72,ry*.62,'#8dc47b');}for(let j=0;j<11;j++){let x=-24+Math.floor(rng(j,3)*48),y=-72+Math.floor(rng(j,4)*38);rect(c,x,y,4,2,'#b9df8d');}rect(c,-10,-48,4,4,'#f4cd6b');rect(c,16,-58,4,4,'#f7dc81')}}
+function house(c,k){const lab=k==='lab';oval(c,0,-2,73,14,'#487b5a55');if(k==='cave'){poly(c,[[-70,0],[-69,-25],[-48,-61],[-22,-81],[22,-81],[51,-57],[70,-24],[68,0]],'#526d85');poly(c,[[-65,-3],[-65,-26],[-43,-61],[-18,-75],[20,-75],[47,-52],[64,-22],[63,-3]],'#859eb0');poly(c,[[-44,0],[-44,-30],[-30,-49],[30,-49],[44,-30],[44,0]],'#38455f');poly(c,[[-28,0],[-28,-26],[-15,-38],[15,-38],[28,-26],[28,0]],'#283b55');for(let i=0;i<5;i++)gem(c,-56+i*28,-52-Math.sin(i)*15,8+(i%2)*3,i%2?'#b5a5ef':'#8de4ed');rect(c,-27,-5,54,5,'#c5b2df');return}rect(c,-56,-66,112,66,'#745642');rect(c,-52,-64,104,61,lab?'#f7e8b8':'#fff1cf');rect(c,-52,-13,104,10,'#c29a71');for(let x=-50;x<52;x+=17)rect(c,x,-12,1,9,'#9e7654');rect(c,-53,-64,5,61,'#d0aa77');rect(c,48,-64,5,61,'#d0aa77');const roof=lab?'#537cba':'#d68b6e',light=lab?'#8bc5ed':'#f2ae85',shade=lab?'#3e649b':'#ad665a';poly(c,[[-69,-62],[-58,-88],[-30,-109],[30,-109],[58,-88],[69,-62]],'#4a5063');poly(c,[[-65,-65],[-54,-88],[-29,-105],[29,-105],[54,-88],[65,-65]],roof);for(let y=-100;y<-65;y+=8){let w=Math.min(60,34+(-100-y)*-0.8);rect(c,-w,y,2*w,2,shade);for(let x=-w+5;x<w;x+=15)rect(c,x+(y%3)*2,y+3,9,2,light)}rect(c,-69,-65,138,6,shade);rect(c,-66,-68,132,3,light);if(lab){rect(c,-59,-67,12,64,'#d1bb91');rect(c,-60,-65,10,3,'#e9e3b7');rect(c,34,-130,14,47,'#9e9bd4');rect(c,31,-133,20,8,'#5367a0');gem(c,0,-111,12,'#f7d16b');star(c,0,-133,'#fff6bd',4)}else{rect(c,32,-114,14,29,'#a96055');rect(c,29,-117,20,7,'#df9e77');oval(c,42,-127,7,4,'#f1e5dc88')}
+for(let x of [-36,23]){rect(c,x-2,-52,26,25,'#9a6e4c');rect(c,x,-50,22,21,'#8dd4ed');rect(c,x,-50,22,4,'#d4eff9');rect(c,x+10,-50,3,21,'#fff0ca');rect(c,x,-40,22,3,'#fff0ca');rect(c,x-4,-27,30,4,'#b98859');for(let j=0;j<3;j++)rect(c,x+j*7,-24,5,4,j%2?'#e79a9b':'#e5cf6b')}
+rect(c,-15,-41,30,41,'#795641');rect(c,-12,-38,24,38,lab?'#618db8':'#af7954');rect(c,-9,-35,18,10,'#bfe6ee');rect(c,7,-15,3,3,'#f4d87c');rect(c,-21,0,42,5,'#a68a62');if(lab){rect(c,-25,-58,50,10,'#fff0c9');star(c,0,-53,'#d9aa42',4)}else{rect(c,-6,-54,12,8,'#eab37f');rect(c,-3,-52,6,4,'#f9df97')}}
+function art(c,k,extra={}){switch(k){case 'tree':tree(c);break;case 'pine':tree(c,true);break;case 'lab':case 'home':case 'cave':house(c,k);break;case 'flowers':for(let i=0;i<7;i++){let x=(i%4)*9-14,y=-Math.floor(i/4)*9;rect(c,x,y-6,2,7,'#4b9063');rect(c,x-3,y-9,8,6,i%2?'#f4d77b':'#f5a6bc');rect(c,x-1,y-7,3,3,'#fff3bb')}break;case 'mush':for(let i=0;i<3;i++){let x=i*12-12,y=-i%2*5;rect(c,x-2,y-11,5,11,'#fff1cf');rect(c,x-7,y-18,15,8,'#7266af');rect(c,x-4,y-21,9,5,'#bda9f2');rect(c,x-3,y-18,3,2,'#fff3cd');star(c,x+5,y-25,'#ffedac',2)}break;case 'garden':rect(c,-22,-15,44,23,'#865c49');rect(c,-20,-18,40,22,'#ba8b61');rect(c,-17,-15,34,16,'#795f4c');for(let i=0;i<4;i++){let x=-13+i*8;rect(c,x,-23,2,15,'#71a971');rect(c,x-4,-28,9,8,i%2?'#f8c777':'#f5a3b9');rect(c,x-1,-26,3,3,'#fff4b4')}break;case 'crystal':oval(c,0,0,30,7,'#526f8450');gem(c,-14,-12,10,'#a6c7ff');gem(c,3,-19,14,'#81dce6');gem(c,18,-10,8,'#beadf1');break;case 'portal':oval(c,0,-1,35,9,'#3a705c55');oval(c,0,-34,26,38,'#514c84');oval(c,0,-34,22,33,'#a7a0e2');oval(c,0,-34,16,26,'#73c9d9');oval(c,0,-34,11,19,'#d9f3ea');for(let i=0;i<5;i++)star(c,Math.cos(i*1.7)*21,-34+Math.sin(i*1.7)*29,'#ffe6a0',3);rect(c,-34,-4,68,7,'#a3a6bf');break;case 'sign':rect(c,-2,-21,4,22,'#8a664a');rect(c,-21,-28,42,19,'#936c49');rect(c,-19,-26,38,15,'#fff0b9');rect(c,-12,-22,24,2,'#bd9d5e');rect(c,-8,-17,16,2,'#bd9d5e');break;case 'shelf':rect(c,-41,-67,82,67,'#8e654d');rect(c,-37,-63,74,59,'#c59161');for(let j=0;j<3;j++){rect(c,-35,-62+j*19,70,16,'#70594d');for(let i=0;i<7;i++){rect(c,-32+i*9,-59+j*19,6,13,['#8bbce1','#e7be73','#8fc6a0','#d39cbe'][i%4]);rect(c,-31+i*9,-56+j*19,4,2,'#fff0bc')}}break;case 'cauldron':oval(c,0,0,40,10,'#35465f44');rect(c,-26,-18,5,19,'#455471');rect(c,20,-18,5,19,'#455471');oval(c,0,-25,35,28,'#415875');oval(c,-5,-29,28,24,'#607aa2');oval(c,0,-46,36,12,'#344b68');oval(c,0,-46,29,8,'#a8e3d7');for(let i=0;i<4;i++)star(c,-16+i*11,-47-i%2*12,'#fff0aa',3);break;case 'bed':rect(c,-45,-48,90,56,'#9b704f');rect(c,-40,-44,80,47,'#fff2d2');rect(c,-36,-21,72,24,'#8cbfe8');rect(c,-25,-40,50,14,'#fff9e4');for(let i=0;i<4;i++)star(c,-24+i*16,-10,'#fce497',3);break;case 'desk':rect(c,-45,-25,90,25,'#c59160');rect(c,-45,0,7,12,'#8d674e');rect(c,38,0,7,12,'#8d674e');rect(c,-16,-20,34,13,'#fff4cf');rect(c,0,-20,1,13,'#d8b68b');gem(c,32,-22,7,'#8ed2ed');break;case 'rock':if(extra.done){for(let i=0;i<3;i++)poly(c,[[-18+i*14,0],[-16+i*14,-7],[-10+i*14,-4],[-8+i*14,0]],'#9eaec1');break}poly(c,[[-25,0],[-23,-19],[-10,-30],[15,-27],[26,-10],[22,0]],'#52677e');poly(c,[[-21,-3],[-19,-18],[-8,-25],[12,-23],[22,-9],[18,-3]],'#8f9fb8');gem(c,extra.gem%2?5:-8,-15,8,['#8cd8f0','#e9bd72','#b6a1ef','#f3a6b6','#83dab3','#f0e49a'][extra.gem||0]);break}}
+const sprites={};function sprite(k,extra={}){let key=k+JSON.stringify(extra);if(sprites[key])return sprites[key];let c=canvas(160,152),g=c.getContext('2d');g.translate(80,140);art(g,k,extra);return sprites[key]=c}
+function stamp(c,k,x,y,extra){c.imageSmoothingEnabled=false;c.drawImage(sprite(k,extra),Math.round(x-80),Math.round(y-140))}
+function ground(z){let a=canvas(z.rows[0].length*32,z.rows.length*32),c=a.getContext('2d');for(let y=0;y<z.rows.length;y++)for(let x=0;x<z.rows[y].length;x++){let k=z.rows[y][x],X=x*32,Y=y*32;if(z.id!=='town'){let cave=z.id==='cave',grove=z.id==='grove';rect(c,X,Y,32,32,cave?['#71829b','#7688a0'][rng(x,y)>.5?1:0]:grove?'#94bba1':(x+y)%2?'#e5c695':'#e9cea2');if(!grove){rect(c,X,Y+30,32,2,cave?'#63778e':'#cfa87c');rect(c,X+30,Y,2,32,cave?'#687b93':'#d8b88a')}continue}rect(c,X,Y,32,32,k==='w'?C.water:k==='p'?C.sand:k==='b'?'#c99664':(rng(x,y)>.55?'#92c982':'#8fc680'));if(k==='g'){if(rng(x,y,18)>.68){rect(c,X+2,Y+2,16,10,'#98cf85');rect(c,X+6,Y+12,20,7,'#98cf85')}for(let i=0;i<5;i++){let a=2+Math.floor(rng(x,y,i)*26),b=2+Math.floor(rng(y,x,i+10)*26);rect(c,X+a,Y+b,3,2,i%2?C.grassDark:C.grassLight);rect(c,X+a+2,Y+b-2,2,2,i%2?C.grassDark:C.grassLight)}}if(k==='p'){if(rng(x,y,19)>.78){rect(c,X+11,Y+15,10,5,'#bda881');rect(c,X+12,Y+14,8,4,'#eee0b8')}for(let i=0;i<5;i++)rect(c,X+Math.floor(rng(x,y,i)*27),Y+Math.floor(rng(y,x,i+8)*27),4,2,i%2?'#d7bd8d':'#f2e1b3');for(let [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]])if(z.rows[y+dy]?.[x+dx]==='g')rect(c,X+(dx===1?28:0),Y+(dy===1?28:0),dx?4:32,dy?4:32,'#b6cd88')}if(k==='w'){for(let [dx,dy] of [[-1,0],[1,0],[0,-1],[0,1]])if(z.rows[y+dy]?.[x+dx]&&z.rows[y+dy][x+dx]!=='w'&&z.rows[y+dy][x+dx]!=='b'){rect(c,X+(dx===1?25:0),Y+(dy===1?25:0),dx?7:32,dy?7:32,'#e6d6a3');rect(c,X+(dx===1?21:4),Y+(dy===1?21:4),dx?4:24,dy?4:24,'#9ed8ca')}rect(c,X+8,Y+12,13,2,'#99dce3');rect(c,X+15,Y+24,8,2,'#4ca4c5')}if(k==='b'){for(let i=0;i<4;i++){rect(c,X,Y+i*8,32,1,'#926b4d');rect(c,X+2,Y+i*8+2,26,1,'#e7b97d')}if(y===11||y===13)rect(c,X,Y+(y===11?0:27),32,5,'#926749')}}if(z.id!=='town'){rect(c,0,0,a.width,40,z.id==='cave'?'#425775':z.id==='grove'?'#558673':'#ac86bb');rect(c,0,35,a.width,5,z.id==='cave'?'#6e829d':'#e8d3a8');rect(c,32,64,a.width-64,5,z.id==='cave'?'#99aec2':'#f9e4b9');if(z.id!=='cave'){rect(c,160,210,192,62,'#c0abdb');rect(c,166,216,180,50,'#d8c8eb');for(let x=180;x<342;x+=32)star(c,x,240,'#fff0bd',4)}}return a}
+function hero(c,x,y,f){c.save();c.translate(Math.round(x),Math.round(y));const step=f.col?([0,2,-1,-2][f.col]||0):0;oval(c,0,-1,10,4,'#35534855');rect(c,-6,-8+step,5,8,'#596381');rect(c,2,-8-step,5,8,'#596381');rect(c,-10,-24,20,17,'#476b9c');rect(c,-8,-24,16,15,'#78b8e6');rect(c,-10,-22,4,10,'#f4ce72');rect(c,6,-22,4,10,'#f4ce72');rect(c,-3,-23,6,4,'#ffdf82');rect(c,-8,-37,16,15,'#795c48');rect(c,-7,-33,14,12,'#f7d0a7');rect(c,-10,-36,20,5,'#b77e54');rect(c,-7,-40,14,5,'#b77e54');rect(c,-11,-41,22,4,'#4e83bc');rect(c,-8,-45,16,6,'#77bce9');rect(c,-3,-47,6,3,'#f4d071');if(f.row!==3){rect(c,f.row===1?-6:f.row===2?2:-4,-29,2,3,'#4b4854');if(f.row===0)rect(c,3,-29,2,3,'#4b4854');rect(c,-2,-24,4,1,'#cc8d80')}else rect(c,-7,-33,14,11,'#9a674d');c.restore()}
+const accessory={gold:'#f8cf62',pink:'#f4a6c6',green:'#9cdaae',blue:'#acd7ff'};
+function dragon(c,x,y,f,look='gold',emotion='neutral',time=0){c.save();c.translate(Math.round(x),Math.round(y));let hop=emotion==='happy'||emotion==='playful'?Math.sin(time/100)*3:0;oval(c,0,-1,12,4,'#38565e44');c.translate(0,Math.round(-Math.abs(hop)));let mirror=f.row===1?-1:1;c.scale(mirror,1);let flap=f.col?f.col%2*3:Math.floor(time/250)%2;poly(c,[[-7,-15],[-19,-23-flap],[-17,-9],[-6,-9]],'#6479ba');poly(c,[[-7,-14],[-17,-20-flap],[-15,-10]],'#b3a8ef');poly(c,[[-10,-6],[-21,-8],[-25,-15],[-19,-13],[-11,-11]],'#4e87c1');oval(c,-3,-12,12,11,'#488bbf');oval(c,-1,-13,10,9,'#7ac9e9');oval(c,5,-22,12,12,'#4d8cbf');oval(c,6,-24,11,10,'#8ad7ef');poly(c,[[-1,-32],[-3,-41],[3,-36],[5,-32]],'#f5d271');poly(c,[[9,-33],[13,-41],[16,-34]],'#f5d271');rect(c,12,-23,8,5,'#b9e9ec');rect(c,11,-26,3,emotion==='happy'?1:4,'#334b71');rect(c,1,-25,3,emotion==='happy'?1:4,'#334b71');rect(c,1,-20,4,2,'#f4a6bd');rect(c,14,-19,3,1,'#4c719a');rect(c,-7,-14,19,4,accessory[look]||accessory.gold);rect(c,7,-11,5,6,accessory[look]||accessory.gold);rect(c,-8,-5+(f.col%2),5,5,'#4c8abd');rect(c,3,-5-(f.col%2),5,5,'#4c8abd');c.restore()}
+
+const $=id=>document.getElementById(id),app=Starry.create(),loc={town:'星露魔法镇',lab:'魔法研究所',home:'温馨小屋',cave:'宝石洞穴',grove:'秘密星光林'},mat=[{id:'moon',name:'月露水晶',color:'#80cce9',where:'漂浮水晶湖'},{id:'mush',name:'星光蘑菇',color:'#b6a1e8',where:'神奇森林'},{id:'sun',name:'太阳花瓣',color:'#f3cf67',where:'魔法花园'},{id:'star',name:'传送星尘',color:'#f0a8cb',where:'秘密星光林'}],gemNames=['天空石','太阳琥珀','梦境紫晶','草莓粉晶','森林翡翠','星芒黄玉'],gemColors=['#8cd8f0','#e9bd72','#b6a1ef','#f3a6b6','#83dab3','#f0e49a'];
+let active=null,loop,game,toastTimer,petCanvas,petEmotion='neutral',emotionUntil=0,brewPick=[],editId=null,brewName='',mineIndex=0,fxUntil=0,lastTime=0,lastSave=0,camInfo=null,trail=[],dragonPos={x:220,y:390},petLast=0,dirty=false;
+const defaultProgress=()=>({materials:[],hits:[0,0,0,0,0,0]});let progress=app.read('quest',defaultProgress());if(!progress||!Array.isArray(progress.materials)||!Array.isArray(progress.hits)||progress.hits.length!==6||!progress.hits.every(n=>Number.isInteger(n)&&n>=0&&n<=3))progress=defaultProgress();
+function status(r,ok='已保存'){return r?.ok?(r.persisted===false?ok+'（当前存储不可用，请导出备份）':ok):(r?.error||'保存失败，请先导出备份')}
+function note(s){$('notice').textContent=s;$('notice').hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('notice').hidden=true,2500)}function say(s){$('msg').textContent=s}
+function updateQuest(next){let r=app.write('quest',next);if(r.ok)progress=next;return r}
+function collect(id){let m=mat.find(m=>m.id===id);if(progress.materials.includes(id)){note('已经解锁 '+m.name+'，可在药水工坊重复使用');return}let r=updateQuest({...progress,materials:[...progress.materials,id]});note(status(r,'✦ 获得 '+m.name+'！'))}
+function savePosition(){if(!game)return;let r=app.write('position',game.snapshot());if(!r.ok||r.persisted===false)note(status(r,'进度已暂存'));return r}
+const pet=StarryComponents.pet({app,id:'shanshan',name:'闪闪',species:'蓝色小龙',slots:{scarf:['gold','pink','green','blue']},onChange:(s,e,r)=>{if(e.kind==='care'){petEmotion=s.expression;emotionUntil=performance.now()+1800;if(active==='pet')say(status(r,({feed:'闪闪开心地吃了蓝莓果！',pet:'闪闪眯起眼睛，蹭蹭你的手！',rest:'闪闪打了个小哈欠。',emote:'闪闪扇扇翅膀！'})[e.id]))}if(e.kind==='wardrobe'&&active==='pet'){say(status(r,'闪闪换上了新围巾！'));document.querySelectorAll('[data-scarf]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.scarf===s.look.scarf)))}}});
+function elem(tag,text,cls){let e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}function btn(text,fn,cls){let b=elem('button',text,cls);b.onclick=fn;return b}function addText(p,s,cls){p.append(elem('p',s,cls))}function title(p,s){p.append(elem('h3',s))}function tiles(p,arr){let box=elem('div',null,'tiles');for(let [a,b] of arr){let t=elem('div',null,'tile');t.append(elem('strong',a),elem('small',b));box.append(t)}p.append(box);return box}
+function potionEffect(picks){let key=[...picks].sort().join('-');let effects={'moon-mush':'月光泡泡','moon-sun':'彩虹晴空','mush-sun':'金色萤火','moon-star':'银河雨','mush-star':'梦幻星云','star-sun':'日出烟花','moon-mush-sun':'森林极光','moon-mush-star':'星河幻境','moon-star-sun':'晨曦流星','mush-star-sun':'花海星火'};return effects[key]||'奇妙魔法'}
+function renderBrew(){let p=$('content');p.replaceChildren();addText(p,'先在小镇探索解锁材料，然后选择两至三种材料。不同组合会触发不同魔法；材料解锁后可反复试验。');let grid=elem('div',null,'brew-grid'),visual=elem('div',null,'artbox'),cv=elem('canvas');cv.width=220;cv.height=170;cv.id='brewcanvas';visual.append(cv);let side=elem('div');title(side,'魔法材料');let ch=elem('div',null,'choice');for(let m of mat){let b=btn((brewPick.includes(m.id)?'✓ ':'')+m.name,()=>{if(brewPick.includes(m.id))brewPick=brewPick.filter(k=>k!==m.id);else if(brewPick.length<3)brewPick.push(m.id);else{say('最多三种材料');return}renderBrew()});b.disabled=!progress.materials.includes(m.id);b.setAttribute('aria-pressed',String(brewPick.includes(m.id)));b.title=b.disabled?'去'+m.where+'解锁':'';ch.append(b)}side.append(ch);addText(side,'已选 '+brewPick.length+'/3 · '+(brewPick.length>=2?potionEffect(brewPick):'选择至少两种材料'),'sub');let mix=btn('✦ 施展魔法',()=>{fxUntil=performance.now()+3600;say('魔法效果：'+potionEffect(brewPick)+'！')},'primary');mix.id='mix';mix.disabled=brewPick.length<2;side.append(mix);grid.append(visual,side);p.append(grid);let ops=elem('div',null,'ops'),name=elem('input');name.type='text';name.maxLength=40;name.value=brewName;name.placeholder='给药水起个名字';name.oninput=()=>brewName=name.value;let save=btn('收藏药水',()=>{let t=brewName.trim()||potionEffect(brewPick)+'药水';let r=app.saveWork({...(editId?{id:editId}:{}),title:t,type:'other',data:{kind:'potion',ingredients:brewPick.slice(),effect:potionEffect(brewPick)}});if(r.ok)editId=r.id;say(status(r,'已收藏 '+t))});save.id='savebrew';save.disabled=brewPick.length<2;ops.append(name,save,btn('新配方',()=>{brewPick=[];brewName='';editId=null;renderBrew();say('准备新配方')}));p.append(ops);addText(p,'配方属于幻想游戏，不是真实化学实验。','sub')}
+function renderMine(){let p=$('content');p.replaceChildren();let n=progress.hits[mineIndex],d=elem('div',null,'mine'),cv=elem('canvas');cv.width=180;cv.height=120;cv.id='rockcanvas';let c=cv.getContext('2d');c.fillStyle='#dae9f2';c.fillRect(0,0,180,120);c.save();c.translate(90,94);c.scale(2.4,2.4);art(c,'rock',{gem:mineIndex,done:n>=3});if(n>=3)gem(c,0,-22,13,gemColors[mineIndex]);else for(let i=0;i<n;i++){c.strokeStyle='#435671';c.lineWidth=1;c.beginPath();c.moveTo(-10+i*9,-25);c.lineTo(-4+i*9,-12);c.stroke()}c.restore();d.append(cv,elem('strong',n>=3?'发现了 '+gemNames[mineIndex]+'！':'敲开神秘晶石 · '+n+'/3','big'));let pr=elem('div',null,'progress'),i=elem('i');i.style.width=(n/3*100)+'%';pr.append(i);d.append(pr);let b=btn(n===3?'已收录图鉴':'⛏ 轻轻挖掘',()=>{let next={...progress,hits:progress.hits.slice()};next.hits[mineIndex]++;let r=updateQuest(next);renderMine();say(status(r,next.hits[mineIndex]===3?'发现宝石，已收录图鉴！':'晶石出现了裂纹'))},'primary');b.id='dig';b.disabled=n>=3;d.append(b);p.append(d);addText(p,'洞穴中共有六处晶石，返回后可继续探索。','sub');p.append(btn('查看宝石图鉴',()=>open('gems')))}
+function renderPet(){let p=$('content');p.replaceChildren();let grid=elem('div',null,'brew-grid'),visual=elem('div',null,'artbox');petCanvas=elem('canvas');petCanvas.id='petart';petCanvas.width=176;petCanvas.height=132;visual.append(petCanvas);let side=elem('div');addText(side,'闪闪是小枫的蓝色小龙。它喜欢蓝莓果和冒险，会在地图上跟着你！');let ops=elem('div',null,'ops');for(let [a,t] of [['feed','喂蓝莓果'],['pet','摸摸头'],['rest','休息'],['emote','一起玩']]){let b=btn(t,()=>pet.act(a));b.dataset.care=a;ops.append(b)}side.append(ops);title(side,'给闪闪换围巾');let ch=elem('div',null,'choice');for(let [a,t] of [['gold','金黄'],['pink','樱花粉'],['green','薄荷绿'],['blue','天空蓝']]){let b=btn(t,()=>pet.choose('scarf',a));b.dataset.scarf=a;b.style.borderColor=accessory[a];b.setAttribute('aria-pressed',String((pet.state().look.scarf||'gold')===a));ch.append(b)}side.append(ch);grid.append(visual,side);p.append(grid)}
+function renderGems(){let p=$('content');p.replaceChildren();addText(p,'已发现 '+progress.hits.filter(n=>n===3).length+' / 6 种宝石');let g=elem('div',null,'tiles');gemNames.forEach((n,i)=>{let t=elem('div',null,'tile'+(progress.hits[i]===3?'':' muted')),dot=elem('span',null,'gemdot');dot.style.background=progress.hits[i]===3?gemColors[i]:'#b4c0ca';t.append(dot,elem('strong',progress.hits[i]===3?n:'未知宝石'),elem('small',progress.hits[i]===3?'已发现':'前往洞穴探索'));g.append(t)});p.append(g)}
+function open(kind){if(active==='pet')pet.exit();active=kind;loop?.pause(true);$('overlay').hidden=false;let p=$('content');p.replaceChildren();say('');$('heading').textContent={profile:'小枫的冒险日记',gallery:'个人作品馆',guide:'魔法小镇地图',brew:'魔法药水工坊',mine:'宝石洞穴探险',pet:'小龙闪闪',gems:'宝石收藏图鉴'}[kind];if(kind==='brew')renderBrew();else if(kind==='mine')renderMine();else if(kind==='pet'){renderPet();pet.enter()}else if(kind==='gems')renderGems();else if(kind==='profile'){addText(p,'大家好，我叫小枫，今年10岁，是小学四年级的魔法见习生！我勇敢、好奇、喜欢冒险，想成为一名魔法发明家。');tiles(p,[['✦ 我的兴趣','收集宝石、画画、研究魔法、探索大自然'],['♡ 我的颜色','天空蓝、金黄色'],['🍦 最爱的食物','蓝莓冰淇淋'],['伙伴闪闪','一只勇敢的蓝色小龙']]);addText(p,'欢迎来到我的星露魔法镇。在这里，每一次探索都可能开启一个新的故事。')}else if(kind==='gallery'){addText(p,'这里收藏着小枫真正完成的作品。未来还可以不断增加新的创作。');tiles(p,[['原创IP','等待创作'],['原创绘本','等待创作'],['原创小游戏','等待创作'],['AI视频','等待创作'],['原创音乐','等待创作']]);title(p,'魔法药水收藏');let works=app.listWorks().filter(w=>w.data?.kind==='potion');if(!works.length)addText(p,'还没有配方，去研究所创作第一瓶药水吧！','sub');for(let w of works){let d=elem('div',null,'work'),v=elem('div');v.append(elem('strong',w.title),elem('small',w.data.effect+' · '+w.data.ingredients.map(k=>mat.find(m=>m.id===k)?.name||k).join('、')));d.append(v,btn('继续编辑',()=>{brewPick=w.data.ingredients.slice();brewName=w.title;editId=w.id;open('brew')}));p.append(d)}p.append(btn('宝石图鉴',()=>open('gems')));title(p,'本地进度');addText(p,'作品与进度保存在当前浏览器，换设备或清理浏览器前请导出备份。','sub');let op=elem('div',null,'ops');op.append(btn('导出备份',()=>{savePosition();app.download()}));let f=elem('input');f.type='file';f.accept='.json,application/json';f.setAttribute('aria-label','导入存档');f.onchange=async()=>{if(!f.files[0])return;try{let r=app.importText(await f.files[0].text());say(status(r,'备份已导入，请重新打开网页读取'));}catch(e){say('导入失败')}f.value=''};op.append(f);p.append(op)}else{addText(p,'使用 WASD、方向键或虚拟摇杆移动。走到地点附近，按 E 或点击地上的提示标签进入。河水无法穿过，走木桥到对岸。');tiles(p,[['魔法研究所','西岸北部 · 制作药水'],['温馨小屋','西岸南部 · 日记与作品'],['神奇森林','西北 · 星光蘑菇'],['水晶湖','东北 · 月露水晶'],['宝石洞穴','东岸中部 · 六种宝石'],['魔法花园','东南 · 太阳花瓣'],['神秘传送门','桥东 · 星光秘密林']]);addText(p,'当前解锁材料 '+progress.materials.length+'/4，宝石 '+progress.hits.filter(n=>n===3).length+'/6。');p.append(btn('保存探索进度',()=>say(status(savePosition(),'探索进度已保存'))))}}
+function close(){if(active==='pet')pet.exit();active=null;petCanvas=null;$('overlay').hidden=true;document.activeElement?.blur();loop?.pause(false)}$('back').onclick=close;for(let k of ['profile','pet','gallery','guide'])$(k).onclick=()=>open(k);window.addEventListener('keydown',e=>{if(e.key==='Escape'&&active)close()});
+const grounds=Object.fromEntries(spec.zones.map(z=>[z.id,ground(z)])),heroWalk=StarryPixel.walker(),dragonWalk=StarryPixel.walker();
+function resetFollower(){heroWalk.reset();dragonWalk.reset();trail=[];if(game){let p=game.p;dragonPos=[{x:p.x-28,y:p.y+10},{x:p.x+28,y:p.y},{x:p.x,y:p.y+28},{x:p.x,y:p.y-28}].find(q=>game.valid(q.x,q.y))||{x:p.x,y:p.y};}}
+const actions={town:{forest:()=>collect('mush'),lake:()=>collect('moon'),garden:()=>collect('sun')},lab:{brew:()=>open('brew')},home:{profile:()=>open('profile'),gallery:()=>open('gallery')},cave:{},grove:{secret:()=>collect('star')}};for(let i=0;i<6;i++)actions.cave['gem'+i]=()=>{mineIndex=i;open('mine')};
+game=StarryRPG.create(spec,{actions,onTransition:({to})=>{resetFollower();$('zone').textContent=loc[to];dirty=true;}});let saved=app.read('position');if(saved)game.restore(saved);resetFollower();$('zone').textContent=loc[game.zone];
+function follow(w,dt){const p=w.p;if(!trail.length||Math.hypot(trail.at(-1).x-p.x,trail.at(-1).y-p.y)>6)trail.push({x:p.x,y:p.y});if(trail.length>70)trail.shift();while(trail.length>1&&Math.hypot(trail[0].x-dragonPos.x,trail[0].y-dragonPos.y)<7&&Math.hypot(trail.at(-1).x-trail[0].x,trail.at(-1).y-trail[0].y)>25)trail.shift();let target=trail[0]||p;if(Math.hypot(dragonPos.x-p.x,dragonPos.y-p.y)>25){let d=Math.hypot(target.x-dragonPos.x,target.y-dragonPos.y),s=Math.min(d,160*dt);if(d>0){let nx=dragonPos.x+(target.x-dragonPos.x)*s/d,ny=dragonPos.y+(target.y-dragonPos.y)*s/d;if(w.valid(nx,ny)){dragonPos.x=nx;dragonPos.y=ny}else if(w.valid(target.x,target.y)){dragonPos.x=target.x;dragonPos.y=target.y}}}if(Math.hypot(dragonPos.x-p.x,dragonPos.y-p.y)>180){dragonPos={x:p.x,y:p.y};trail=[]}}
+function label(c,s,text,near){let x=s.x,y=s.y+7; c.font='bold 11px system-ui';c.textAlign='center';let w=Math.max(44,c.measureText(text).width+16);rect(c,x-w/2,y,w,18,near?'#f9d47a':'#fff5d9');rect(c,x-w/2,y+17,w,2,near?'#b58b50':'#819c92');c.fillStyle='#3c5a69';c.fillText(text,x,y+13);return {x:x-w/2,y,w,h:19}}
+let targets=[];function draw(c,w,cam,now){let dt=lastTime?Math.min(.05,(now-lastTime)/1000):0;lastTime=now;let z=spec.zones.find(z=>z.id===w.zone),g=grounds[w.zone],vw=viewWidth($('world').clientWidth,$('world').clientHeight),vh=$('world').clientHeight*vw/$('world').clientWidth;camInfo={x:cam.x,y:cam.y,vw,vh};c.imageSmoothingEnabled=false;rect(c,cam.x,cam.y,vw+2,vh+2,w.zone==='town'?'#8fc680':'#435d77');let ox=w.width<vw?(vw-w.width)/2:0,oy=w.height<vh?(vh-w.height)/2:0;c.save();c.translate(ox,oy);camInfo.ox=ox;camInfo.oy=oy;c.drawImage(g,0,0);if(!active)follow(w,dt);if(w.zone==='town'){for(let y=0;y<z.rows.length;y++)for(let x=0;x<z.rows[y].length;x++)if(z.rows[y][x]==='w'&&((x+y)%2===0)){let phase=(now/220+x*7+y*3)%22;rect(c,x*32+5+phase/3,y*32+5+phase,9,2,'#b3e5e6');}for(let i=0;i<12;i++){let x=95+(i*79)%910+Math.sin(now/1100+i)*12,y=90+(i*113)%630+Math.cos(now/1000+i)*8;let f=Math.floor(now/160+i)%2;rect(c,x-4,y-3,f?3:5,4,i%2?'#f7e4a2':'#e8acd5');rect(c,x+1,y-3,f?3:5,4,i%2?'#f7e4a2':'#e8acd5');rect(c,x,y,2,4,'#646580')}for(let i=0;i<15;i++){let x=40+(i*67)%1040,y=48+(i*83)%710;star(c,x+Math.sin(now/1500+i)*4,y+Math.cos(now/1000+i)*3,'#fff6b0',1+(i%2))}}
+let pf=heroWalk.update(w.p.x,w.p.y,now),df=dragonWalk.update(dragonPos.x,dragonPos.y,now),emotion=now<emotionUntil?petEmotion:'neutral',look=pet.state().look.scarf||'gold';let objs=z.props.map(p=>({y:p.y,draw:()=>stamp(c,p.sprite,p.x,p.y,p.sprite==='rock'?{gem:p.gem,done:progress.hits[p.gem]===3}:undefined)}));objs.push({y:w.p.y,draw:()=>hero(c,w.p.x,w.p.y,pf)},{y:dragonPos.y,draw:()=>dragon(c,dragonPos.x,dragonPos.y,df,look,emotion,now)});StarryPixel.depth(objs).forEach(o=>o.draw());targets=[];let near=w.nearby();for(let l of spec.links.filter(l=>l.from===w.zone)){let t=label(c,l.entry,l.label,near?.linkId===l.id);targets.push({...t,id:l.id,kind:'link'})}for(let s of z.spots){if(w.zone==='cave'&&progress.hits[+s.id.slice(3)]===3)continue;let t=label(c,s,s.label,near?.spotId===s.id);targets.push({...t,id:s.id,kind:'spot'})}c.restore();let pc=$('mini').getContext('2d');pc.fillStyle='#dbe8e7';pc.fillRect(0,0,136,100);pc.drawImage(g,0,0,136,100);rect(pc,w.p.x/w.width*136-2,w.p.y/w.height*100-2,5,5,'#e38b4e');rect(pc,w.p.x/w.width*136-1,w.p.y/w.height*100-1,3,3,'#fff4d1');if(!active&&now-lastSave>5000){lastSave=now;let snap=game.snapshot(),old=app.read('position');if(!old||old.zone!==snap.zone||Math.hypot(old.x-snap.x,old.y-snap.y)>20){let r=app.write('position',snap);if(!r.ok)note(status(r,'进度已保存'))}}if(active==='pet'&&petCanvas){let p=petCanvas.getContext('2d');rect(p,0,0,176,132,'#e1f1f4');p.save();p.scale(2.4,2.4);dragon(p,36,48,{row:0,col:0},look,emotion,now);p.restore();if(emotion!=='neutral')star(p,125,25,'#f6c966',6)}if(active==='brew'){let cv=$('brewcanvas');if(cv){let p=cv.getContext('2d');rect(p,0,0,220,170,'#e7f0f5');p.save();p.translate(110,137);p.scale(1.7,1.7);art(p,'cauldron');p.restore();let rgb=[0,0,0];for(let id of brewPick){let n=parseInt(mat.find(m=>m.id===id).color.slice(1),16);rgb[0]+=n>>16;rgb[1]+=(n>>8)&255;rgb[2]+=n&255}let color=brewPick.length?'rgb('+rgb.map(v=>Math.round(v/brewPick.length)).join(',')+')':'#a6ddd4';oval(p,110,59,47,12,color);for(let i=0;i<(now<fxUntil?22:5);i++){let f=(now/800+i*.31)%1,x=110+Math.sin(i*2.4+now/900)*(.3+f)*65,y=65-f*(now<fxUntil?65:22);if(now<fxUntil){let style=potionEffect(brewPick);let col=mat.find(m=>m.id===brewPick[i%brewPick.length])?.color||'#f5d775';if(style.includes('泡泡')){p.strokeStyle=col;p.lineWidth=2;p.beginPath();p.arc(x,y,3+f*4,0,Math.PI*2);p.stroke()}else if(style.includes('雨')||style.includes('流星')){rect(p,x,y,2,9,col);star(p,x,y+8,'#fff2b2',2)}else if(style.includes('极光')||style.includes('彩虹')){rect(p,40+i*6,36+Math.sin(i*.3+now/250)*10,7,12,col)}else star(p,x,y,col,2+f*4)}else oval(p,x,y,2+f*2,2+f*2,'#fff5cf')}p.fillStyle='#516d88';p.font='bold 13px system-ui';p.textAlign='center';p.fillText(brewPick.length>=2?potionEffect(brewPick):'等待材料',110,155)}}}
+function viewWidth(w,h){return w<h?Math.min(440,Math.max(300,game.height*w/h*1.05)):Math.min(game.width,Math.max(560,w/1.28))}
+loop=StarryExplore.mount({canvas:$('world'),world:game,draw,stick:$('stick'),action:$('action'),viewWidth,onNear:s=>{$('near').hidden=!s;$('near').textContent=s?'E · '+s.label:''}});$('world').addEventListener('pointerup',e=>{if(active||!camInfo)return;let r=$('world').getBoundingClientRect(),x=(e.clientX-r.left)/r.width*camInfo.vw+camInfo.x-camInfo.ox,y=(e.clientY-r.top)/r.height*camInfo.vh+camInfo.y-camInfo.oy;let hit=targets.find(t=>x>=t.x&&x<=t.x+t.w&&y>=t.y&&y<=t.y+t.h);if(hit){let near=game.nearby();if(near&&(hit.kind==='link'?near.linkId:near.spotId)===hit.id)game.interact();else note('先走近这个地点，再按 E 或点击标签')}});window.addEventListener('pagehide',()=>{if(game)app.write('position',game.snapshot())});
+window.starryTest={game,app,pet,open,close,get progress(){return progress},get active(){return active},get follower(){return {...dragonPos}},savePosition};
+
+</script></body></html>

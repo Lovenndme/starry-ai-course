@@ -1,0 +1,998 @@
+[
+  {
+    "id": "race",
+    "title": "终点线逃跑啦！",
+    "author": "天天",
+    "age": "10",
+    "styleLabel": "清新几何版画风",
+    "pageCount": 10,
+    "pack": "race",
+    "synopsis": "汽车小镇的赛车比赛开始了，一阵大风把终点线吹跑了！橘橘、阿轮和蓝蓝一路追过山坡和风车森林，最后冲上彩虹坡道，把终点线带回了家。",
+    "segments": [
+      {
+        "segmentId": "seg1",
+        "order": 1,
+        "title": "准备出发",
+        "pageNumbers": [1],
+        "approxSec": 5,
+        "scene": "race-1",
+        "cast": [
+          {
+            "id": "orange",
+            "name": "橘橘",
+            "kind": "vehicle",
+            "aliases": ["橙色的车", "戴帽子的车"]
+          },
+          {
+            "id": "yellow",
+            "name": "阿轮",
+            "kind": "vehicle",
+            "aliases": ["黄色的车", "小黄车"]
+          },
+          {
+            "id": "teal",
+            "name": "蓝蓝",
+            "kind": "vehicle",
+            "aliases": ["蓝色的车", "小蓝车"]
+          },
+          {
+            "id": "flag",
+            "name": "终点线",
+            "kind": "place",
+            "aliases": ["布带", "门架"]
+          }
+        ],
+        "sourceText": "今天，汽车小镇举行一年一度的赛车比赛！“我一定是最快的！”橘橘说。“我一定会找到最棒的路线！”阿轮说。蓝蓝笑着说：“出发吧！”",
+        "captions": [
+          {"text": "今天，汽车小镇举行一年一度的赛车比赛！", "start": 0.3, "seconds": 2.7},
+          {"text": "蓝蓝笑着说：“出发吧！”", "start": 3.05, "seconds": 1.8}
+        ],
+        "defaultIdea": "三辆赛车轮流蹦一蹦热身，再一起抖起来等着出发，镜头慢慢推近",
+        "hint": "比如：橘橘先跳两下，三辆车再一起抖一抖，镜头慢慢靠近",
+        "script": {
+          "segmentId": "seg1",
+          "order": 1,
+          "seconds": 5,
+          "by": "local",
+          "mood": "sunny",
+          "transition": "curtain",
+          "beats": [
+            {"actor": "orange", "action": "bounce", "start": 0.3, "seconds": 1.2, "times": 2, "amount": "small", "pace": "normal"},
+            {"actor": "yellow", "action": "bounce", "start": 0.7, "seconds": 1.2, "times": 2, "amount": "small", "pace": "normal"},
+            {"actor": "teal", "action": "bounce", "start": 1.1, "seconds": 1.2, "times": 2, "amount": "small", "pace": "normal"},
+            {"actor": "all", "action": "shake", "start": 2.5, "seconds": 1.0, "times": 1, "amount": "small", "pace": "normal"},
+            {"actor": "teal", "action": "nod", "start": 3.1, "seconds": 0.8, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "all", "action": "jump", "start": 3.9, "seconds": 0.85, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "yellow", "start": 0, "seconds": 4.8, "amount": "small"}
+          ],
+          "effects": [
+            {"type": "dust", "start": 2.5, "seconds": 1.2, "at": "all"}
+          ],
+          "note": "三辆车不要同时蹦，一辆接一辆，看着才热闹。"
+        }
+      },
+      {
+        "segmentId": "seg2",
+        "order": 2,
+        "title": "终点线逃跑",
+        "pageNumbers": [2, 3],
+        "approxSec": 6,
+        "scene": "race-2",
+        "cast": [
+          {
+            "id": "orange",
+            "name": "橘橘",
+            "kind": "vehicle",
+            "aliases": ["橙色的车", "戴帽子的车"]
+          },
+          {
+            "id": "yellow",
+            "name": "阿轮",
+            "kind": "vehicle",
+            "aliases": ["黄色的车", "小黄车"]
+          },
+          {
+            "id": "teal",
+            "name": "蓝蓝",
+            "kind": "vehicle",
+            "aliases": ["蓝色的车", "小蓝车"]
+          },
+          {
+            "id": "flag",
+            "name": "终点线",
+            "kind": "thing",
+            "aliases": ["布带", "黑白格", "旗子"]
+          }
+        ],
+        "sourceText": "“三、二、一，出发！”三辆小汽车飞快地冲了出去。突然，一阵大风吹来——“哎呀！终点线逃跑啦！”“快追！谁先抓住终点线，谁就是第一名！”",
+        "captions": [
+          {"text": "突然，一阵大风吹来——", "start": 0.3, "seconds": 1.7},
+          {"text": "“哎呀！终点线逃跑啦！”", "start": 2.1, "seconds": 1.9},
+          {"text": "“快追！”", "start": 4.1, "seconds": 1.5}
+        ],
+        "defaultIdea": "一阵大风卷走终点线，三辆车先愣住半拍，再猛地冲出去追",
+        "hint": "比如：终点线被风吹得乱飘，然后飞走；三辆车停一下，再飞快追上去",
+        "script": {
+          "segmentId": "seg2",
+          "order": 2,
+          "seconds": 6,
+          "by": "local",
+          "mood": "tense",
+          "transition": "page",
+          "beats": [
+            {"actor": "flag", "action": "shake", "start": 0.3, "seconds": 0.9, "times": 1, "amount": "big", "pace": "normal"},
+            {"actor": "flag", "action": "exit", "start": 1.3, "seconds": 2.0, "times": 1, "amount": "medium", "pace": "fast", "to": "out-right"},
+            {"actor": "all", "action": "startle", "start": 1.7, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "all", "action": "hold", "start": 2.7, "seconds": 0.5, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "orange", "action": "drive", "start": 3.35, "seconds": 1.7, "times": 1, "amount": "big", "pace": "fast", "to": "out-right"},
+            {"actor": "yellow", "action": "drive", "start": 3.8, "seconds": 1.7, "times": 1, "amount": "big", "pace": "fast", "to": "out-right"},
+            {"actor": "teal", "action": "drive", "start": 4.2, "seconds": 1.75, "times": 1, "amount": "big", "pace": "fast", "to": "out-right"}
+          ],
+          "camera": [
+            {"move": "shake", "start": 1.2, "seconds": 0.9, "amount": "small"},
+            {"move": "push", "target": "orange", "start": 1.6, "seconds": 1.4, "amount": "small"}
+          ],
+          "effects": [
+            {"type": "wind", "start": 0.1, "seconds": 3.2},
+            {"type": "leaves", "start": 0.3, "seconds": 4.6}
+          ],
+          "note": "愣住的那半拍别省，停一下再冲，才显得快。"
+        }
+      },
+      {
+        "segmentId": "seg3",
+        "order": 3,
+        "title": "风车与奇遇",
+        "pageNumbers": [4, 5, 6],
+        "approxSec": 6,
+        "scene": "race-3",
+        "cast": [
+          {
+            "id": "orange",
+            "name": "橘橘",
+            "kind": "vehicle",
+            "aliases": ["橙色的车", "戴帽子的车"]
+          },
+          {
+            "id": "yellow",
+            "name": "阿轮",
+            "kind": "vehicle",
+            "aliases": ["黄色的车", "小黄车"]
+          },
+          {
+            "id": "teal",
+            "name": "蓝蓝",
+            "kind": "vehicle",
+            "aliases": ["蓝色的车", "小蓝车"]
+          },
+          {
+            "id": "flag",
+            "name": "终点线",
+            "kind": "thing",
+            "aliases": ["布带", "黑白格", "旗子"]
+          },
+          {
+            "id": "mills",
+            "name": "风车",
+            "kind": "thing",
+            "aliases": ["大风车"]
+          }
+        ],
+        "sourceText": "终点线飞进了一片风车森林。左转！右转！再左转！三辆汽车绕来绕去，竟然又回到了原地。蓝蓝说：“别急，看看风吹向哪里！”",
+        "captions": [
+          {"text": "左转！右转！再左转！", "start": 0.4, "seconds": 2.2},
+          {"text": "蓝蓝说：“别急，看看风吹向哪里！”", "start": 3.4, "seconds": 2.4}
+        ],
+        "defaultIdea": "风车越转越快，橘橘和蓝蓝差点撞上，阿轮转晕了；蓝蓝看清风向，终点线又飞远了",
+        "hint": "比如：风车转得飞快，三辆车左拐右拐，阿轮晕得转圈，终点线飘走",
+        "script": {
+          "segmentId": "seg3",
+          "order": 3,
+          "seconds": 6,
+          "by": "local",
+          "mood": "funny",
+          "transition": "page",
+          "beats": [
+            {"actor": "mills", "action": "spin", "start": 0.2, "seconds": 5.6, "times": 4, "amount": "medium", "pace": "fast"},
+            {"actor": "orange", "action": "drive", "start": 0.4, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal", "to": "center"},
+            {"actor": "teal", "action": "drive", "start": 0.6, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal", "to": "left"},
+            {"actor": "yellow", "action": "spin", "start": 1.5, "seconds": 1.3, "times": 2, "amount": "medium", "pace": "normal"},
+            {"actor": "orange", "action": "drive", "start": 2.7, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal", "to": "home"},
+            {"actor": "teal", "action": "drive", "start": 2.7, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal", "to": "home"},
+            {"actor": "flag", "action": "exit", "start": 4.0, "seconds": 1.8, "times": 1, "amount": "medium", "pace": "normal", "to": "out-right"},
+            {"actor": "teal", "action": "jump", "start": 4.2, "seconds": 0.8, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "yellow", "action": "look", "start": 4.3, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "teal", "start": 3.4, "seconds": 2.2, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "leaves", "start": 0.2, "seconds": 5.4},
+            {"type": "surprise", "start": 2.2, "seconds": 0.8, "at": "yellow"}
+          ],
+          "note": "两辆车对着开，中间的阿轮转圈，一看就知道绕晕了。"
+        }
+      },
+      {
+        "segmentId": "seg4",
+        "order": 4,
+        "title": "跳坡抓终点",
+        "pageNumbers": [7, 8],
+        "approxSec": 7,
+        "scene": "race-4",
+        "cast": [
+          {
+            "id": "orange",
+            "name": "橘橘",
+            "kind": "vehicle",
+            "aliases": ["橙色的车", "戴帽子的车"]
+          },
+          {
+            "id": "yellow",
+            "name": "阿轮",
+            "kind": "vehicle",
+            "aliases": ["黄色的车", "小黄车"]
+          },
+          {
+            "id": "teal",
+            "name": "蓝蓝",
+            "kind": "vehicle",
+            "aliases": ["蓝色的车", "小蓝车"]
+          },
+          {
+            "id": "flag",
+            "name": "终点线",
+            "kind": "thing",
+            "aliases": ["布带", "黑白格", "旗子"]
+          },
+          {
+            "id": "ramp",
+            "name": "彩虹坡道",
+            "kind": "place",
+            "aliases": ["彩虹", "坡道"]
+          }
+        ],
+        "sourceText": "“不好，终点线挂在热气球上啦！”“快看，那边有一条彩虹坡道！”阿轮想到了办法。橘橘带头冲上坡道，蓝蓝高高地跃起。“抓住啦！”终点线挂在了蓝蓝的行李架上。",
+        "captions": [
+          {"text": "橘橘带头冲上坡道，蓝蓝高高地跃起。", "start": 0.4, "seconds": 3.2},
+          {"text": "“抓住啦！”", "start": 3.8, "seconds": 1.5}
+        ],
+        "defaultIdea": "橘橘先往坡上冲，蓝蓝高高跃起抓住终点线，然后大家一起欢呼",
+        "hint": "比如：三辆车冲上彩虹，蓝蓝跳得最高，镜头跟住它，最后撒彩纸",
+        "script": {
+          "segmentId": "seg4",
+          "order": 4,
+          "seconds": 7,
+          "by": "local",
+          "mood": "sunny",
+          "transition": "dissolve",
+          "beats": [
+            {"actor": "orange", "action": "drive", "start": 0.3, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "fast", "to": "yellow"},
+            {"actor": "yellow", "action": "bounce", "start": 0.6, "seconds": 1.4, "times": 3, "amount": "medium", "pace": "normal"},
+            {"actor": "teal", "action": "jump", "start": 1.9, "seconds": 1.7, "times": 1, "amount": "big", "pace": "slow"},
+            {"actor": "teal", "action": "cheer", "start": 4.0, "seconds": 1.5, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "orange", "action": "jump", "start": 4.2, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "yellow", "action": "jump", "start": 4.5, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "all", "action": "bounce", "start": 5.5, "seconds": 1.1, "times": 2, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "follow", "target": "teal", "start": 0.4, "seconds": 3.2, "amount": "medium"},
+            {"move": "pull", "start": 3.9, "seconds": 2.2, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "sparkle", "start": 2.4, "seconds": 1.8, "at": "flag"},
+            {"type": "confetti", "start": 3.9, "seconds": 2.9}
+          ],
+          "note": "蓝蓝跳起来之前先缩一下，像弹簧一样。"
+        }
+      },
+      {
+        "segmentId": "seg5",
+        "order": 5,
+        "title": "奇怪的终点",
+        "pageNumbers": [9, 10],
+        "approxSec": 6,
+        "scene": "race-5",
+        "cast": [
+          {
+            "id": "orange",
+            "name": "橘橘",
+            "kind": "vehicle",
+            "aliases": ["橙色的车", "戴帽子的车"]
+          },
+          {
+            "id": "yellow",
+            "name": "阿轮",
+            "kind": "vehicle",
+            "aliases": ["黄色的车", "小黄车"]
+          },
+          {
+            "id": "teal",
+            "name": "蓝蓝",
+            "kind": "vehicle",
+            "aliases": ["蓝色的车", "小蓝车"]
+          },
+          {
+            "id": "banner",
+            "name": "终点线",
+            "kind": "thing",
+            "aliases": ["布带", "门架"]
+          },
+          {
+            "id": "balloon",
+            "name": "气球",
+            "kind": "thing",
+            "aliases": ["红气球"]
+          },
+          {
+            "id": "cup",
+            "name": "奖杯",
+            "kind": "thing",
+            "aliases": ["金奖杯"]
+          }
+        ],
+        "sourceText": "三辆汽车并排冲过重新挂好的终点线。“我们赢啦！”可是，一阵风又把奖杯上的气球吹跑了。橘橘大喊：“等等！气球也逃跑啦！”",
+        "captions": [
+          {"text": "“我们赢啦！”", "start": 1.3, "seconds": 1.7},
+          {"text": "橘橘大喊：“等等！气球也逃跑啦！”", "start": 3.4, "seconds": 2.4}
+        ],
+        "defaultIdea": "三辆车从左边冲过终点线一起欢呼，一阵风又把气球吹跑了，橘橘急得跳起来去追",
+        "hint": "比如：大家冲进来一起蹦，气球慢慢飞走，橘橘跳起来去抓，镜头拉远",
+        "script": {
+          "segmentId": "seg5",
+          "order": 5,
+          "seconds": 6,
+          "by": "local",
+          "mood": "sunny",
+          "transition": "fade",
+          "beats": [
+            {"actor": "all", "action": "enter", "start": 0.1, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal", "from": "left"},
+            {"actor": "all", "action": "cheer", "start": 1.6, "seconds": 1.5, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "balloon", "action": "exit", "start": 3.3, "seconds": 2.3, "times": 1, "amount": "medium", "pace": "normal", "to": "out-up"},
+            {"actor": "orange", "action": "startle", "start": 3.6, "seconds": 0.8, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "yellow", "action": "look", "start": 3.9, "seconds": 1.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "orange", "action": "jump", "start": 4.6, "seconds": 1.2, "times": 2, "amount": "big", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "yellow", "start": 0.2, "seconds": 2.4, "amount": "small"},
+            {"move": "pull", "start": 3.2, "seconds": 2.3, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "confetti", "start": 1.2, "seconds": 2.2},
+            {"type": "wind", "start": 3.1, "seconds": 2.2}
+          ],
+          "note": "大家正高兴，气球突然飞走，好笑的结尾就有了。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "color",
+    "title": "偷吃颜色的小怪兽",
+    "author": "彩彩",
+    "age": "9",
+    "styleLabel": "温暖手绘童话风",
+    "pageCount": 10,
+    "pack": "color",
+    "synopsis": "贪吃的小怪兽咕噜把小镇上的颜色全吃进了肚子，连天空和啾啾都变成了黑白。最后它打出一个超级彩虹喷嚏，小镇又有了颜色！",
+    "segments": [
+      {
+        "segmentId": "seg1",
+        "order": 1,
+        "title": "发现颜色真好吃",
+        "pageNumbers": [1, 2],
+        "approxSec": 6,
+        "scene": "color-1",
+        "cast": [
+          {
+            "id": "gulu",
+            "name": "咕噜",
+            "kind": "character",
+            "aliases": ["小怪兽", "怪兽"]
+          },
+          {
+            "id": "jiu",
+            "name": "啾啾",
+            "kind": "flyer",
+            "aliases": ["小鸟", "小鸡"]
+          },
+          {
+            "id": "flower",
+            "name": "红花",
+            "kind": "thing",
+            "aliases": ["花", "小红花"]
+          }
+        ],
+        "sourceText": "咕噜是一只贪吃的小怪兽。一天，它闻了闻一朵红花。“嗖！”红色钻进了嘴巴。“哇！草莓味！”黄色像柠檬，蓝色像冰沙，绿色像青苹果。",
+        "captions": [
+          {"text": "咕噜是一只贪吃的小怪兽。", "start": 0.3, "seconds": 1.6},
+          {"text": "“嗖！”红色钻进了嘴巴。", "start": 2.0, "seconds": 1.7},
+          {"text": "“哇！草莓味！”", "start": 3.9, "seconds": 1.7}
+        ],
+        "defaultIdea": "咕噜凑近闻一闻红花，把红色吸进嘴里，然后开心得发光",
+        "hint": "比如：咕噜先凑近闻，再张嘴吃，红花慢慢变灰，啾啾在旁边跳",
+        "script": {
+          "segmentId": "seg1",
+          "order": 1,
+          "seconds": 6,
+          "by": "local",
+          "mood": "sunny",
+          "transition": "curtain",
+          "beats": [
+            {"actor": "gulu", "action": "lean", "start": 0.4, "seconds": 1.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "flower", "action": "sway", "start": 0.4, "seconds": 1.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "eat", "start": 2.0, "seconds": 1.5, "times": 4, "amount": "medium", "pace": "normal"},
+            {"actor": "flower", "action": "gray", "start": 2.2, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "glow", "start": 3.8, "seconds": 1.8, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "bounce", "start": 3.9, "seconds": 1.5, "times": 3, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "jump", "start": 4.2, "seconds": 1.4, "times": 2, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "flower", "start": 0, "seconds": 2.2, "amount": "medium"},
+            {"move": "pull", "start": 3.5, "seconds": 1.8, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "sparkle", "start": 3.8, "seconds": 1.8, "at": "gulu"},
+            {"type": "hearts", "start": 4.0, "seconds": 1.6, "at": "gulu"}
+          ],
+          "note": "先闻、再吃、最后开心，一样一样来，大家才看得懂。"
+        }
+      },
+      {
+        "segmentId": "seg2",
+        "order": 2,
+        "title": "停不下来的嘴巴",
+        "pageNumbers": [3],
+        "approxSec": 5,
+        "scene": "color-2",
+        "cast": [
+          {
+            "id": "gulu",
+            "name": "咕噜",
+            "kind": "character",
+            "aliases": ["小怪兽", "怪兽"]
+          },
+          {
+            "id": "jiu",
+            "name": "啾啾",
+            "kind": "flyer",
+            "aliases": ["小鸟", "小鸡"]
+          },
+          {
+            "id": "balloons",
+            "name": "气球",
+            "kind": "thing",
+            "aliases": ["一串气球"]
+          },
+          {
+            "id": "town",
+            "name": "小镇",
+            "kind": "place",
+            "aliases": ["整个小镇", "房子", "屋顶", "天空"]
+          },
+          {"id": "zebra", "name": "斑马", "kind": "character", "aliases": []}
+        ],
+        "sourceText": "咕噜吃掉了屋顶、汽车、气球的颜色，连天空也没放过。它的肚子越来越大，像一颗圆滚滚的皮球。",
+        "captions": [
+          {"text": "它的肚子越来越大，像一颗圆滚滚的皮球。", "start": 0.8, "seconds": 3.6}
+        ],
+        "defaultIdea": "咕噜飞快地吃，气球和小镇一点点变灰，它的肚子越来越圆",
+        "hint": "比如：咕噜大口大口吃，小镇变灰，肚子变大以后弹两下",
+        "script": {
+          "segmentId": "seg2",
+          "order": 2,
+          "seconds": 5,
+          "by": "local",
+          "mood": "funny",
+          "transition": "page",
+          "beats": [
+            {"actor": "gulu", "action": "eat", "start": 0.3, "seconds": 1.5, "times": 5, "amount": "medium", "pace": "fast"},
+            {"actor": "balloons", "action": "gray", "start": 0.7, "seconds": 1.0, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "town", "action": "gray", "start": 1.1, "seconds": 2.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "grow", "start": 1.9, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "startle", "start": 2.4, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "zebra", "action": "shake", "start": 2.6, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "bounce", "start": 3.3, "seconds": 1.3, "times": 2, "amount": "big", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "gulu", "start": 0.2, "seconds": 2.8, "amount": "small"},
+            {"move": "shake", "start": 3.7, "seconds": 0.7, "amount": "small"}
+          ],
+          "effects": [
+            {"type": "wind", "start": 0.3, "seconds": 1.6}
+          ],
+          "note": "吃得越快，变大的时候越好笑。"
+        }
+      },
+      {
+        "segmentId": "seg3",
+        "order": 3,
+        "title": "小镇变黑白色",
+        "pageNumbers": [4, 5, 6],
+        "approxSec": 6,
+        "scene": "color-3",
+        "cast": [
+          {
+            "id": "gulu",
+            "name": "咕噜",
+            "kind": "character",
+            "aliases": ["小怪兽", "怪兽"]
+          },
+          {
+            "id": "jiu",
+            "name": "啾啾",
+            "kind": "flyer",
+            "aliases": ["小鸟", "小鸡"]
+          },
+          {
+            "id": "town",
+            "name": "小镇",
+            "kind": "place",
+            "aliases": ["整个小镇", "房子", "屋顶", "天空"]
+          },
+          {"id": "zebra", "name": "斑马", "kind": "character", "aliases": []}
+        ],
+        "sourceText": "“咕噜！你快看看我！”啾啾变成了灰色的小鸟。咕噜抬起头，整个小镇竟然失去了颜色！咕噜不好意思地低下头：“我得把颜色还给大家！”",
+        "captions": [
+          {"text": "“咕噜！你快看看我！”", "start": 0.3, "seconds": 1.8},
+          {"text": "咕噜抬起头，整个小镇竟然失去了颜色！", "start": 2.3, "seconds": 3.3}
+        ],
+        "defaultIdea": "啾啾急得直扑翅膀，咕噜左右看看吓了一跳，镜头拉远，它难过地低下头",
+        "hint": "比如：啾啾扑翅膀喊咕噜，咕噜四处看，发现全灰了，低下头",
+        "script": {
+          "segmentId": "seg3",
+          "order": 3,
+          "seconds": 6,
+          "by": "local",
+          "mood": "sad",
+          "transition": "dissolve",
+          "beats": [
+            {"actor": "jiu", "action": "flap", "start": 0.3, "seconds": 1.8, "times": 1, "amount": "big", "pace": "fast"},
+            {"actor": "gulu", "action": "look", "start": 1.3, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "startle", "start": 2.7, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "fly", "start": 2.8, "seconds": 1.3, "times": 1, "amount": "medium", "pace": "normal", "to": "gulu"},
+            {"actor": "gulu", "action": "sad", "start": 4.1, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "jiu", "start": 0.1, "seconds": 1.7, "amount": "medium"},
+            {"move": "pull", "start": 2.2, "seconds": 2.4, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "drops", "start": 0.6, "seconds": 1.6, "at": "jiu"}
+          ],
+          "note": "镜头拉远那一下，大家才发现整个小镇都灰了。"
+        }
+      },
+      {
+        "segmentId": "seg4",
+        "order": 4,
+        "title": "超级彩虹喷嚏",
+        "pageNumbers": [7, 8],
+        "approxSec": 7,
+        "scene": "color-4",
+        "cast": [
+          {
+            "id": "gulu",
+            "name": "咕噜",
+            "kind": "character",
+            "aliases": ["小怪兽", "怪兽"]
+          },
+          {
+            "id": "jiu",
+            "name": "啾啾",
+            "kind": "flyer",
+            "aliases": ["小鸟", "小鸡"]
+          },
+          {
+            "id": "rainbow",
+            "name": "彩虹",
+            "kind": "thing",
+            "aliases": ["颜色", "烟花"]
+          },
+          {
+            "id": "town",
+            "name": "小镇",
+            "kind": "place",
+            "aliases": ["整个小镇", "房子", "屋顶", "天空"]
+          },
+          {
+            "id": "friends",
+            "name": "小动物们",
+            "kind": "character",
+            "aliases": ["大家"]
+          }
+        ],
+        "sourceText": "咕噜发现了一根红辣椒，赶紧吸了一口。“好……好辣呀！”“阿——阿——阿嚏！！！”无数颜色冲上天空，像烟花一样飞向小镇的每一个角落。",
+        "captions": [
+          {"text": "“阿——阿——阿嚏！！！”", "start": 0.5, "seconds": 2.1},
+          {"text": "无数颜色冲上天空，像烟花一样飞向小镇的每一个角落。", "start": 2.9, "seconds": 3.6}
+        ],
+        "defaultIdea": "咕噜鼻子痒痒，憋住半拍，打出巨大的彩虹喷嚏，小镇一点点变回彩色",
+        "hint": "比如：咕噜先吸气停一下，再打一个大喷嚏，彩虹飞满天，大家欢呼",
+        "script": {
+          "segmentId": "seg4",
+          "order": 4,
+          "seconds": 7,
+          "by": "local",
+          "mood": "magic",
+          "transition": "iris",
+          "beats": [
+            {"actor": "gulu", "action": "sneeze", "start": 0.4, "seconds": 2.4, "times": 1, "amount": "big", "pace": "normal"},
+            {"actor": "jiu", "action": "startle", "start": 1.8, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "town", "action": "color", "start": 2.4, "seconds": 2.6, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "color", "start": 3.0, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "friends", "action": "cheer", "start": 3.4, "seconds": 2.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "flap", "start": 3.6, "seconds": 2.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "laugh", "start": 4.6, "seconds": 1.7, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "gulu", "start": 0, "seconds": 1.6, "amount": "big"},
+            {"move": "pull", "start": 1.75, "seconds": 1.1, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "stars", "start": 2.2, "seconds": 2.4},
+            {"type": "confetti", "start": 2.6, "seconds": 3.8}
+          ],
+          "note": "憋得越久，喷出来的时候越过瘾。"
+        }
+      },
+      {
+        "segmentId": "seg5",
+        "order": 5,
+        "title": "彩虹小镇与彩花",
+        "pageNumbers": [9, 10],
+        "approxSec": 6,
+        "scene": "color-5",
+        "cast": [
+          {
+            "id": "gulu",
+            "name": "咕噜",
+            "kind": "character",
+            "aliases": ["小怪兽", "怪兽"]
+          },
+          {
+            "id": "jiu",
+            "name": "啾啾",
+            "kind": "flyer",
+            "aliases": ["小鸟", "小鸡", "彩虹鸟"]
+          },
+          {
+            "id": "flower",
+            "name": "彩虹花",
+            "kind": "thing",
+            "aliases": ["花", "彩花"]
+          }
+        ],
+        "sourceText": "太阳变蓝了，大树变粉了，河水变紫了。小镇比以前更有趣了。咕噜发现了一朵彩虹花。“咦？这个会是什么味道呢？”啾啾赶紧捂住它的嘴巴：“不——许——吃！”",
+        "captions": [
+          {"text": "“咦？这个会是什么味道呢？”", "start": 0.5, "seconds": 2.1},
+          {"text": "啾啾赶紧捂住它的嘴巴：“不——许——吃！”", "start": 3.0, "seconds": 2.7}
+        ],
+        "defaultIdea": "咕噜偷偷凑近彩虹花，啾啾从右边飞过来捂住它的嘴，使劲摇头",
+        "hint": "比如：彩虹花闪闪发光，咕噜凑过去，啾啾飞过来挡住它的嘴",
+        "script": {
+          "segmentId": "seg5",
+          "order": 5,
+          "seconds": 6,
+          "by": "local",
+          "mood": "warm",
+          "transition": "page",
+          "beats": [
+            {"actor": "flower", "action": "glow", "start": 0.3, "seconds": 1.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "look", "start": 0.4, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "lean", "start": 1.7, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "enter", "start": 2.6, "seconds": 0.8, "times": 1, "amount": "medium", "pace": "fast", "from": "right"},
+            {"actor": "gulu", "action": "startle", "start": 3.3, "seconds": 0.8, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "jiu", "action": "refuse", "start": 3.9, "seconds": 1.6, "times": 4, "amount": "medium", "pace": "normal"},
+            {"actor": "gulu", "action": "nod", "start": 4.6, "seconds": 1.0, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "gulu", "start": 0, "seconds": 2.3, "amount": "small"},
+            {"move": "pull", "start": 4.0, "seconds": 1.7, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "petals", "start": 0, "seconds": 6},
+            {"type": "sparkle", "start": 0.3, "seconds": 2.0, "at": "flower"}
+          ],
+          "note": "啾啾来得越突然，这个结尾越逗。"
+        }
+      }
+    ]
+  },
+  {
+    "id": "dino",
+    "title": "恐龙的冰淇淋店",
+    "author": "小乐",
+    "age": "9",
+    "styleLabel": "温暖手绘童话风",
+    "pageCount": 14,
+    "pack": "dino",
+    "synopsis": "小恐龙嘟嘟开了一家冰淇淋店，可它一打喷嚏就会喷火，把冰淇淋都融化了。它没有放弃，用小火苗烤出棉花糖，发明了独一无二的火山冰淇淋。",
+    "segments": [
+      {
+        "segmentId": "seg1",
+        "order": 1,
+        "title": "小店开业啦",
+        "pageNumbers": [1, 2, 3, 4],
+        "approxSec": 6,
+        "scene": "dino-1",
+        "cast": [
+          {
+            "id": "dudu",
+            "name": "嘟嘟",
+            "kind": "character",
+            "aliases": ["小恐龙", "恐龙"]
+          },
+          {
+            "id": "squirrel",
+            "name": "小松鼠",
+            "kind": "character",
+            "aliases": ["松鼠", "栗栗"]
+          },
+          {
+            "id": "bunny",
+            "name": "小兔子",
+            "kind": "character",
+            "aliases": ["兔子"]
+          },
+          {
+            "id": "friends",
+            "name": "小动物们",
+            "kind": "character",
+            "aliases": ["大家"]
+          }
+        ],
+        "sourceText": "小恐龙嘟嘟有一个大大的梦想——开一家全森林最棒的冰淇淋店！经过好多天的努力，嘟嘟的冰淇淋店终于开业啦！草莓味、巧克力味、香草味……想吃什么就有什么！",
+        "captions": [
+          {"text": "经过好多天的努力，嘟嘟的冰淇淋店终于开业啦！", "start": 0.4, "seconds": 3.6}
+        ],
+        "defaultIdea": "嘟嘟开心地挥手，小松鼠和小兔子蹦蹦跳跳，大家一起欢呼，镜头慢慢推近",
+        "hint": "比如：嘟嘟先挥挥手，小动物们排队蹦一蹦，最后一起欢呼",
+        "script": {
+          "segmentId": "seg1",
+          "order": 1,
+          "seconds": 6,
+          "by": "local",
+          "mood": "sunny",
+          "transition": "curtain",
+          "beats": [
+            {"actor": "dudu", "action": "wave", "start": 0.4, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "squirrel", "action": "jump", "start": 1.7, "seconds": 1.3, "times": 2, "amount": "small", "pace": "normal"},
+            {"actor": "bunny", "action": "bounce", "start": 2.1, "seconds": 1.3, "times": 2, "amount": "medium", "pace": "normal"},
+            {"actor": "dudu", "action": "nod", "start": 2.4, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "friends", "action": "cheer", "start": 2.6, "seconds": 2.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "dudu", "action": "cheer", "start": 3.9, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "squirrel", "action": "cheer", "start": 4.1, "seconds": 1.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "bunny", "action": "cheer", "start": 4.2, "seconds": 1.4, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "dudu", "start": 0, "seconds": 5.6, "amount": "small"}
+          ],
+          "effects": [
+            {"type": "notes", "start": 0.5, "seconds": 2.2, "at": "dudu"},
+            {"type": "confetti", "start": 3.0, "seconds": 2.9}
+          ],
+          "note": "主角先动，客人再动，眼睛就知道该看谁。"
+        }
+      },
+      {
+        "segmentId": "seg2",
+        "order": 2,
+        "title": "打喷嚏融化了",
+        "pageNumbers": [5, 6],
+        "approxSec": 6,
+        "scene": "dino-2",
+        "cast": [
+          {
+            "id": "dudu",
+            "name": "嘟嘟",
+            "kind": "character",
+            "aliases": ["小恐龙", "恐龙"]
+          },
+          {
+            "id": "bunny",
+            "name": "小兔子",
+            "kind": "character",
+            "aliases": ["兔子"]
+          },
+          {
+            "id": "icecream",
+            "name": "冰淇淋",
+            "kind": "thing",
+            "aliases": ["草莓冰淇淋"]
+          },
+          {
+            "id": "fire",
+            "name": "小火苗",
+            "kind": "thing",
+            "aliases": ["火苗", "火焰"]
+          }
+        ],
+        "sourceText": "小兔子迫不及待地说：“我要一个超大的草莓冰淇淋！”就在嘟嘟准备递出冰淇淋的时候，它的鼻子突然痒了起来。“阿……阿……阿嚏！”一小团火焰喷了出来，漂亮的冰淇淋瞬间变成了一摊草莓奶油。",
+        "captions": [
+          {"text": "“阿……阿……阿嚏！”", "start": 0.4, "seconds": 1.7},
+          {"text": "漂亮的冰淇淋瞬间变成了一摊草莓奶油。", "start": 2.6, "seconds": 3.0}
+        ],
+        "defaultIdea": "嘟嘟鼻子一痒，憋住再打喷嚏，小火苗喷出来，冰淇淋慢慢融化，小兔子吓一跳",
+        "hint": "比如：嘟嘟吸一口气停住，喷出火苗，冰淇淋化掉，小兔子瞪大眼",
+        "script": {
+          "segmentId": "seg2",
+          "order": 2,
+          "seconds": 6,
+          "by": "local",
+          "mood": "funny",
+          "transition": "page",
+          "beats": [
+            {"actor": "dudu", "action": "sneeze", "start": 0.3, "seconds": 2.2, "times": 1, "amount": "big", "pace": "normal"},
+            {"actor": "bunny", "action": "startle", "start": 1.6, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "icecream", "action": "melt", "start": 1.9, "seconds": 2.4, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "bunny", "action": "look", "start": 2.9, "seconds": 1.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "dudu", "action": "sad", "start": 4.0, "seconds": 1.7, "times": 1, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "dudu", "start": 0, "seconds": 1.4, "amount": "small"},
+            {"move": "push", "target": "icecream", "start": 2.1, "seconds": 2.2, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "steam", "start": 2.2, "seconds": 2.6, "at": "icecream"}
+          ],
+          "note": "火苗喷完别急着往下演，让冰淇淋慢慢化。"
+        }
+      },
+      {
+        "segmentId": "seg3",
+        "order": 3,
+        "title": "难过想办法",
+        "pageNumbers": [7, 8],
+        "approxSec": 5,
+        "scene": "dino-3",
+        "cast": [
+          {
+            "id": "dudu",
+            "name": "嘟嘟",
+            "kind": "character",
+            "aliases": ["小恐龙", "恐龙"]
+          }
+        ],
+        "sourceText": "顾客们渐渐离开了。嘟嘟坐在空荡荡的店门口，低着脑袋。“难道会喷火的恐龙，就不能卖冰淇淋了吗？”",
+        "captions": [
+          {"text": "“难道会喷火的恐龙，就不能卖冰淇淋了吗？”", "start": 0.7, "seconds": 3.8}
+        ],
+        "defaultIdea": "嘟嘟轻轻叹气，低着头慢慢晃，镜头静静地靠近它",
+        "hint": "比如：嘟嘟低下头叹气，叶子慢慢飘下来，镜头一点点靠近",
+        "script": {
+          "segmentId": "seg3",
+          "order": 3,
+          "seconds": 5,
+          "by": "local",
+          "mood": "sad",
+          "transition": "dissolve",
+          "beats": [
+            {"actor": "dudu", "action": "sad", "start": 0.4, "seconds": 2.2, "times": 1, "amount": "medium", "pace": "slow"},
+            {"actor": "dudu", "action": "sway", "start": 2.8, "seconds": 1.8, "times": 1, "amount": "small", "pace": "slow"}
+          ],
+          "camera": [
+            {"move": "push", "target": "dudu", "start": 0.2, "seconds": 4.6, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "leaves", "start": 0.2, "seconds": 4.6}
+          ],
+          "note": "难过的时候动作越少，大家越会跟着心疼。"
+        }
+      },
+      {
+        "segmentId": "seg4",
+        "order": 4,
+        "title": "火山冰淇淋诞生",
+        "pageNumbers": [9, 10, 11, 12],
+        "approxSec": 7,
+        "scene": "dino-4",
+        "cast": [
+          {
+            "id": "dudu",
+            "name": "嘟嘟",
+            "kind": "character",
+            "aliases": ["小恐龙", "恐龙"]
+          },
+          {
+            "id": "volcano",
+            "name": "火山冰淇淋",
+            "kind": "thing",
+            "aliases": ["冰淇淋", "棉花糖"]
+          }
+        ],
+        "sourceText": "嘟嘟的眼睛突然亮了起来。“既然我的火焰会融化冰淇淋，那就让它来烤棉花糖吧！”一球草莓冰淇淋，一球巧克力冰淇淋，再加上香喷喷的烤棉花糖。嘟嘟的独家发明——火山冰淇淋，终于完成啦！",
+        "captions": [
+          {"text": "“那就让它来烤棉花糖吧！”", "start": 0.5, "seconds": 2.0},
+          {"text": "嘟嘟的独家发明——火山冰淇淋，终于完成啦！", "start": 3.3, "seconds": 3.2}
+        ],
+        "defaultIdea": "嘟嘟高兴得跳起来，轻轻吹一口热气，火山冰淇淋冒着热气发光，它开心欢呼",
+        "hint": "比如：嘟嘟先跳一下，再吹一口气，冰淇淋闪闪发亮冒热气",
+        "script": {
+          "segmentId": "seg4",
+          "order": 4,
+          "seconds": 7,
+          "by": "local",
+          "mood": "magic",
+          "transition": "iris",
+          "beats": [
+            {"actor": "dudu", "action": "jump", "start": 0.4, "seconds": 0.9, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "dudu", "action": "blow", "start": 1.6, "seconds": 1.5, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "volcano", "action": "glow", "start": 2.4, "seconds": 2.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "volcano", "action": "bounce", "start": 3.2, "seconds": 1.0, "times": 2, "amount": "small", "pace": "normal"},
+            {"actor": "dudu", "action": "cheer", "start": 4.5, "seconds": 1.8, "times": 3, "amount": "medium", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "push", "target": "volcano", "start": 1.5, "seconds": 2.0, "amount": "medium"},
+            {"move": "pull", "start": 4.3, "seconds": 1.8, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "steam", "start": 2.0, "seconds": 4.8, "at": "volcano"},
+            {"type": "sparkle", "start": 2.6, "seconds": 2.4, "at": "volcano"},
+            {"type": "stars", "start": 4.4, "seconds": 2.2}
+          ],
+          "note": "先让大家看清冰淇淋，再让嘟嘟庆祝。"
+        }
+      },
+      {
+        "segmentId": "seg5",
+        "order": 5,
+        "title": "明星甜品店",
+        "pageNumbers": [13, 14],
+        "approxSec": 6,
+        "scene": "dino-5",
+        "cast": [
+          {
+            "id": "dudu",
+            "name": "嘟嘟",
+            "kind": "character",
+            "aliases": ["小恐龙", "恐龙"]
+          },
+          {
+            "id": "squirrel",
+            "name": "小松鼠",
+            "kind": "character",
+            "aliases": ["松鼠", "栗栗"]
+          },
+          {
+            "id": "friends",
+            "name": "小动物们",
+            "kind": "character",
+            "aliases": ["大家"]
+          }
+        ],
+        "sourceText": "香甜的味道飘遍了整个森林。小动物们纷纷跑来，争着品尝火山冰淇淋。嘟嘟笑着说：“原来，我的小火苗也是一种特别的本领！”从此，嘟嘟拥有了全森林独一无二的冰淇淋店。",
+        "captions": [
+          {"text": "嘟嘟笑着说：“原来，我的小火苗也是一种特别的本领！”", "start": 0.6, "seconds": 4.4}
+        ],
+        "defaultIdea": "嘟嘟哈哈笑，小松鼠蹦起来，大家一起晃一晃庆祝，镜头慢慢拉远",
+        "hint": "比如：小动物们开心地蹦，嘟嘟挥手，镜头慢慢拉远收尾",
+        "script": {
+          "segmentId": "seg5",
+          "order": 5,
+          "seconds": 6,
+          "by": "local",
+          "mood": "warm",
+          "transition": "fade",
+          "beats": [
+            {"actor": "dudu", "action": "laugh", "start": 0.4, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "friends", "action": "cheer", "start": 0.8, "seconds": 2.2, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "squirrel", "action": "jump", "start": 1.9, "seconds": 1.4, "times": 2, "amount": "medium", "pace": "normal"},
+            {"actor": "dudu", "action": "wave", "start": 2.6, "seconds": 1.6, "times": 1, "amount": "medium", "pace": "normal"},
+            {"actor": "all", "action": "bounce", "start": 4.2, "seconds": 1.4, "times": 3, "amount": "small", "pace": "normal"}
+          ],
+          "camera": [
+            {"move": "pull", "target": "dudu", "start": 0.2, "seconds": 5.4, "amount": "medium"}
+          ],
+          "effects": [
+            {"type": "hearts", "start": 0.8, "seconds": 2.4, "at": "dudu"},
+            {"type": "petals", "start": 2.4, "seconds": 3.6}
+          ],
+          "note": "结尾镜头慢慢拉远，像跟大家说再见。"
+        }
+      }
+    ]
+  }
+]

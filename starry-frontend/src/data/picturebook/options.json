@@ -1,0 +1,305 @@
+{
+  "schema": "starry-picturebook-prompt-options/v1",
+  "promptVersion": "星启原创绘本Prompt-V1.0",
+  "promptEngine": {
+    "name": "星启原创绘本制作",
+    "revision": "V2.4"
+  },
+  "groups": [
+    {
+      "id": "aboutAuthor",
+      "uiTitle": "认识小作者",
+      "uiNote": "填写昵称，年龄按意愿补充。",
+      "promptSection": "一、小朋友信息"
+    },
+    {
+      "id": "storyPlan",
+      "uiTitle": "故事与创作方案",
+      "uiNote": "写下故事创意或已有文字，选择创作模式与正文页数。",
+      "promptSection": "二、创作方案"
+    },
+    {
+      "id": "artStyle",
+      "uiTitle": "选择美术风格",
+      "uiNote": "从四种主风格中选择，也可以写自定画风。",
+      "promptSection": "三、美术风格"
+    },
+    {
+      "id": "revise",
+      "uiTitle": "局部修稿",
+      "uiNote": "只修改现有绘本的指定部分，其他页面与内容保持原样。",
+      "promptSection": "二、修订范围"
+    }
+  ],
+  "branches": {
+    "create": {
+      "builder": "buildPrompt",
+      "label": "新建创作",
+      "required": [
+        "nickname"
+      ],
+      "defaults": {
+        "mode": "quick",
+        "pageCount": 8,
+        "style": "warm-handpainted"
+      }
+    },
+    "revise": {
+      "builder": "buildRevisePrompt",
+      "label": "局部修稿",
+      "required": [
+        "nickname",
+        "reviseNotes"
+      ],
+      "targetAnyOf": [
+        "reviseTargets",
+        "revisePages"
+      ]
+    }
+  },
+  "modes": [
+    {
+      "value": "quick",
+      "label": "课堂快速（6–8 页）",
+      "uiNote": "课堂内完成，默认 8 页正文。",
+      "defaultPages": 8,
+      "minPages": 6,
+      "maxPages": 8
+    },
+    {
+      "value": "premium",
+      "label": "精品（10 页）",
+      "uiNote": "精细打磨 10 页正文。",
+      "defaultPages": 10,
+      "minPages": 10,
+      "maxPages": 10
+    },
+    {
+      "value": "custom",
+      "label": "自定",
+      "uiNote": "按需要填写正文页数，范围 4 到 20 页。",
+      "defaultPages": null,
+      "minPages": 4,
+      "maxPages": 20
+    }
+  ],
+  "styles": [
+    {
+      "value": "warm-handpainted",
+      "label": "温暖手绘童话风",
+      "uiNote": "水彩与水粉纸感，柔和温暖"
+    },
+    {
+      "value": "fresh-geometric",
+      "label": "清新几何版画风",
+      "uiNote": "清透几何色块与轻印刷颗粒"
+    },
+    {
+      "value": "layered-paper",
+      "label": "精品立体剪纸风",
+      "uiNote": "多层纸雕、折痕与柔和纸影"
+    },
+    {
+      "value": "cinematic-3d",
+      "label": "精品3D动画电影风",
+      "uiNote": "电影光影、细腻材质与自然表演"
+    },
+    {
+      "value": "custom",
+      "label": "自定画风",
+      "uiNote": "写下想要的画风气质"
+    }
+  ],
+  "styleIdMap": {
+    "warm-handpainted": "ST-P01",
+    "fresh-geometric": "ST-P06",
+    "layered-paper": "ST-P07",
+    "cinematic-3d": "ST-P05"
+  },
+  "limits": {
+    "nickname": 24,
+    "age": 12,
+    "storyIdea": 2000,
+    "customStyle": 300,
+    "revisePages": 120,
+    "reviseNotes": 600,
+    "keepNotes": 400
+  },
+  "fields": [
+    {
+      "key": "nickname",
+      "group": "aboutAuthor",
+      "label": "小作者昵称",
+      "labelNote": "必填",
+      "type": "text",
+      "required": true,
+      "maxLength": 24,
+      "placeholder": "例如：小星、糖糖队长"
+    },
+    {
+      "key": "age",
+      "group": "aboutAuthor",
+      "label": "年龄",
+      "labelNote": "选填",
+      "type": "text",
+      "required": false,
+      "maxLength": 12,
+      "placeholder": "例如：8 岁"
+    },
+    {
+      "key": "storyIdea",
+      "group": "storyPlan",
+      "label": "故事创意或已有文字",
+      "labelNote": "选填，可以写故事想法，也可以粘贴完整故事",
+      "type": "textarea",
+      "required": false,
+      "maxLength": 2000,
+      "placeholder": "例如：一只小恐龙想开一家冰淇淋店，它在森林里认识了许多伙伴……"
+    },
+    {
+      "key": "mode",
+      "group": "storyPlan",
+      "label": "创作模式",
+      "labelNote": "必填",
+      "type": "radio",
+      "required": true,
+      "default": "quick",
+      "options": [
+        {
+          "value": "quick",
+          "label": "课堂快速（6–8 页）"
+        },
+        {
+          "value": "premium",
+          "label": "精品（10 页）"
+        },
+        {
+          "value": "custom",
+          "label": "自定"
+        }
+      ]
+    },
+    {
+      "key": "pageCount",
+      "group": "storyPlan",
+      "label": "正文页数",
+      "labelNote": "选填，按创作模式带入默认页数",
+      "type": "number",
+      "required": false,
+      "min": 4,
+      "max": 20,
+      "placeholder": "例如：8",
+      "hint": "课堂快速默认 8 页（6–8 页）；精品为 10 页；自定可填 4–20 页。封面与封底独立计数。"
+    },
+    {
+      "key": "style",
+      "group": "artStyle",
+      "label": "美术风格",
+      "labelNote": "必填",
+      "type": "radio",
+      "required": true,
+      "default": "warm-handpainted",
+      "options": [
+        {
+          "value": "warm-handpainted",
+          "label": "温暖手绘童话风"
+        },
+        {
+          "value": "fresh-geometric",
+          "label": "清新几何版画风"
+        },
+        {
+          "value": "layered-paper",
+          "label": "精品立体剪纸风"
+        },
+        {
+          "value": "cinematic-3d",
+          "label": "精品3D动画电影风"
+        },
+        {
+          "value": "custom",
+          "label": "自定画风"
+        }
+      ]
+    },
+    {
+      "key": "customStyle",
+      "group": "artStyle",
+      "label": "自定画风说明",
+      "labelNote": "选填，选择自定画风时填写",
+      "type": "text",
+      "required": false,
+      "maxLength": 300,
+      "placeholder": "例如：像阳光下的水彩童话，颜色明亮柔和"
+    },
+    {
+      "key": "reviseTargets",
+      "group": "revise",
+      "branch": "revise",
+      "label": "要修订的部分",
+      "labelNote": "可多选",
+      "type": "chips",
+      "required": false,
+      "chips": [
+        {
+          "value": "interior",
+          "label": "内页插画"
+        },
+        {
+          "value": "cover",
+          "label": "封面"
+        },
+        {
+          "value": "backcover",
+          "label": "封底"
+        },
+        {
+          "value": "title",
+          "label": "书名"
+        },
+        {
+          "value": "text",
+          "label": "文字与排版"
+        },
+        {
+          "value": "other",
+          "label": "其他"
+        }
+      ]
+    },
+    {
+      "key": "revisePages",
+      "group": "revise",
+      "branch": "revise",
+      "label": "修订目标页或位置",
+      "labelNote": "选填",
+      "type": "text",
+      "required": false,
+      "maxLength": 120,
+      "placeholder": "例如：第 3 页、第 5 页、封面、封底或书名"
+    },
+    {
+      "key": "reviseNotes",
+      "group": "revise",
+      "branch": "revise",
+      "label": "修订说明",
+      "labelNote": "局部修稿时填写",
+      "type": "textarea",
+      "required": false,
+      "requiredInBranch": true,
+      "maxLength": 600,
+      "placeholder": "写清想改成的样子，例如：把第 3 页的天空改成日落时的橙粉色。"
+    },
+    {
+      "key": "keepNotes",
+      "group": "revise",
+      "branch": "revise",
+      "label": "原书保留说明",
+      "labelNote": "选填",
+      "type": "textarea",
+      "required": false,
+      "maxLength": 400,
+      "placeholder": "写下希望保持原样的部分，例如：保持原有画风与未改页面。"
+    }
+  ]
+}

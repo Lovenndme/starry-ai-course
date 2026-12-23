@@ -1,0 +1,25 @@
+@font-face {
+  font-family: Mi;
+  src: local("MiSans-Regular"), local("MiSans Regular");
+  font-weight: 400;
+}
+@font-face {
+  font-family: Mi;
+  src: local("MiSans-Medium"), local("MiSans Medium");
+  font-weight: 500;
+}
+@font-face {
+  font-family: Mi;
+  src: local("MiSans-Semibold"), local("MiSans Semibold");
+  font-weight: 600;
+}
+@font-face {
+  font-family: Mi;
+  src: local("MiSans-Bold"), local("MiSans Bold");
+  font-weight: 700;
+}
+@font-face {
+  font-family: Art;
+  src: local("ChillReunion_Round"), local("BWCKKT-Bold");
+  font-weight: 700;
+}

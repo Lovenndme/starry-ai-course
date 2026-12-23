@@ -1,0 +1,32 @@
+{
+  "id": "pets",
+  "arch": "A01",
+  "archTitle": "创意个人网页",
+  "no": "A01-02",
+  "name": "萌宠小镇",
+  "desc": "与可爱宠物一起生活，探索温暖的小镇。",
+  "tags": [
+    "萌宠",
+    "生活DIY"
+  ],
+  "style": "童话插画",
+  "ref": "以互动网页为主体，萌宠小镇、人物行走、建筑互动、蛋糕装饰和宠物装扮；地图作为栏目导航，保留可点击进入的独立互动区域",
+  "help": "点击沉浸探索，移动人物，靠近建筑按 E 或点击入口",
+  "coverTitle": "萌宠小镇",
+  "coverSub": "LITTLE PET TOWN",
+  "coverColor": "#3b6657",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 1103928,
+  "sha256": "921a701d3aa876a3df838ff17ace8bee947016fbc42b8088e0a388e1bb94dde8"
+}

@@ -1,0 +1,32 @@
+{
+  "id": "dino",
+  "arch": "A01",
+  "archTitle": "创意个人网页",
+  "no": "A01-03",
+  "name": "神奇恐龙森林",
+  "desc": "探访恐龙伙伴，挖掘化石，解锁趣味挑战。",
+  "tags": [
+    "恐龙",
+    "化石挖掘"
+  ],
+  "style": "童话插画",
+  "ref": "以互动网页为主体，森林地图、恐龙知识、化石挖掘与跑酷小游戏；地图作为栏目导航，保留可点击进入的独立互动区域",
+  "help": "开启冒险，点击地图地点进入不同互动区域",
+  "coverTitle": "神奇恐龙森林",
+  "coverSub": "DINOSAUR FOREST",
+  "coverColor": "#154c4f",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 2979364,
+  "sha256": "bc42b145e1af0843e28d8b2e434dcc505f88e52459fbd776bf3123e4028d3ba5"
+}

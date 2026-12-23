@@ -1,0 +1,101 @@
+:root {
+  /* 星启 VIS 原色 */
+  --starry-brand: #2F80DD;
+  --starry-wordmark: #397DB6;
+  --starry-glow: #78D9F1;
+  --starry-brand-gradient: linear-gradient(90deg, var(--starry-brand), var(--starry-glow));
+
+  /* 产品动作 */
+  --starry-action: #62BEEB;
+  --starry-action-position: 70%;
+  --starry-action-hover: #5BB5E9;
+  --starry-action-depth: #4AA1E4;
+  --starry-on-action: #FFFFFF;
+  --starry-action-secondary: #F1FAFE;
+  --starry-action-secondary-hover: #E3F5FD;
+  --starry-action-secondary-depth: #CBE8F4;
+  --starry-focus: #2779AD;
+  --starry-active-control: var(--starry-action);
+
+  /* 描边按钮 */
+  --starry-outline-face: #FFFFFF;
+  --starry-outline-line: #E5E5E5;
+  --starry-outline-ink: #4B4B4B;
+  --starry-outline-hover: #F5F5F5;
+  --starry-outline-focus: #84D8FF;
+  --starry-outline-disabled-ink: #AFAFAF;
+
+  /* 界面层级 */
+  --starry-canvas: #FFFEFC;
+  --starry-surface: #FFFFFF;
+  --starry-soft: #F5F8FC;
+  --starry-ink: #34475C;
+  --starry-muted: #4F6277;
+  --starry-placeholder: #617488;
+  --starry-line: #E3EAF2;
+  --starry-field-hover: #6583A2;
+  --starry-field-focus: #2D7DAB;
+  --starry-disabled: #EDF2F7;
+  --starry-disabled-ink: #627286;
+  --starry-switch-off: #DDE8F2;
+
+  /* 输入、搜索与下拉选择器 */
+  --starry-form-surface: #FFFFFF;
+  --starry-form-ink: #4B4B4B;
+  --starry-form-muted: #777777;
+  --starry-form-placeholder: #AFAFAF;
+  --starry-form-line: #E5E5E5;
+  --starry-form-hover: #D5D5D5;
+  --starry-form-focus: #949494;
+  --starry-form-disabled: #F7F7F7;
+  --starry-form-problem: #A82828;
+  --starry-form-option-hover: #F5F5F5;
+  --starry-form-option-selected: #DDF4FF;
+  --starry-form-option-selected-hover: #D0EDFA;
+  --starry-form-option-ink: #12698F;
+  --starry-form-option-mark: #1899D6;
+  --starry-form-keyboard-focus: #167BB2;
+
+  /* 选择与进度 */
+  --starry-selected: #F0FAFE;
+  --starry-selected-hover: var(--starry-action-secondary-hover);
+  --starry-selected-line: var(--starry-action);
+  --starry-selected-ink: #196188;
+  --starry-progress-track: #ECF8FD;
+  --starry-progress-fill: var(--starry-action-depth);
+  --starry-progress-highlight: var(--starry-action);
+
+  /* 反馈状态 */
+  --starry-info-bg: #EBF8FE;
+  --starry-info-ink: #225E83;
+  --starry-ai-bg: #F4F0FF;
+  --starry-ai-ink: #654BB0;
+  --starry-success-bg: #E6FAF1;
+  --starry-success-ink: #216C57;
+  --starry-warning-bg: #FFF6E2;
+  --starry-warning-ink: #845214;
+  --starry-danger-bg: #FFF0F3;
+  --starry-danger-ink: #A23E57;
+
+  /* 学习场景，底色用于卡片，亮色用于图标或标记 */
+  --starry-idea: #FFC83F;
+  --starry-idea-bg: #FFF4D6;
+  --starry-idea-hover: #FFEDB9;
+  --starry-idea-depth: #EBC665;
+  --starry-idea-ink: #765015;
+  --starry-practice: #FF8579;
+  --starry-practice-bg: #FFEFE9;
+  --starry-practice-hover: #FFE4DA;
+  --starry-practice-depth: #F2BAAA;
+  --starry-practice-ink: #9E4845;
+  --starry-ai: #A68AF5;
+  --starry-ai-hover: #ECE4FF;
+  --starry-ai-depth: #D0BFF5;
+  --starry-success: #43CDB1;
+  --starry-success-hover: #D7F5E6;
+  --starry-success-depth: #9CDAC4;
+  --starry-amber: var(--starry-idea);
+  --starry-coral: var(--starry-practice);
+  --starry-rose: #EA708D;
+  --starry-purple: var(--starry-ai);
+}

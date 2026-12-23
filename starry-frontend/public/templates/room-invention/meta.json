@@ -1,0 +1,35 @@
+{
+  "id": "room-invention",
+  "arch": "A02",
+  "archTitle": "3D 沉浸式空间",
+  "no": "A02-04",
+  "name": "奇妙发明工坊",
+  "desc": "在暖木色工坊组装机器人、设计飞船，和豆豆一起创造。",
+  "tags": [
+    "真实3D",
+    "机械DIY"
+  ],
+  "style": "低多边形立体美术",
+  "ref": "正方形3D微缩发明工坊、机器人伙伴、飞船与机器人DIY、自由行走、家具互动和作品收藏",
+  "help": "拖动旋转，点击地板或 WASD 移动，E 互动，空格跳跃。",
+  "coverTitle": "奇妙发明工坊",
+  "coverSub": "LITTLE INVENTOR WORKSHOP",
+  "coverColor": "#76512d",
+  "filename": "starry-invention-workshop-square-v1.1.html",
+  "actualCover": true,
+  "cpuFallback": true,
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": true,
+    "originalDownloadName": "starry-invention-workshop-square-v1.1.html",
+    "cpuFallback": true,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 643974,
+  "sha256": "22aae4ac8012406db6b6435273d26ac5e5b509a5a28a5ed3905d3be683efa22a"
+}

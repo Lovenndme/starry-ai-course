@@ -1,0 +1,70 @@
+.physical-control {
+  position:relative;
+  display:inline-grid;
+  grid-template-columns:minmax(0,1fr);
+  padding:0 0 var(--physical-depth);
+  border:0;
+  background:transparent;
+  cursor:pointer;
+  user-select:none;
+  touch-action:manipulation;
+  -webkit-tap-highlight-color:transparent;
+}
+
+.physical-face {
+  --physical-motion-time:var(--motion-release);
+  --physical-motion-easing:var(--ease-release);
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-width:0;
+  padding:var(--physical-padding,0);
+  border:var(--physical-rim,2px) solid var(--physical-line,var(--secondary-depth));
+  border-radius:inherit;
+  background-color:var(--physical-face-color,var(--secondary-face));
+  transform:translateY(0);
+  box-shadow:0 var(--physical-depth) 0 0 var(--physical-depth-color,var(--secondary-depth));
+  transition:transform var(--physical-motion-time) var(--physical-motion-easing) var(--motion-delay),
+    box-shadow var(--physical-motion-time) var(--physical-motion-easing) var(--motion-delay),
+    background-color var(--motion-hover) var(--ease-hover) var(--motion-delay),
+    border-color var(--physical-border-time,0ms) var(--easing-standard);
+  pointer-events:none;
+}
+
+.physical-control[data-pressed]:not(:disabled,[aria-disabled="true"],:has(>input:disabled))>.physical-face {
+  --physical-motion-time:var(--motion-press);
+  --physical-motion-easing:var(--ease-press);
+  transform:translateY(var(--physical-press-distance));
+  box-shadow:0 0 0 0 var(--physical-depth-color,var(--secondary-depth));
+}
+
+@media (hover:hover) and (pointer:fine) {
+  :root:not([data-physical-hover-suppressed]) .physical-control:hover:not(:disabled,[aria-disabled="true"],:has(>input:disabled))>.physical-face {
+    background-color:var(--physical-hover-face,var(--physical-face-color,var(--secondary-face)));
+  }
+}
+
+body .physical-control:is(:focus-visible,:has(>input:focus-visible)) {
+  outline:3px solid var(--focus-ring);
+  outline-offset:4px;
+}
+
+.physical-control:is(:disabled,[aria-disabled="true"]) {
+  color:#AFAFAF;
+  opacity:1;
+  cursor:not-allowed;
+}
+.physical-control:is(:disabled,[aria-disabled="true"])>.physical-face {
+  background:#E5E5E5;
+  border-color:#E5E5E5;
+  color:#AFAFAF;
+}
+.physical-control:is(:disabled,[aria-disabled="true"],:has(>input:disabled))>.physical-face {
+  transform:none;
+  box-shadow:none;
+  transition:none;
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .physical-face {transition:none}
+}

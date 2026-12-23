@@ -1,0 +1,79 @@
+:root {
+  --primary-face: var(--starry-action);
+  --primary-hover: var(--starry-action-hover);
+  --primary-depth: var(--starry-action-depth);
+  --secondary-face: var(--starry-surface);
+  --secondary-depth: var(--starry-action-secondary-depth);
+  --secondary-hover: var(--starry-soft);
+  --card-hover: var(--starry-soft);
+  --selected-hover: var(--starry-selected-hover);
+  --v2-canvas: var(--starry-canvas);
+  --v2-ink: var(--starry-ink);
+  --v2-muted: var(--starry-muted);
+  --v2-faint: var(--starry-placeholder);
+  --v2-line: var(--starry-line);
+  --v2-soft: var(--starry-soft);
+  --v2-brand: var(--starry-action);
+  --v2-highlight: var(--starry-progress-highlight);
+  --v2-track: var(--starry-progress-track);
+  --v2-picked: var(--starry-selected);
+  --v2-picked-border: var(--starry-selected-line);
+  --v2-selected-ink: var(--starry-selected-ink);
+  --v2-selected-title: var(--starry-selected-ink);
+  --v2-focus: var(--starry-focus);
+  --focus-ring: var(--starry-focus);
+  --v2-blue: var(--starry-brand);
+  --v2-yellow: var(--starry-amber);
+  --v2-orange: var(--starry-coral);
+  --v2-red: var(--starry-rose);
+  --v2-purple: var(--starry-purple);
+  --v2-success-bg: var(--starry-success-bg);
+  --v2-success-ink: var(--starry-success-ink);
+  --v2-warn-bg: var(--starry-warning-bg);
+  --v2-warn-ink: var(--starry-warning-ink);
+  --v2-error-bg: var(--starry-danger-bg);
+  --v2-problem: var(--starry-danger-ink);
+  --v2-action-ink: var(--starry-on-action);
+  --v2-disabled: var(--starry-disabled);
+  --input-hover-border: var(--starry-field-hover);
+  --input-focus-border: var(--starry-field-focus);
+  --switch-track-off: var(--starry-switch-off);
+  --switch-track-on: var(--starry-active-control);
+}
+
+.v2-origin-top {background:var(--starry-surface)}
+.v2-brand-logo {display:block;width:138px;height:auto;mix-blend-mode:multiply}
+.v2-secondary,.v2-button.v2-icon {
+  --physical-face-color:var(--starry-action-secondary);
+  --physical-hover-face:var(--starry-action-secondary-hover);
+  --physical-line:var(--starry-action-secondary-depth);
+  --physical-depth-color:var(--starry-action-secondary-depth);
+  color:var(--starry-selected-ink);
+}
+.v2-button.v2-outline {
+  /* Neutral outline on the light surface. */
+  --physical-face-color:var(--starry-outline-face);
+  --physical-hover-face:var(--starry-outline-hover);
+  --physical-line:var(--starry-outline-line);
+  --physical-depth-color:var(--physical-line);
+  --focus-ring:var(--starry-outline-focus);
+  color:var(--starry-outline-ink);
+}
+.v2-button.v2-text {color:var(--starry-selected-ink)}
+@media (hover:hover) and (pointer:fine) {
+  .v2-button.v2-text:not(:disabled):hover {background:var(--starry-action-secondary-hover)}
+}
+.v2-choice:has(input:checked) {--physical-depth-color:var(--physical-line)}
+.v2-choice .v2-selection-indicator {background:var(--starry-selected-line);color:var(--starry-selected-ink)}
+.physical-control:is(:disabled,[aria-disabled="true"])>.physical-face {
+  background:var(--starry-disabled);
+  border-color:var(--starry-disabled);
+  color:var(--starry-disabled-ink);
+}
+.v2-button.v2-outline:is(:disabled,[aria-disabled="true"]) {color:var(--starry-outline-disabled-ink)}
+.v2-button.v2-outline:is(:disabled,[aria-disabled="true"])>.physical-face {
+  background:var(--starry-outline-line);
+  border-color:var(--starry-outline-line);
+  color:inherit;
+}
+.v2-text:disabled {color:var(--starry-disabled-ink)}

@@ -1,0 +1,32 @@
+{
+  "id": "farm",
+  "arch": "A04",
+  "archTitle": "2D 像素探索",
+  "no": "A04-04",
+  "name": "星光农场",
+  "desc": "种下自己的小花园，钓鱼、采集，慢慢长大。",
+  "tags": [
+    "田园像素",
+    "种植钓鱼"
+  ],
+  "style": "像素游戏",
+  "ref": "像素农场、自由行走、种植钓鱼、个人创作空间",
+  "help": "先点击开始，使用 WASD / 方向键行走，按 E 互动",
+  "coverTitle": "星光农场",
+  "coverSub": "LITTLE STAR FARM",
+  "coverColor": "#425d39",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 233984,
+  "sha256": "bb0152fdb06db0e247c017ae15a21fa398fa5e94457f5afed8bef3a839c411fd"
+}

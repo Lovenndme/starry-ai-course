@@ -1,0 +1,32 @@
+{
+  "id": "magic",
+  "arch": "A04",
+  "archTitle": "2D 像素探索",
+  "no": "A04-02",
+  "name": "星露魔法镇",
+  "desc": "走进森林魔法小镇，探访小屋、传送门和神秘水晶。",
+  "tags": [
+    "魔法森林",
+    "像素探索"
+  ],
+  "style": "像素游戏",
+  "ref": "2D像素森林村庄、小屋、溪流、魔法传送门、实时人物行走与互动",
+  "help": "WASD / 方向键移动，靠近地点按 E，探索魔法小镇",
+  "coverTitle": "星露魔法镇",
+  "coverSub": "STARLIGHT VILLAGE",
+  "coverColor": "#204e44",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 118296,
+  "sha256": "900e17999a252c86aaf73be86101e28b47fa70a3c4e68fc3d2a588cce8196aec"
+}

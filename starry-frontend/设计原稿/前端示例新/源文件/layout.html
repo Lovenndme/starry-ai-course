@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>第 1 课 · 灵感启航 | Starry 星启</title>
+<style>/*BASE*/</style>
+<style>/*PAGE*/</style>
+</head>
+<body>
+<div id="classroom">
+<header>
+<div class="course">
+<button id="logo" title="返回首页"><img src="@@logo@@" alt="Starry 星启"></button>
+<div class="crumb"><button data-page="2">学生端</button><i>/</i><button data-page="2">课程</button><i>/</i><button data-page="3">第 1 课 · 灵感启航</button></div>
+</div>
+<div class="lesson">
+<nav aria-label="课堂步骤" class="segments">
+<div class="thumb" aria-hidden="true"></div>
+<button aria-controls="example" data-step="0" aria-label="认识个人空间"><b>@@tick@@</b><span>认识个人空间</span></button>
+<button aria-controls="personas" data-step="1" aria-label="设置伙伴性格"><b>@@tick@@</b><span>设置伙伴性格</span></button>
+<button aria-controls="editor" data-step="2" aria-current="step"><b><span>3</span></b><span>搭建个人空间</span></button>
+</nav>
+</div>
+<div class="help"><button id="about">关于星启</button><button id="help">@@help@@帮助中心</button><span class="divider"></span><div id="student"><img src="@@student@@" alt="">喵喵</div></div>
+</header>
+<main>
+<div class="studio">
+<section class="assistant panel" aria-label="小蓝对话区">
+<div class="identity">
+<button class="back" data-page="1">@@left@@回到主页</button>
+<svg viewBox="0 0 390 130" preserveAspectRatio="xMidYMid slice" class="constellation" aria-hidden="true">
+<path d="M127 126Q157 75 219 94T340 87Q381 64 401 77" fill="none" stroke="#bad5ee" stroke-dasharray="3 6" stroke-width="1.5"/>
+<path d="M130 138Q166 58 253 66T401 34" fill="none" stroke="#fff" stroke-width="1.5"/>
+<path transform="translate(149 7)" d="M29 33Q30 40 37 41Q30 42 29 49Q28 42 21 41Q28 40 29 33" fill="#ffc956"/>
+<path d="M138 15Q139 21 144 22Q139 23 138 29Q137 23 132 22Q137 21 138 15" fill="#8cbcf2"/>
+<path transform="translate(37 10)" d="M303 75Q304 85 314 86Q304 87 303 97Q302 87 292 86Q302 85 303 75" fill="#fff"/>
+<circle cx="341" cy="64" r="3.5" fill="#bda7ee"/><circle cx="268" cy="25" r="2.5" fill="#8fd2f7"/>
+<circle cx="158" cy="98" r="3.3" fill="#fff"/></svg>
+<img src="@@fox@@" class="bigfox" alt="小蓝">
+<div><h1>小蓝</h1><p id="tagline">你的 AI 创作伙伴</p></div>
+<button id="tune" aria-label="设置伙伴性格" title="设置伙伴性格">@@tune@@</button>
+</div>
+<div class="chat" role="log" aria-label="聊天记录" aria-live="polite">
+<div class="line bot"><img src="@@face@@" alt="小蓝"><div class="bubble">喵喵，你想做一个什么样的网页？</div></div>
+<div class="line me"><div class="bubble">我想做个太空画廊。<br>点一下月亮，就能看到我的画。<div class="thumbs" id="thumbs"></div></div></div>
+<div class="line bot"><img src="@@face@@" alt="小蓝"><div class="bubble">画廊搭好啦！点点月亮试试。</div></div>
+</div>
+<form id="chatform">
+<div class="suggest"><button type="button" data-prompt="加几颗流星">@@shoot@@加几颗流星</button><button type="button" data-prompt="换成粉色天空">@@paint@@换成粉色天空</button></div>
+<div class="composer">
+<input type="text" id="chatText" autocomplete="off" enterkeyhint="send" placeholder="想改哪里？告诉小蓝吧" aria-label="给小蓝发消息" maxlength="240">
+<button type="submit" id="send" aria-label="发送" class="v2-button v2-primary physical-control v2-icon"><span class="physical-face">@@up@@</span></button>
+</div>
+</form>
+<div id="lessonStatus" hidden><span>@@headsets@@</span><p id="listenCopy">听课时间，小蓝会安静地陪着你。</p></div>
+<div id="setupStatus" hidden><p><span id="setupCopy">先给小蓝定个性吧</span>@@up@@</p></div>
+</section>
+<!--learning-->
+<section id="editor" class="canvas panel" aria-label="作品工作区">
+<div class="toolbar">
+<div class="group"><h2>作品预览</h2><button id="versions" aria-expanded="false" aria-controls="history"><span>第 1 版</span>@@down@@</button></div>
+<div class="devices segments" role="group" aria-label="预览设备">
+<div class="thumb" aria-hidden="true"></div>
+<button aria-label="电脑" aria-pressed="true" data-device="desktop">@@desktop@@<span>电脑</span></button>
+<button aria-label="手机" aria-pressed="false" data-device="phone">@@phone@@<span>手机</span></button>
+</div>
+<div class="group actions">
+<button id="undo" class="v2-button physical-control v2-outline v2-button-small" disabled title="暂无可撤销的修改" aria-label="撤销"><span class="physical-face">@@undo@@<span class="action-name">撤销</span></span></button>
+<button id="expand" class="v2-button physical-control v2-secondary v2-button-small" title="全屏预览" aria-label="全屏预览"><span class="physical-face">@@expand@@<span class="action-name">全屏</span></span></button>
+<button id="submit" class="v2-button v2-primary physical-control v2-button-small"><span class="physical-face">@@plane@@<span>提交作品</span></span></button>
+</div>
+<div id="history" hidden></div>
+</div>
+<div class="artboard">
+<div class="browser-frame">
+<div class="window-bar" aria-hidden="true">
+<div class="traffic"><i></i><i></i><i></i></div>
+<div class="page-label"><svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.8" y="7" width="10.4" height="7" rx="1.9"/><path d="M5 7V5a3 3 0 016 0v2"/></svg><span id="websiteName">喵喵的太空画廊</span></div>
+</div>
+<div class="surface">
+<!--STAGE--><div id="space" class="work">
+<div class="site-scroll" tabindex="0" role="region" aria-label="作品网页，可上下滚动">
+<div class="night">
+<img class="sky" src="@@sky@@" alt="">
+<img class="extraPlanet" src="@@planet@@" alt=""><img class="extraRocket" src="@@rocket@@" alt="">
+<div class="streaks" hidden><i></i><i></i><i></i></div>
+<div class="intro">
+<h2 id="workTitle">喵喵的太空画廊</h2><p id="caption">我是喵喵，最喜欢把想象中的世界画下来。</p>
+</div>
+<button id="visit" aria-label="点月亮，打开我的画册">
+<img class="moon" alt="微笑的月亮" src="@@moon@@">
+<span>@@hand@@点点月亮，看看我的画</span>
+</button>
+<button id="toShelf" aria-label="向下浏览画册" title="向下浏览画册">@@down@@</button>
+</div>
+<section class="collection" aria-label="我的画册">
+<h2>我的画册</h2>
+<div id="shelf"></div>
+<button id="toTop">@@up@@回到顶部</button>
+</section>
+</div>
+<div id="gallery" hidden>
+<button id="leave" aria-label="关闭画册">@@close@@</button>
+<h2>我的画册</h2>
+<div class="galleryLine"><button id="prev" aria-label="上一幅">@@prev@@</button>
+<figure><img id="picture" alt=""><figcaption></figcaption></figure>
+<button id="next" aria-label="下一幅">@@next@@</button></div>
+</div>
+</div><!--ENDSTAGE-->
+</div></div></div>
+</section>
+</div>
+</main>
+</div>
+<dialog aria-labelledby="dialogTitle"><div class="dialogbar"><h2 id="dialogTitle"></h2><button aria-label="关闭" id="x">@@close@@</button></div><div class="modalBody"></div></dialog>
+<div id="notice" role="status" hidden></div>
+<section id="walk" aria-label="学生端课程演示" hidden>
+<div id="walkFrame"><img alt="" id="walkImage"><div id="walkTargets"></div></div>
+</section>
+<script>/*PRESS*/</script>
+<script>/*APP*/</script>
+</body></html>

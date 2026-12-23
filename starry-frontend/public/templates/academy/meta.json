@@ -1,0 +1,32 @@
+{
+  "id": "academy",
+  "arch": "A01",
+  "archTitle": "创意个人网页",
+  "no": "A01-04",
+  "name": "奇幻魔法学院",
+  "desc": "翻开魔法手记，调制药水、培育植物，和猫头鹰布布一起探索。",
+  "tags": [
+    "英伦魔法",
+    "创意DIY"
+  ],
+  "style": "英伦复古奇幻插画",
+  "ref": "英伦复古魔法学院、月光古堡、纵向滚动章节、药水DIY、植物养成、猫头鹰伙伴、星光挑战与作品馆；采用A01纵向浏览，各互动直接在页面展开，不使用地图跳转或人物自由行走",
+  "help": "向下滚动浏览六大魔法空间，点击或触摸体验互动。",
+  "coverTitle": "奇幻魔法学院",
+  "coverSub": "THE LUNAR ACADEMY",
+  "coverColor": "#182d3c",
+  "files": {
+    "template": "template.html",
+    "cover": "cover.webp",
+    "coverMime": "image/webp"
+  },
+  "runtime": {
+    "hasOriginalDownload": false,
+    "originalDownloadName": null,
+    "cpuFallback": false,
+    "webgl2Precheck": false,
+    "requiresWebGL2": false
+  },
+  "bytes": 151555,
+  "sha256": "c131b8bcfb4c9f61cf44f0974f0288f683bf359c4729342142a55ab8b1c03a2c"
+}

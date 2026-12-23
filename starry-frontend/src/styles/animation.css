@@ -1,0 +1,104 @@
+/* 第 3 课 · 造梦片场：详情页和片场共用的样式 */
+:root{--film-ink:#2B2750;--film:#7E5BE0;--film-deep:#6A46CF;--film-tint:#F4EFFF;--film-line:#DDD2FA;--film-gold:#FFC23D;--film-night:#262A57}
+
+/* ───── 放映画布 ───── */
+.film-stage{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:var(--film-night)}
+.film-stage canvas{display:block;width:100%;height:100%}
+.film-stage-failed{position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:#262A57E6;color:#fff;font-size:15px;text-align:center}
+.film-play{display:grid;place-items:center;width:64px;height:64px;border-radius:50%;background:#FFFFFFF2;color:var(--film-deep);box-shadow:0 8px 26px #14102E4D;transition:transform .2s cubic-bezier(.3,1.5,.5,1)}
+.film-play svg{margin-left:3px}
+button:hover>.film-play{transform:scale(1.07)}
+.film-icon-button{width:36px;height:36px;border-radius:50%;background:#1B1840A6;color:#fff;backdrop-filter:blur(4px)}
+.film-icon-button:not(:disabled):hover{background:#1B1840D9;color:#fff}
+
+/* ───── 胶片条 ───── */
+.film-strip{border-radius:14px;overflow:hidden;background:var(--film-night)}
+.film-strip-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:10px;padding:18px 14px 17px;
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='18'%3E%3Crect x='5.5' y='5' width='11' height='7' rx='2' fill='%23fff' fill-opacity='.3'/%3E%3C/svg%3E") 0 0 repeat-x,
+             url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='18'%3E%3Crect x='5.5' y='6' width='11' height='7' rx='2' fill='%23fff' fill-opacity='.3'/%3E%3C/svg%3E") 0 100% repeat-x}
+.film-frame{display:flex;flex-direction:column;align-items:stretch;gap:0;min-width:0;border-radius:9px;color:#DAD6F5;text-align:center}
+.film-frame:not(:disabled):hover{color:#fff}
+.film-frame-picture{position:relative;display:block;aspect-ratio:16/9;border-radius:8px;overflow:hidden;background:#3A3E75;box-shadow:0 0 0 2px transparent;transition:box-shadow .16s ease,transform .2s cubic-bezier(.3,1.5,.5,1)}
+.film-frame-picture>img,.film-frame-picture>canvas{display:block;width:100%;height:100%;object-fit:cover}
+.film-frame:hover .film-frame-picture{transform:translateY(-2px)}
+.film-frame[aria-pressed="true"] .film-frame-picture{box-shadow:0 0 0 3px var(--film-gold)}
+.film-frame strong{margin-top:6px;font-size:13px;line-height:1.3;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.film-frame[aria-pressed="true"] strong{color:var(--film-gold)}
+.film-frame small{font-size:11.5px;line-height:1.35;font-weight:500;color:#A9A5D0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.film-frame em{position:absolute;left:5px;top:5px;padding:1px 7px;border-radius:999px;background:#1B1840CC;color:#fff;font-size:11px;font-style:normal;font-weight:700;line-height:1.5}
+.film-frame[data-tone="mine"] em{background:var(--film);color:#fff}
+.film-frame[data-tone="changed"] em{background:var(--film-gold);color:#4A3300}
+
+/* ───── 详情页：八部成片 ───── */
+[data-page="animation-detail"] .ld-eyebrow{color:var(--film-deep);background:var(--film-tint);border-color:var(--film-line)}
+[data-page="animation-detail"] .ld-item.is-active .ld-name{color:var(--film-deep)}
+[data-page="animation-detail"] .ld-learn-inner ul{background:#F8F5FF;border-color:#E6DEFB;color:#4B4570}
+[data-page="animation-detail"] .ld-learn-inner li::before{background:var(--film)}
+[data-page="animation-detail"] .ld-picked-inline{margin-left:auto}
+[data-page="animation-detail"] .ld-picked-inline strong{color:var(--film-deep)}
+.motion-gallery{flex:1 1 auto;min-height:0;margin-top:14px}
+.motion-screen{position:relative;aspect-ratio:16/9;border-radius:16px;overflow:hidden;background:var(--film-night);box-shadow:0 12px 30px #37286B24}
+.motion-screen video{display:block;width:100%;height:100%;object-fit:cover}
+.motion-screen-hit{position:absolute;inset:0;width:100%;border-radius:16px;transition:none}
+.motion-screen-hit:not(:disabled):not(.physical-control):active{transform:none}
+.motion-screen-hit:focus-visible{outline-offset:-5px}
+.motion-screen-book{position:absolute;left:12px;top:12px;padding:4px 11px;border-radius:999px;background:#FFFFFFE8;color:var(--film-ink);font-size:12.5px;font-weight:700;pointer-events:none}
+.motion-screen-book small{margin-left:2px;font-size:12px;font-weight:600;color:#6A6590}
+.motion-screen-sound,.motion-screen-hint{position:absolute;right:12px;top:10px}
+.motion-screen-hint{top:12px;padding:4px 11px;border-radius:999px;background:#1B1840B3;color:#fff;font-size:12.5px;font-weight:600;pointer-events:none}
+/* 进度条：金色那一截就是要学的那一招 */
+.motion-screen-bar{position:absolute;left:14px;right:14px;bottom:8px;width:calc(100% - 28px);height:18px;margin:0;appearance:none;background:none;cursor:pointer;transition:opacity .2s ease}
+.motion-screen-bar::-webkit-slider-runnable-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#0000 calc(var(--from)*100%),var(--film-gold) 0 calc(var(--to)*100%),#0000 0),linear-gradient(90deg,#fff calc(var(--at,0)*100%),#ffffff66 0);box-shadow:0 0 0 1px #1B184033}
+.motion-screen-bar::-moz-range-track{height:6px;border-radius:3px;background:linear-gradient(90deg,#0000 calc(var(--from)*100%),var(--film-gold) 0 calc(var(--to)*100%),#0000 0),linear-gradient(90deg,#fff calc(var(--at,0)*100%),#ffffff66 0)}
+.motion-screen-bar::-webkit-slider-thumb{appearance:none;width:14px;height:14px;margin-top:-4px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #14102E80}
+.motion-screen-bar::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff}
+@media (hover:hover){.motion-screen:not(:hover,:focus-within) .motion-screen-bar{opacity:0}}
+.motion-say{min-width:0;margin-top:16px}
+.motion-say-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.motion-say-head strong{font-size:14px;font-weight:700;line-height:1.4;color:var(--film-deep)}
+.motion-say-head button{flex:none;height:28px;padding:0 11px;border-radius:9px;background:var(--film-tint);color:var(--film-deep);font-size:13px;font-weight:700}
+.motion-say-head button:not(:disabled):hover{background:#E9E0FF;color:var(--film-deep)}
+/* 这一招的三拍：放到哪一拍，哪一格就亮起来 */
+.motion-beats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0 0;padding:0;list-style:none}
+.motion-beats button{display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;width:100%;height:100%;padding:0;border-radius:12px;color:#7A749C;text-align:left}
+.motion-beats button:not(:disabled):hover{color:var(--film-ink)}
+.motion-beats img{display:block;width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:11px;opacity:.5;box-shadow:0 0 0 0 var(--film-gold);transition:opacity .25s ease,box-shadow .25s ease}
+.motion-beats button:hover img{opacity:.8}
+.motion-beats span{display:block;margin-top:7px;font-size:15px;line-height:1.45;font-weight:700;transition:color .25s ease}
+.motion-beats .is-on button{color:var(--film-ink)}
+.motion-beats .is-on img{opacity:1;box-shadow:0 0 0 3px var(--film-gold)}
+.motion-say-tip{margin-top:10px;font-size:14.5px;line-height:1.6;font-weight:500;color:#5D5880}
+.motion-say-tip b{margin-right:8px;padding:2px 9px;border-radius:999px;background:#FFF1CC;color:#7A5200;font-size:12.5px;font-weight:700}
+
+/* 电脑上：左边大画面，右边一条竖着的胶片，八格正好排满 */
+@media (min-width:721px){
+  .motion-gallery{container-type:size}
+  .motion-show{height:100%;display:grid;--fh:min((100cqh - 80px)/8,8.4cqw);grid-template-columns:minmax(0,calc((100cqh - 142px)/.75)) calc(var(--fh)*16/9 + 40px);grid-template-rows:auto 1fr;column-gap:22px;justify-content:center;align-items:start}
+  .motion-screen{grid-area:1/1}
+  .motion-say{grid-area:2/1}
+  .motion-show .film-strip{grid-area:1/2/3/3}
+  .motion-show .film-strip-row{grid-auto-flow:row;grid-auto-columns:auto;gap:8px;padding:12px 20px;
+    background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect x='6.5' y='5' width='7' height='10' rx='2' fill='%23fff' fill-opacity='.3'/%3E%3C/svg%3E") 0 2px repeat-y,
+               url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Crect x='6.5' y='5' width='7' height='10' rx='2' fill='%23fff' fill-opacity='.3'/%3E%3C/svg%3E") 100% 2px repeat-y}
+  .motion-show .film-frame{position:relative;height:var(--fh)}
+  .motion-show .film-frame-picture{height:100%;aspect-ratio:auto}
+  .motion-show .film-frame:hover .film-frame-picture{transform:none}
+  .motion-show .film-frame strong{position:absolute;inset:auto 0 0;margin:0;padding:16px 6px 4px;border-radius:0 0 8px 8px;background:linear-gradient(#1B184000,#1B1840E6 62%);color:#fff;font-size:13px}
+  .motion-show .film-frame[aria-pressed="true"] strong{color:var(--film-gold)}
+}
+/* 矮一点的屏幕：先保住大画面，三拍只留文字 */
+@container (max-height:559px){
+  .motion-show{grid-template-columns:minmax(0,calc((100cqh - 142px)/.5625)) calc(var(--fh)*16/9 + 40px)}
+  .motion-beats img{display:none}
+  .motion-beats span{margin:0;padding-left:10px;border-left:3px solid var(--film-line);transition:color .25s ease,border-color .25s ease}
+  .motion-beats .is-on span{border-color:var(--film-gold)}
+}
+@media (max-width:720px){
+  [data-page="animation-detail"] .ld-title{text-wrap:balance}
+  [data-page="animation-detail"] .ld-footer{flex-wrap:wrap}
+  [data-page="animation-detail"] .ld-picked-inline{order:-1;width:100%;margin:0}
+  .motion-beats{gap:9px}
+  .motion-beats span{font-size:13.5px}
+  .motion-show .film-strip{margin:14px -14px 0;border-radius:0;overflow-x:auto;scrollbar-width:none}
+  .motion-show .film-strip-row{grid-auto-columns:112px;width:max-content}
+}

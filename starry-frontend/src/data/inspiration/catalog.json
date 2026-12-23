@@ -1,0 +1,549 @@
+{
+  "schema": "starry-inspiration-catalog/v1",
+  "source": {
+    "url": "https://starryailand.cn/inspiration/index.html",
+    "title": "星启 Starry · 我的个人 AI 空间",
+    "sha256": "7dd53c1f65e22e14b8aa82cbef93280a131b996585b5d8fc38431cc5a98cd378",
+    "bytes": 12629574,
+    "inputMode": "local-file",
+    "extractedAt": "2026-12-17T09:07:57+00:00"
+  },
+  "architectures": [
+    {
+      "id": "A01",
+      "title": "创意个人网页",
+      "sub": "插画 · 故事 · 互动地图",
+      "tint": "#fff4d6",
+      "color": "#88651e",
+      "description": "以网页浏览、点击栏目、互动地图与创作为主"
+    },
+    {
+      "id": "A02",
+      "title": "3D 沉浸式空间",
+      "sub": "房间 · 家具 · 装扮",
+      "tint": "#def0e9",
+      "color": "#28765a",
+      "description": "真实三维小屋、家具、角色行走与互动探索"
+    },
+    {
+      "id": "A03",
+      "title": "载具地图探索",
+      "sub": "驾驶 · 地图 · 冒险",
+      "tint": "#dff4fc",
+      "color": "#2878aa",
+      "description": "驾驶载具穿越不同地点"
+    },
+    {
+      "id": "A04",
+      "title": "2D 像素探索",
+      "sub": "像素地图 · 角色行走 · RPG",
+      "tint": "#efe8fc",
+      "color": "#745aa3",
+      "description": "探索像素海岸、魔法森林、城市和农场；以人物实时行走与游戏互动为核心"
+    }
+  ],
+  "templates": [
+    {
+      "id": "hand",
+      "arch": "A01",
+      "archTitle": "创意个人网页",
+      "no": "A01-01",
+      "name": "手绘奇妙世界",
+      "desc": "像翻开一本手账，绘画、贴纸、记录灵感。",
+      "tags": [
+        "手绘插画",
+        "作品馆"
+      ],
+      "style": "手绘手账",
+      "ref": "手绘手账布局、创作贴纸和个人作品展示",
+      "help": "点击不同手绘栏目，体验画板和贴纸",
+      "coverTitle": "手绘奇妙世界",
+      "coverSub": "HAND-DRAWN WORLD",
+      "coverColor": "#5a617c",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 335287,
+      "sha256": "e6b3eec1aded294cb293a75ca7ad67b6ade67c955d56b65e7c7011b6a19f1f49",
+      "dir": "templates/hand",
+      "template": "templates/hand/template.html",
+      "meta": "templates/hand/meta.json",
+      "cover": "templates/hand/cover.webp"
+    },
+    {
+      "id": "pets",
+      "arch": "A01",
+      "archTitle": "创意个人网页",
+      "no": "A01-02",
+      "name": "萌宠小镇",
+      "desc": "与可爱宠物一起生活，探索温暖的小镇。",
+      "tags": [
+        "萌宠",
+        "生活DIY"
+      ],
+      "style": "童话插画",
+      "ref": "以互动网页为主体，萌宠小镇、人物行走、建筑互动、蛋糕装饰和宠物装扮；地图作为栏目导航，保留可点击进入的独立互动区域",
+      "help": "点击沉浸探索，移动人物，靠近建筑按 E 或点击入口",
+      "coverTitle": "萌宠小镇",
+      "coverSub": "LITTLE PET TOWN",
+      "coverColor": "#3b6657",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 1103928,
+      "sha256": "921a701d3aa876a3df838ff17ace8bee947016fbc42b8088e0a388e1bb94dde8",
+      "dir": "templates/pets",
+      "template": "templates/pets/template.html",
+      "meta": "templates/pets/meta.json",
+      "cover": "templates/pets/cover.webp"
+    },
+    {
+      "id": "dino",
+      "arch": "A01",
+      "archTitle": "创意个人网页",
+      "no": "A01-03",
+      "name": "神奇恐龙森林",
+      "desc": "探访恐龙伙伴，挖掘化石，解锁趣味挑战。",
+      "tags": [
+        "恐龙",
+        "化石挖掘"
+      ],
+      "style": "童话插画",
+      "ref": "以互动网页为主体，森林地图、恐龙知识、化石挖掘与跑酷小游戏；地图作为栏目导航，保留可点击进入的独立互动区域",
+      "help": "开启冒险，点击地图地点进入不同互动区域",
+      "coverTitle": "神奇恐龙森林",
+      "coverSub": "DINOSAUR FOREST",
+      "coverColor": "#154c4f",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 2979364,
+      "sha256": "bc42b145e1af0843e28d8b2e434dcc505f88e52459fbd776bf3123e4028d3ba5",
+      "dir": "templates/dino",
+      "template": "templates/dino/template.html",
+      "meta": "templates/dino/meta.json",
+      "cover": "templates/dino/cover.webp"
+    },
+    {
+      "id": "academy",
+      "arch": "A01",
+      "archTitle": "创意个人网页",
+      "no": "A01-04",
+      "name": "奇幻魔法学院",
+      "desc": "翻开魔法手记，调制药水、培育植物，和猫头鹰布布一起探索。",
+      "tags": [
+        "英伦魔法",
+        "创意DIY"
+      ],
+      "style": "英伦复古奇幻插画",
+      "ref": "英伦复古魔法学院、月光古堡、纵向滚动章节、药水DIY、植物养成、猫头鹰伙伴、星光挑战与作品馆；采用A01纵向浏览，各互动直接在页面展开，不使用地图跳转或人物自由行走",
+      "help": "向下滚动浏览六大魔法空间，点击或触摸体验互动。",
+      "coverTitle": "奇幻魔法学院",
+      "coverSub": "THE LUNAR ACADEMY",
+      "coverColor": "#182d3c",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 151555,
+      "sha256": "c131b8bcfb4c9f61cf44f0974f0288f683bf359c4729342142a55ab8b1c03a2c",
+      "dir": "templates/academy",
+      "template": "templates/academy/template.html",
+      "meta": "templates/academy/meta.json",
+      "cover": "templates/academy/cover.webp"
+    },
+    {
+      "id": "room-st07",
+      "arch": "A02",
+      "archTitle": "3D 沉浸式空间",
+      "no": "A02-01",
+      "name": "林见星的3D小屋",
+      "desc": "温馨微缩小屋，跟着麻薯兔探索个人介绍、作品与秘密花盆。",
+      "tags": [
+        "真实3D",
+        "兔子伙伴"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "微缩房间、麻薯兔、自由行走、跳跃、家具热点与作品展示",
+      "help": "拖动旋转视角，点击地板或 WASD 移动，空格跳跃。",
+      "coverTitle": "林见星的3D小屋",
+      "coverSub": "COZY LITTLE ROOM · 主题插画",
+      "coverColor": "#625476",
+      "filename": "ST-07-3D小屋-双端优化版.html",
+      "runtime": {
+        "hasOriginalDownload": true,
+        "originalDownloadName": "ST-07-3D小屋-双端优化版.html",
+        "cpuFallback": false,
+        "webgl2Precheck": true,
+        "requiresWebGL2": true
+      },
+      "bytes": 675005,
+      "sha256": "bc5570ddedab44160e47c171505c0d3fcd8a3169e8daec7a8be4a4886a1529d7",
+      "dir": "templates/room-st07",
+      "template": "templates/room-st07/template.html",
+      "meta": "templates/room-st07/meta.json",
+      "cover": "templates/room-st07/cover.svg"
+    },
+    {
+      "id": "room-ocean",
+      "arch": "A02",
+      "archTitle": "3D 沉浸式空间",
+      "no": "A02-02",
+      "name": "深海秘密基地",
+      "desc": "潜入蔚蓝海底，观察水族箱、研究桌和章鱼伙伴。",
+      "tags": [
+        "真实3D",
+        "海底探索"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "深海3D基地、观景窗、水族箱、研究桌、章鱼泡泡与创作馆",
+      "help": "拖动旋转，滚轮或双指缩放，靠近物件按 E 或直接点击。",
+      "coverTitle": "深海秘密基地",
+      "coverSub": "DEEP SEA BASE · 主题插画",
+      "coverColor": "#225c70",
+      "filename": "Xiaomu-Ocean-3D-V3.2.html",
+      "runtime": {
+        "hasOriginalDownload": true,
+        "originalDownloadName": "Xiaomu-Ocean-3D-V3.2.html",
+        "cpuFallback": false,
+        "webgl2Precheck": true,
+        "requiresWebGL2": true
+      },
+      "bytes": 621270,
+      "sha256": "e57b2296e63d8691d5b0d0fb07110ea0de1b68c88aab9fa5ea78236f34a82725",
+      "dir": "templates/room-ocean",
+      "template": "templates/room-ocean/template.html",
+      "meta": "templates/room-ocean/meta.json",
+      "cover": "templates/room-ocean/cover.svg"
+    },
+    {
+      "id": "room-tree",
+      "arch": "A02",
+      "archTitle": "3D 沉浸式空间",
+      "no": "A02-03",
+      "name": "树梢秘密花园",
+      "desc": "走进森林树屋，观察昆虫、照料花圃，和伙伴栗栗冒险。",
+      "tags": [
+        "真实3D",
+        "森林树屋"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "树梢3D小屋、昆虫观察、花圃、作品屋、伙伴栗栗及跳跃探索",
+      "help": "拖动旋转，点击地板或 WASD 移动，E 互动，空格跳跃。",
+      "coverTitle": "树梢秘密花园",
+      "coverSub": "SECRET TREEHOUSE · 主题插画",
+      "coverColor": "#426a50",
+      "filename": "Linlin-Treehouse-Beta34.html",
+      "runtime": {
+        "hasOriginalDownload": true,
+        "originalDownloadName": "Linlin-Treehouse-Beta34.html",
+        "cpuFallback": false,
+        "webgl2Precheck": true,
+        "requiresWebGL2": true
+      },
+      "bytes": 623670,
+      "sha256": "dccfafec5e63e92032e828e3871dfb3ad165620287be3a16da4690256518e397",
+      "dir": "templates/room-tree",
+      "template": "templates/room-tree/template.html",
+      "meta": "templates/room-tree/meta.json",
+      "cover": "templates/room-tree/cover.svg"
+    },
+    {
+      "id": "room-invention",
+      "arch": "A02",
+      "archTitle": "3D 沉浸式空间",
+      "no": "A02-04",
+      "name": "奇妙发明工坊",
+      "desc": "在暖木色工坊组装机器人、设计飞船，和豆豆一起创造。",
+      "tags": [
+        "真实3D",
+        "机械DIY"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "正方形3D微缩发明工坊、机器人伙伴、飞船与机器人DIY、自由行走、家具互动和作品收藏",
+      "help": "拖动旋转，点击地板或 WASD 移动，E 互动，空格跳跃。",
+      "coverTitle": "奇妙发明工坊",
+      "coverSub": "LITTLE INVENTOR WORKSHOP",
+      "coverColor": "#76512d",
+      "filename": "starry-invention-workshop-square-v1.1.html",
+      "actualCover": true,
+      "cpuFallback": true,
+      "runtime": {
+        "hasOriginalDownload": true,
+        "originalDownloadName": "starry-invention-workshop-square-v1.1.html",
+        "cpuFallback": true,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 643974,
+      "sha256": "22aae4ac8012406db6b6435273d26ac5e5b509a5a28a5ed3905d3be683efa22a",
+      "dir": "templates/room-invention",
+      "template": "templates/room-invention/template.html",
+      "meta": "templates/room-invention/meta.json",
+      "cover": "templates/room-invention/cover.webp"
+    },
+    {
+      "id": "sail",
+      "arch": "A03",
+      "archTitle": "载具地图探索",
+      "no": "A03-01",
+      "name": "奇妙航海世界",
+      "desc": "开着自己的小船，去岛屿上寻找新发现。",
+      "tags": [
+        "航海",
+        "海岛探索"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "驾驶船只、海图探索、停靠和登岛步行",
+      "help": "WASD / 方向键驾驶，点击目的地，靠岸后按 E",
+      "coverTitle": "奇妙航海世界",
+      "coverSub": "OCEAN ADVENTURE",
+      "coverColor": "#216778",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 169360,
+      "sha256": "4b07853c42394395d8bdfd4abb98ca3f9ed0f7abf032575d6d6c95ab595b220e",
+      "dir": "templates/sail",
+      "template": "templates/sail/template.html",
+      "meta": "templates/sail/meta.json",
+      "cover": "templates/sail/cover.webp"
+    },
+    {
+      "id": "galaxy",
+      "arch": "A03",
+      "archTitle": "载具地图探索",
+      "no": "A03-02",
+      "name": "银河探索基地",
+      "desc": "驾驶宇宙飞船，探索属于你的神秘星球。",
+      "tags": [
+        "宇宙",
+        "飞船改造"
+      ],
+      "style": "梦幻科幻",
+      "ref": "球形星球、飞船导航、停靠登陆及改装工坊",
+      "help": "WASD / 方向键飞行，点击星球，靠近停靠点按 E",
+      "coverTitle": "银河探索基地",
+      "coverSub": "GALAXY EXPLORER",
+      "coverColor": "#252854",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 155451,
+      "sha256": "b69bdb643c05f525b71d1fa88e9fc4147f17cd827a5dfa1c303a4dbe7b22b45a",
+      "dir": "templates/galaxy",
+      "template": "templates/galaxy/template.html",
+      "meta": "templates/galaxy/meta.json",
+      "cover": "templates/galaxy/cover.webp"
+    },
+    {
+      "id": "car",
+      "arch": "A03",
+      "archTitle": "载具地图探索",
+      "no": "A03-03",
+      "name": "奇妙汽车旅行",
+      "desc": "驾驶越野房车，在森林、雪山和湖畔旅行。",
+      "tags": [
+        "公路",
+        "房车DIY"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "自然公路、汽车驾驶、停车步行、露营和汽车改造",
+      "help": "WASD / 方向键驾驶，点击目的地，停车后按 E",
+      "coverTitle": "奇妙汽车旅行",
+      "coverSub": "ROAD TRIP WORLD",
+      "coverColor": "#3c5b48",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 224601,
+      "sha256": "c9f148c2e9a22d364c0da68d2009ba936fb0e3a49f69830439062ebc1a2ec0ed",
+      "dir": "templates/car",
+      "template": "templates/car/template.html",
+      "meta": "templates/car/meta.json",
+      "cover": "templates/car/cover.webp"
+    },
+    {
+      "id": "sky",
+      "arch": "A03",
+      "archTitle": "载具地图探索",
+      "no": "A03-04",
+      "name": "天空奇遇记",
+      "desc": "乘坐热气球，穿过云海，登陆梦幻浮空岛。",
+      "tags": [
+        "浮空岛",
+        "热气球"
+      ],
+      "style": "低多边形立体美术",
+      "ref": "热气球、云海、浮空岛、停靠探索与气球装扮",
+      "help": "WASD / 方向键飞行，点击岛屿，靠近停靠点按 E",
+      "coverTitle": "天空奇遇记",
+      "coverSub": "SKY ADVENTURE",
+      "coverColor": "#476d99",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 277632,
+      "sha256": "8c8a3409bd6ef93022562ee4b04bdea1b78f5f5b0cad538eb56f67169a6371d9",
+      "dir": "templates/sky",
+      "template": "templates/sky/template.html",
+      "meta": "templates/sky/meta.json",
+      "cover": "templates/sky/cover.webp"
+    },
+    {
+      "id": "coast",
+      "arch": "A04",
+      "archTitle": "2D 像素探索",
+      "no": "A04-01",
+      "name": "蔚蓝海岸",
+      "desc": "在椰风沙滩上散步，钓鱼、捡贝壳，探索海边小屋。",
+      "tags": [
+        "海岛像素",
+        "钓鱼收藏"
+      ],
+      "style": "像素游戏",
+      "ref": "2D像素沙滩、椰树、码头、人物自由行走、钓鱼、贝壳收集、小屋探索",
+      "help": "WASD / 方向键行走，靠近互动点按 E，也可使用屏幕操作",
+      "coverTitle": "蔚蓝海岸",
+      "coverSub": "BLUE COAST",
+      "coverColor": "#175966",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 118289,
+      "sha256": "7b4152666ea340e4e7202a2419036268f1a89192d33cf2b78bebf694d88bd637",
+      "dir": "templates/coast",
+      "template": "templates/coast/template.html",
+      "meta": "templates/coast/meta.json",
+      "cover": "templates/coast/cover.webp"
+    },
+    {
+      "id": "magic",
+      "arch": "A04",
+      "archTitle": "2D 像素探索",
+      "no": "A04-02",
+      "name": "星露魔法镇",
+      "desc": "走进森林魔法小镇，探访小屋、传送门和神秘水晶。",
+      "tags": [
+        "魔法森林",
+        "像素探索"
+      ],
+      "style": "像素游戏",
+      "ref": "2D像素森林村庄、小屋、溪流、魔法传送门、实时人物行走与互动",
+      "help": "WASD / 方向键移动，靠近地点按 E，探索魔法小镇",
+      "coverTitle": "星露魔法镇",
+      "coverSub": "STARLIGHT VILLAGE",
+      "coverColor": "#204e44",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 118296,
+      "sha256": "900e17999a252c86aaf73be86101e28b47fa70a3c4e68fc3d2a588cce8196aec",
+      "dir": "templates/magic",
+      "template": "templates/magic/template.html",
+      "meta": "templates/magic/meta.json",
+      "cover": "templates/magic/cover.webp"
+    },
+    {
+      "id": "city",
+      "arch": "A04",
+      "archTitle": "2D 像素探索",
+      "no": "A04-03",
+      "name": "梦想之城",
+      "desc": "探索有街道、商店和发明实验室的像素城市。",
+      "tags": [
+        "像素城市",
+        "建筑探索"
+      ],
+      "style": "像素游戏",
+      "ref": "2D像素城市、街道、商店、篮球场、实验室、实时行走及建筑互动",
+      "help": "WASD / 方向键移动，靠近建筑按 E 互动",
+      "coverTitle": "梦想之城",
+      "coverSub": "DREAM CITY",
+      "coverColor": "#2d4c6d",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 127746,
+      "sha256": "fa105d485412fe4dc90f4d8d6f9ec26522e11ec058a52efd2a43f5da5a9043f0",
+      "dir": "templates/city",
+      "template": "templates/city/template.html",
+      "meta": "templates/city/meta.json",
+      "cover": "templates/city/cover.webp"
+    },
+    {
+      "id": "farm",
+      "arch": "A04",
+      "archTitle": "2D 像素探索",
+      "no": "A04-04",
+      "name": "星光农场",
+      "desc": "种下自己的小花园，钓鱼、采集，慢慢长大。",
+      "tags": [
+        "田园像素",
+        "种植钓鱼"
+      ],
+      "style": "像素游戏",
+      "ref": "像素农场、自由行走、种植钓鱼、个人创作空间",
+      "help": "先点击开始，使用 WASD / 方向键行走，按 E 互动",
+      "coverTitle": "星光农场",
+      "coverSub": "LITTLE STAR FARM",
+      "coverColor": "#425d39",
+      "runtime": {
+        "hasOriginalDownload": false,
+        "originalDownloadName": null,
+        "cpuFallback": false,
+        "webgl2Precheck": false,
+        "requiresWebGL2": false
+      },
+      "bytes": 233984,
+      "sha256": "bb0152fdb06db0e247c017ae15a21fa398fa5e94457f5afed8bef3a839c411fd",
+      "dir": "templates/farm",
+      "template": "templates/farm/template.html",
+      "meta": "templates/farm/meta.json",
+      "cover": "templates/farm/cover.webp"
+    }
+  ]
+}
