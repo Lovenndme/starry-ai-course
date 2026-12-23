@@ -1,0 +1,57 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>@@TITLE@@ · @@CREDIT@@</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#241932;color:#fff7ef;font-family:"PingFang SC","Microsoft YaHei",sans-serif;display:grid;place-items:center;min-height:100svh}main{width:min(100%,146vh,1440px);background:#32233f;overflow:hidden;border-radius:16px}header,footer{display:flex;align-items:center;gap:10px;padding:14px 20px;flex-wrap:wrap}header strong{font-size:19px}header span{margin-left:auto;color:#f7ccae;font-size:14px}canvas{width:100%;aspect-ratio:@@W@@/@@H@@;display:block;cursor:pointer}button{font:inherit;border:none;cursor:pointer;border-radius:12px;background:#513b61;color:#fff8f4;min-height:40px;padding:8px 13px;white-space:nowrap}button:hover{background:#785589}#play{background:#ffce7a;font-weight:bold;color:#452240;min-width:75px}input{flex:1;min-width:120px;accent-color:#ffe28a;cursor:pointer}output{font-variant-numeric:tabular-nums;font-size:14px}main:fullscreen,main.full{display:flex;flex-direction:column;justify-content:center;width:100%;height:100dvh;background:#170f20;position:fixed;inset:0;border-radius:0}main:fullscreen header,main.full header{display:none}main:fullscreen canvas,main.full canvas{min-height:0;flex:1;object-fit:contain}footer{justify-content:center}
+@media(max-width:740px),(max-height:550px){header,footer{gap:6px;padding:7px}header span{font-size:11px}header strong{font-size:15px}button{padding:6px 9px;font-size:13px;min-height:34px}#play{min-width:55px}output{font-size:12px}}
+@media(max-width:570px){input{flex-basis:100%;order:-1}output{font-size:11px}}
+select{font:inherit;max-width:100%;padding:7px;color:#fbf3df;border-radius:8px;border:1px solid #9684a5;background:#513b61;font-size:14px;cursor:pointer}
+select:focus-visible,button:focus-visible{outline:3px solid #ffce7a}
+@media(max-width:740px){select{padding:6px;font-size:12px}header strong{flex-basis:100%}header span{margin-left:0}}
+</style></head>
+<body><main id="stage"><header><strong>@@TITLE@@</strong><select hidden disabled aria-label="跳到绘本章节" id="pages"></select><select disabled id="speed" aria-label="播放速度"><option value="0.85">0.85 倍速</option><option value="1" selected>正常速度</option><option value="1.25">1.25 倍速</option></select><span>@@CREDIT@@</span></header><canvas id="screen2" width="@@W@@" height="@@H@@" aria-label="动画画面，点按播放或暂停"></canvas>
+<footer><button id="play">播放</button><button id="again">重播</button><input type="range" id="progress" min="0" max="@@SEC@@" step=".001" value="0" aria-label="播放进度"><output id="readout"></output><button id="sub">字幕开</button><button id="sound">静音</button><button id="full">全屏</button></footer></main>
+<audio id="track" preload="auto" src="data:audio/mpeg;base64,@@AUDIO@@"></audio>
+<script>
+const createCanvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+const layerImages=Object.create(null), sourcesById=@@IMAGES@@
+const initDraw=()=>{const film=@@SPEC@@;
+film.images=layerImages;film.atlas=@@ATLAS@@;
+@@CODE@@
+return draw}
+let draw
+const duration=@@SEC@@,fmt=x=>Math.floor(x/60)+":"+String(Math.floor(x%60)).padStart(2,"0")
+const $=id=>document.getElementById(id),scr=$('screen2'),music=$('track'),pr=$('progress'),stage=$('stage')
+if(innerWidth<820&&scr.width>1280){scr.height=Math.round(1280*scr.height/scr.width);scr.width=1280}
+const chapters=@@CHAPTERS@@,chooser=$('pages')
+chapters.forEach(({frame,title},i)=>chooser.add(new Option(String(i+1).padStart(2,'0')+" · "+title,String(frame))))
+chooser.hidden=chapters.length<2
+chooser.onchange=()=>{const dest=(Number(chooser.value)+.001)/@@FPS@@;music.currentTime=dest;display(dest,true)}
+$('speed').onchange=()=>{music.playbackRate=+$('speed').value}
+const surface=scr.getContext("2d",{willReadFrequently:true})
+let caps=true,lastFrame=-1,drag=false,restart=false,handle=0
+function display(time,force=false){let n=Math.max(0,Math.min(@@LAST@@,Math.floor(time*@@FPS@@)));if(n!==lastFrame||force){surface.clearRect(0,0,scr.width,scr.height);draw(scr,n,caps);lastFrame=n}
+ if(!drag)pr.value=time;
+ if(chapters.length){let i=chapters.length-1;while(i>0&&chapters[i].frame>n)i--;if(chooser.selectedIndex!==i)chooser.selectedIndex=i}
+ $('readout').textContent=fmt(time)+' / '+fmt(duration)}
+function tick(){display(Math.min(duration,music.currentTime));if(!music.paused)handle=requestAnimationFrame(tick)}
+function toggle(){if(!draw)return;if(!music.paused)music.pause();else{if(music.currentTime>=duration-.02)music.currentTime=0;music.play()}}
+$('play').onclick=scr.onclick=toggle
+music.onplay=()=>{$('play').textContent='暂停';cancelAnimationFrame(handle);tick()}
+music.onpause=()=>{$('play').textContent='播放';cancelAnimationFrame(handle)}
+music.onended=()=>{display(duration);$('play').textContent='重播'}
+$('again').onclick=()=>{music.currentTime=0;display(0,true);music.play()}
+pr.onpointerdown=()=>{drag=true;restart=!music.paused;music.pause()}
+pr.oninput=()=>{music.currentTime=+pr.value;display(+pr.value,true)}
+function finish(){if(!drag)return;drag=false;if(restart&&music.currentTime<duration-.02)music.play()}
+pr.onchange=finish;pr.onpointerup=finish;pr.onpointercancel=finish
+$('sub').onclick=()=>{caps=!caps;$('sub').textContent=caps?'字幕开':'字幕关';display(music.currentTime,true)}
+$('sound').onclick=()=>{music.muted=!music.muted;$('sound').textContent=music.muted?'开声音':'静音'}
+$('full').onclick=async()=>{if(document.fullscreenElement)await document.exitFullscreen();else if(stage.classList.contains('full'))stage.classList.remove('full');else try{await stage.requestFullscreen()}catch{stage.classList.add('full')}}
+document.onkeydown=e=>{if(e.key==='Escape')stage.classList.remove('full');if(e.code==='Space'&&!['BUTTON','INPUT','SELECT'].includes(e.target.tagName)){e.preventDefault();toggle()}}
+const controls=document.querySelectorAll("button,input,select")
+controls.forEach(b=>b.disabled=true)
+$('play').textContent="加载中"
+scr.onclick=null
+Promise.all(Object.entries(sourcesById).map(([id,url])=>new Promise((resolve,reject)=>{
+ let im=new Image();im.onload=()=>{const layer=createCanvas(im.naturalWidth,im.naturalHeight),ctx=layer.getContext("2d",{willReadFrequently:true});ctx.drawImage(im,0,0);layerImages[id]=layer;resolve()};im.onerror=reject;im.src=url
+}))).then(()=>{draw=initDraw();display(0);scr.onclick=toggle;$('play').textContent="播放";controls.forEach(b=>b.disabled=false)}).catch(e=>{console.error(e);$('play').textContent="加载失败"})
+</script></body></html>

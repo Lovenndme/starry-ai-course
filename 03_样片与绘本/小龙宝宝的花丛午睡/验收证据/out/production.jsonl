@@ -1,0 +1,24 @@
+{"started": 1797866911.7048278, "stage": "start", "step": "clock", "status": "measured", "seconds": null, "elapsed": 0.0}
+{"started": 1797866911.7048278, "stage": "preview", "step": "trace", "status": "ok", "seconds": 1.57, "elapsed": 593.84}
+{"started": 1797866911.7048278, "stage": "preview", "step": "motion", "status": "ok", "seconds": 0.05, "elapsed": 593.89}
+{"started": 1797866911.7048278, "stage": "preview", "step": "draw-or-reuse", "status": "ok", "seconds": 2.54, "elapsed": 596.43}
+{"started": 1797866911.7048278, "stage": "preview", "step": "encode", "status": "ok", "seconds": 3.91, "elapsed": 600.34}
+{"started": 1797866911.7048278, "stage": "preview", "step": "decode", "status": "ok", "seconds": 3.22, "elapsed": 603.55}
+{"started": 1797866911.7048278, "stage": "preview", "step": "shots", "status": "ok", "seconds": 0.91, "elapsed": 604.47}
+{"started": 1797866911.7048278, "stage": "preview", "step": "automated steps", "status": "ok", "seconds": null, "elapsed": 604.47}
+{"started": 1797866911.7048278, "stage": "preview", "step": "trace", "status": "ok", "seconds": 1.43, "elapsed": 716.17}
+{"started": 1797866911.7048278, "stage": "preview", "step": "motion", "status": "ok", "seconds": 0.05, "elapsed": 716.23}
+{"started": 1797866911.7048278, "stage": "preview", "step": "draw-or-reuse", "status": "ok", "seconds": 2.25, "elapsed": 718.48}
+{"started": 1797866911.7048278, "stage": "preview", "step": "encode", "status": "ok", "seconds": 2.88, "elapsed": 721.36}
+{"started": 1797866911.7048278, "stage": "preview", "step": "decode", "status": "ok", "seconds": 1.95, "elapsed": 723.31}
+{"started": 1797866911.7048278, "stage": "preview", "step": "shots", "status": "ok", "seconds": 0.26, "elapsed": 723.58}
+{"started": 1797866911.7048278, "stage": "preview", "step": "automated steps", "status": "ok", "seconds": null, "elapsed": 723.58}
+{"started": 1797866911.7048278, "stage": "finish", "step": "trace", "status": "ok", "seconds": 1.42, "elapsed": 733.74}
+{"started": 1797866911.7048278, "stage": "finish", "step": "motion", "status": "ok", "seconds": 0.05, "elapsed": 733.79}
+{"started": 1797866911.7048278, "stage": "finish", "step": "draw-or-reuse", "status": "ok", "seconds": 15.31, "elapsed": 749.1}
+{"started": 1797866911.7048278, "stage": "finish", "step": "encode", "status": "ok", "seconds": 16.24, "elapsed": 765.34}
+{"started": 1797866911.7048278, "stage": "finish", "step": "decode", "status": "ok", "seconds": 9.37, "elapsed": 774.71}
+{"started": 1797866911.7048278, "stage": "finish", "step": "shots", "status": "ok", "seconds": 0.6, "elapsed": 775.31}
+{"started": 1797866911.7048278, "stage": "finish", "step": "html", "status": "ok", "seconds": 0.65, "elapsed": 775.96}
+{"started": 1797866911.7048278, "stage": "finish", "step": "player", "status": "failed", "seconds": 2.89, "elapsed": 778.85}
+{"started": 1797866911.7048278, "stage": "status", "step": "clock", "status": "measured", "seconds": null, "elapsed": 849.14}

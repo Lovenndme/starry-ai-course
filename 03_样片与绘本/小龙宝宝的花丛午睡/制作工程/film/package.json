@@ -1,0 +1,14 @@
+{
+  "name": "starry-canvas-film",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  },
+  "scripts": {
+    "build": "node build.cjs web",
+    "video": "node build.cjs video",
+    "preview": "node build.cjs video 640",
+    "shots": "node build.cjs shots"
+  }
+}

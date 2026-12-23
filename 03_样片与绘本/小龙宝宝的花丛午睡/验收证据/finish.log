@@ -1,0 +1,99 @@
+{
+  mode: 'trace',
+  folder: 'out/cache-d5d89bcfd783a0ed-640',
+  rendered: 1290,
+  total: 1290,
+  seconds: 43
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "trace", "status": "ok", "seconds": 1.42, "elapsed": 733.74}
+{"from":180,"to":296,"rigid":["leftEye","rightEye","mouth"],"firstFlip":null,"flippedFrames":0,"failures":0,"firstFailure":null,"count":117,"max":9.237055564881302e-14,"worst":294,"tolerance":0.01}
+{"from":180,"to":296,"track":"leftEye","failures":0,"firstFailure":null,"count":116,"max":8.70812776412471,"worst":248,"tolerance":24}
+{"from":402,"to":503,"rigid":["leftEye","rightEye","mouth"],"firstFlip":null,"flippedFrames":0,"failures":0,"firstFailure":null,"count":102,"max":9.947598300641403e-14,"worst":498,"tolerance":0.01}
+{"from":402,"to":503,"track":"leftEye","failures":0,"firstFailure":null,"count":101,"max":5.213779918761124,"worst":413,"tolerance":24}
+{"from":942,"to":1073,"rigid":["leftEye","rightEye","mouth"],"firstFlip":null,"flippedFrames":0,"failures":0,"firstFailure":null,"count":132,"max":1.2789769243681803e-13,"worst":1026,"tolerance":0.01}
+{"from":942,"to":1073,"track":"leftEye","failures":0,"firstFailure":null,"count":131,"max":3.676419970259717,"worst":958,"tolerance":24}
+{"from":661,"to":687,"contact":["paw","eye"],"failures":0,"firstFailure":null,"count":27,"max":2.2171994340691676,"worst":664,"tolerance":2.6}
+{"from":960,"to":1073,"contact":["seat","rider"],"failures":0,"firstFailure":null,"count":114,"max":6.355287432313019e-14,"worst":1059,"tolerance":0.1}
+{"from":775,"to":848,"contact":["cheek","nest"],"failures":0,"firstFailure":null,"count":74,"max":0.4483562338588538,"worst":799,"tolerance":1.1}
+{"started": 1797866911.7048278, "stage": "finish", "step": "motion", "status": "ok", "seconds": 0.05, "elapsed": 733.79}
+{
+  mode: 'range',
+  folder: 'out/cache-d5d89bcfd783a0ed-1920',
+  rendered: 645,
+  total: 645,
+  seconds: 43
+}
+{
+  mode: 'range',
+  folder: 'out/cache-d5d89bcfd783a0ed-1920',
+  rendered: 645,
+  total: 645,
+  seconds: 43
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "draw-or-reuse", "status": "ok", "seconds": 15.31, "elapsed": 749.1}
+{
+  mode: 'video',
+  folder: 'out/cache-d5d89bcfd783a0ed-1920',
+  rendered: 0,
+  total: 1290,
+  seconds: 43
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "encode", "status": "ok", "seconds": 16.24, "elapsed": 765.34}
+{
+  "size": [
+    1920,
+    1080
+  ],
+  "fps": "30/1",
+  "seconds": 43.0,
+  "decoded": 1290,
+  "timing_errors": [],
+  "review_uniform_frames": [],
+  "review_equal_luma_ranges": [],
+  "mono_peak": 0.58583,
+  "decoded_audio_seconds": 43.008,
+  "failures": []
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "decode", "status": "ok", "seconds": 9.37, "elapsed": 774.71}
+{
+  mode: 'shots',
+  folder: 'out/cache-d5d89bcfd783a0ed-1920',
+  rendered: 0,
+  total: 26,
+  seconds: 43
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "shots", "status": "ok", "seconds": 0.6, "elapsed": 775.31}
+out/movie.html
+{"started": 1797866911.7048278, "stage": "finish", "step": "html", "status": "ok", "seconds": 0.65, "elapsed": 775.96}
+AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:
++ actual - expected
+
+  [
++   false,
+-   true,
+    774
+  ]
+
+    at <204制作工作目录>/film/qa/check_player.cjs:44:12 {
+  generatedMessage: true,
+  code: 'ERR_ASSERTION',
+  actual: [Array],
+  expected: [Array],
+  operator: 'deepStrictEqual',
+  diff: 'simple'
+}
+{"started": 1797866911.7048278, "stage": "finish", "step": "player", "status": "failed", "seconds": 2.89, "elapsed": 778.85}
+Traceback (most recent call last):
+  File "<204制作工作目录>/film/qa/production.py", line 63, in <module>
+    if __name__=='__main__': main()
+  File "<204制作工作目录>/film/qa/production.py", line 61, in main
+    if a.player: timed('player',lambda:run('node',qa/'check_player.cjs'))
+  File "<204制作工作目录>/film/qa/production.py", line 38, in timed
+    try: fn()
+  File "<204制作工作目录>/film/qa/production.py", line 61, in <lambda>
+    if a.player: timed('player',lambda:run('node',qa/'check_player.cjs'))
+  File "<204制作工作目录>/film/qa/production.py", line 7, in run
+    subprocess.run(list(map(str, args)), check=True)
+  File "/Library/Developer/CommandLineTools/Library/Frameworks/Python3.framework/Versions/3.9/lib/python3.9/subprocess.py", line 528, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['node', '<204制作工作目录>/film/qa/check_player.cjs']' returned non-zero exit status 1.

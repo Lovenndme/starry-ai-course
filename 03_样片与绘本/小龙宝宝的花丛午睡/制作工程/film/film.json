@@ -1,0 +1,256 @@
+{
+  "title": "小龙宝宝的花丛午睡",
+  "credit": "小龙宝宝 著",
+  "width": 1920,
+  "height": 1080,
+  "fps": 30,
+  "frames": 1290,
+  "sources": [
+    "motion.js",
+    "staging.js",
+    "src/atlas.js",
+    "src/cues.js",
+    "src/story.js"
+  ],
+  "layers": {
+    "bg1": "art/bg1.jpg",
+    "wing1": "art/wing1.png",
+    "head1": "art/head1.png",
+    "bg2": "art/bg2.jpg",
+    "wing2": "art/wing2.png",
+    "far2": "art/far2.png",
+    "fly2": "art/fly2.png",
+    "bg3": "art/bg3.jpg",
+    "wing3": "art/wing3.png",
+    "head3": "art/head3.png",
+    "guide3": "art/guide3.png",
+    "granny3": "art/granny3.png",
+    "bg4": "art/bg4.jpg",
+    "wing4": "art/wing4.png",
+    "fly4": "art/fly4.png",
+    "car4": "art/car4.png",
+    "bg5": "art/bg5.jpg",
+    "bee5": "art/bee5.png",
+    "front5": "art/front5.png",
+    "butter5": "art/butter5.png",
+    "bg6": "art/bg6.jpg",
+    "wing6": "art/wing6.png",
+    "hand6": "art/hand6.png",
+    "bee6": "art/bee6.png",
+    "head6": "art/head6.png",
+    "paw6": "art/paw6.png",
+    "bg7": "art/bg7.jpg",
+    "dragon7": "art/dragon7.png",
+    "wing7": "art/wing7.png",
+    "bg8": "art/bg8.jpg",
+    "drag8": "art/drag8.png",
+    "bee8": "art/bee8.png",
+    "wing8": "art/wing8.png",
+    "arm8": "art/arm8.png",
+    "bg9": "art/bg9.jpg",
+    "fly9": "art/fly9.png",
+    "rider9": "art/rider9.png",
+    "jar9": "art/jar9.png",
+    "wing9": "art/wing9.png",
+    "bg10": "art/bg10.jpg",
+    "arm10": "art/arm10.png",
+    "wing10": "art/wing10.png",
+    "bee10": "art/bee10.png",
+    "bg11": "art/bg11.jpg",
+    "wing11": "art/wing11.png",
+    "wave11": "art/wave11.png"
+  },
+  "chapters": [
+    {
+      "frame": 0,
+      "title": "小龙宝宝的愿望"
+    },
+    {
+      "frame": 180,
+      "title": "第一次试飞"
+    },
+    {
+      "frame": 297,
+      "title": "蒲公英婆婆指路"
+    },
+    {
+      "frame": 402,
+      "title": "飞过马路边"
+    },
+    {
+      "frame": 504,
+      "title": "找到花丛啦"
+    },
+    {
+      "frame": 582,
+      "title": "遇见小蜜蜂豆豆"
+    },
+    {
+      "frame": 723,
+      "title": "一起睡午觉"
+    },
+    {
+      "frame": 849,
+      "title": "睡醒啦"
+    },
+    {
+      "frame": 942,
+      "title": "一起出去玩"
+    },
+    {
+      "frame": 1074,
+      "title": "最好的朋友"
+    },
+    {
+      "frame": 1176,
+      "title": "封底寄语"
+    }
+  ],
+  "shots": [
+    42,
+    125,
+    204,
+    245,
+    277,
+    326,
+    386,
+    424,
+    467,
+    518,
+    566,
+    602,
+    652,
+    700,
+    735,
+    807,
+    859,
+    899,
+    928,
+    971,
+    1010,
+    1058,
+    1098,
+    1150,
+    1198,
+    1260
+  ],
+  "motionChecks": [
+    {
+      "from": 180,
+      "to": 296,
+      "rigid": [
+        "leftEye",
+        "rightEye",
+        "mouth"
+      ],
+      "reference": [
+        [
+          225,
+          126
+        ],
+        [
+          273,
+          112
+        ],
+        [
+          258,
+          140
+        ]
+      ],
+      "tolerance": 0.01
+    },
+    {
+      "from": 180,
+      "to": 296,
+      "track": "leftEye",
+      "tolerance": 24
+    },
+    {
+      "from": 402,
+      "to": 503,
+      "rigid": [
+        "leftEye",
+        "rightEye",
+        "mouth"
+      ],
+      "reference": [
+        [
+          261,
+          110
+        ],
+        [
+          312,
+          98
+        ],
+        [
+          296,
+          127
+        ]
+      ],
+      "tolerance": 0.01
+    },
+    {
+      "from": 402,
+      "to": 503,
+      "track": "leftEye",
+      "tolerance": 24
+    },
+    {
+      "from": 942,
+      "to": 1073,
+      "rigid": [
+        "leftEye",
+        "rightEye",
+        "mouth"
+      ],
+      "reference": [
+        [
+          252,
+          147
+        ],
+        [
+          310,
+          156
+        ],
+        [
+          283,
+          171
+        ]
+      ],
+      "tolerance": 0.01
+    },
+    {
+      "from": 942,
+      "to": 1073,
+      "track": "leftEye",
+      "tolerance": 24
+    },
+    {
+      "from": 661,
+      "to": 687,
+      "contact": [
+        "paw",
+        "eye"
+      ],
+      "tolerance": 2.6
+    },
+    {
+      "from": 960,
+      "to": 1073,
+      "contact": [
+        "seat",
+        "rider"
+      ],
+      "tolerance": 0.1
+    },
+    {
+      "from": 775,
+      "to": 848,
+      "contact": [
+        "cheek",
+        "nest"
+      ],
+      "tolerance": 1.1
+    }
+  ]
+}
