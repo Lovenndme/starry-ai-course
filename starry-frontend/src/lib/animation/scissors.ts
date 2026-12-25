@@ -28,7 +28,7 @@ export interface Shape {
   mask: Uint8ClampedArray;
 }
 
-/** 剪下来的一片，外面带一圈白纸边。x、y 是它左上角在原图里的位置，foot 是脚底；cover 记着哪些点是画、哪些只是纸边 */
+/** 剪下来的一片，手剪的外面带一圈白纸边。x、y 是它左上角在原图里的位置，foot 是脚底；cover 记着哪些点是画、哪些只是纸边 */
 export interface Piece extends Pixels {
   data: Uint8ClampedArray<ArrayBuffer>;
   x: number;
@@ -90,7 +90,7 @@ function insideLoop(loop: Loop, w: number, h: number): Uint8Array {
 }
 
 /** 连成一片的各块；edge：碰到了图的边 */
-function piecesOf(mask: Uint8Array, w: number, h: number, value: number): { cells: Int32Array; edge: boolean }[] {
+export function piecesOf(mask: Uint8Array, w: number, h: number, value: number): { cells: Int32Array; edge: boolean }[] {
   const seen = new Uint8Array(w * h);
   const queue = new Int32Array(w * h);
   const pieces: { cells: Int32Array; edge: boolean }[] = [];
@@ -431,7 +431,10 @@ export function outline(ink: Pixels): Shape | null {
   return { x, y, scale: 1, w: wide, h: tall, mask: soften(mask, wide, tall) };
 }
 
-/** 照着形状把那一片拿下来，外面留 rim 宽的白纸边；已经剪走的地方（gone）不算。什么都没剪到时返回 null。 */
+/**
+ * 照着形状把那一片拿下来，外面留 rim 宽的白纸边；已经剪走的地方（gone）不算。什么都没剪到时返回 null。
+ * rim 是 0 就不留白边：边往里收一点、收得柔和，颜色也不沾背后的景——小蓝自动剪的用这一种。
+ */
 export function liftPiece(image: Pixels, shape: Shape, rim: number, gone?: Uint8Array): Piece | null {
   const cell = (i: number, j: number) => (i < 0 || j < 0 || i >= shape.w || j >= shape.h ? 0 : shape.mask[j * shape.w + i]);
   /** 这个点有多少在形状里：小图放大到原图，边是顺的 */
@@ -474,7 +477,53 @@ export function liftPiece(image: Pixels, shape: Shape, rim: number, gone?: Uint8
       count++;
     }
   }
-  return { x: x1, y: y1, width, height, data, cover, foot: [sum / count, bottom] };
+  const piece: Piece = { x: x1, y: y1, width, height, data, cover, foot: [sum / count, bottom] };
+  if (rim === 0) trim(piece, image);
+  return piece;
+}
+
+/** 边上收进这么宽（像素，按画宽 1000 算） */
+const TUCK = 1.6;
+
+/**
+ * 不留白边的剪法：最外面那一两个点掺着背后的景，换个地方站就成了一圈脏边。
+ * 所以边往里收一点，剩下的边上的点改用里面的颜色。画的边沿不收：那里本来就是断开的，不是角色的轮廓。
+ */
+function trim(piece: Piece, image: Pixels): void {
+  const { width, height, data, cover, x: x1, y: y1 } = piece;
+  const wide = Math.max(1, (TUCK * image.width) / 1000);
+  const onPage = (i: number) => {
+    const [x, y] = [x1 + (i % width), y1 + Math.floor(i / width)];
+    return x >= 0 && y >= 0 && x < image.width && y < image.height;
+  };
+  const depth = distanceTo(Uint8Array.from(cover, (v, i) => (v > 0.5 || !onPage(i) ? 1 : 0)), width, height);
+  const deep = Math.ceil(wide * 2.5);
+  for (let i = 0; i < cover.length; i++) {
+    if (!cover[i] || !onPage(i)) {
+      data[i * 4 + 3] = 0;
+      continue;
+    }
+    const [u, v] = [i % width, Math.floor(i / width)];
+    if (depth[i] < deep) {
+      let [r, g, b, n] = [0, 0, 0, 0]; // 附近更靠里的点说了算，越靠里、越近越算数
+      for (let q = Math.max(0, v - deep); q <= Math.min(height - 1, v + deep); q++) {
+        for (let p = Math.max(0, u - deep); p <= Math.min(width - 1, u + deep); p++) {
+          const j = q * width + p;
+          if (depth[j] <= depth[i] || !onPage(j)) continue;
+          const k = Math.min(depth[j], deep) ** 3 / (1 + (p - u) ** 2 + (q - v) ** 2);
+          const from = ((y1 + q) * image.width + x1 + p) * 4;
+          r += image.data[from] * k;
+          g += image.data[from + 1] * k;
+          b += image.data[from + 2] * k;
+          n += k;
+        }
+      }
+      const from = ((y1 + v) * image.width + x1 + u) * 4;
+      const own = n ? clamp((depth[i] - wide) / (deep - wide), 0, 1) : 1;
+      [r, g, b].forEach((c, q) => (data[i * 4 + q] = image.data[from + q] * own + (n ? (c / n) * (1 - own) : 0)));
+    }
+    data[i * 4 + 3] = 255 * Math.min(1, Math.max(0, (depth[i] - wide * 0.5) / wide));
+  }
 }
 
 /** 这几片剪走以后，图上哪些地方空了 */
@@ -493,6 +542,8 @@ interface Level {
   h: number;
   color: Float32Array;
   hole: Uint8Array;
+  /** 不许拿来抄的格子 */
+  shy: Uint8Array;
 }
 
 /** 缩小一半：只平均洞外面的点；四个点里有一个在洞里，就还算洞 */
@@ -501,12 +552,14 @@ function halve(big: Level): Level {
   const h = big.h >> 1;
   const color = new Float32Array(w * h * 3);
   const hole = new Uint8Array(w * h);
+  const shy = new Uint8Array(w * h);
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const o = y * w + x;
       let n = 0;
       for (let k = 0; k < 4; k++) {
         const i = (y * 2 + (k >> 1)) * big.w + x * 2 + (k & 1);
+        if (big.shy[i]) shy[o] = 1;
         if (big.hole[i]) continue;
         n++;
         for (let q = 0; q < 3; q++) color[o * 3 + q] += big.color[i * 3 + q];
@@ -515,16 +568,15 @@ function halve(big: Level): Level {
       hole[o] = n < 4 ? 1 : 0;
     }
   }
-  return { w, h, color, hole };
+  return { w, h, color, hole, shy };
 }
 
 const RAYS = Array.from({ length: 16 }, (_, k) => [Math.cos((k * Math.PI) / 8), Math.sin((k * Math.PI) / 8)] as const);
 
 /** 最小的那张先铺底色：往四面八方看，最先看到的颜色里挑最合群的一种，不混色。左右看到的更算数：地接着地，天接着天 */
-function drape({ w, h, color, hole }: Level): void {
+function drape({ w, h, color, hole, shy }: Level): void {
   const found: [number, number[]][] = [];
-  for (let i = 0; i < hole.length; i++) {
-    if (!hole[i]) continue;
+  const look = (i: number, skip: Uint8Array | null) => {
     const seen: number[][] = [];
     for (const [dx, dy] of RAYS) {
       for (let r = 1; ; r++) {
@@ -532,11 +584,17 @@ function drape({ w, h, color, hole }: Level): void {
         const y = Math.round(Math.floor(i / w) + dy * r);
         if (x < 0 || y < 0 || x >= w || y >= h) break;
         const j = y * w + x;
-        if (hole[j]) continue;
+        if (hole[j] || skip?.[j]) continue;
         seen.push([color[j * 3], color[j * 3 + 1], color[j * 3 + 2], (dx * dx * 7 + 1) / (r + 1) ** 1.3]);
         break;
       }
     }
+    return seen;
+  };
+  for (let i = 0; i < hole.length; i++) {
+    if (!hole[i]) continue;
+    let seen = look(i, shy);
+    if (seen.length === 0) seen = look(i, null);
     let low = Infinity;
     let best = [0, 0, 0];
     for (const a of seen) {
@@ -554,13 +612,17 @@ function drape({ w, h, color, hole }: Level): void {
 /**
  * 从很小的图补起，一层层放大。每一层，洞里每个小方块都去画里别处找最像的一块，再一起投票决定颜色（PatchMatch）。
  * 离得近、一样高的地方更受欢迎：地上的洞用旁边的地来补，不会补出一块天。
+ *
+ * shy：非 0 的地方不许拿来抄（旁边还站着别的角色，抄进洞里就成了双胞胎）；它自己原样不动。
+ * 都不许抄的话，就当没说。side：缩小到这么大来算，越小越快、越粗。
  */
-export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint8ClampedArray<ArrayBuffer>> {
+export function* fillHole(image: Pixels, hole: Uint8Array, shy?: Uint8Array, side = 420): Generator<void, Uint8ClampedArray<ArrayBuffer>> {
   const { width: W, height: H } = image;
-  const scale = Math.min(1, 420 / Math.max(W, H));
-  const base: Level = { w: Math.round(W * scale), h: Math.round(H * scale), color: new Float32Array(0), hole: new Uint8Array(0) };
+  const scale = Math.min(1, side / Math.max(W, H));
+  const base: Level = { w: Math.round(W * scale), h: Math.round(H * scale), color: new Float32Array(0), hole: new Uint8Array(0), shy: new Uint8Array(0) };
   base.color = new Float32Array(base.w * base.h * 3);
   base.hole = new Uint8Array(base.w * base.h);
+  base.shy = new Uint8Array(base.w * base.h);
   for (let y = 0; y < base.h; y++) {
     const top = Math.floor(y / scale);
     const bottom = Math.min(H, Math.max(top + 1, Math.floor((y + 1) / scale)));
@@ -568,13 +630,20 @@ export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint
       const left = Math.floor(x / scale);
       const right = Math.min(W, Math.max(left + 1, Math.floor((x + 1) / scale)));
       const o = y * base.w + x;
+      const n = (bottom - top) * (right - left);
+      let [r, g, b] = [0, 0, 0];
       for (let v = top; v < bottom; v++) {
-        for (let u = left; u < right; u++) {
-          const i = v * W + u;
+        for (let i = v * W + left; i < v * W + right; i++) {
           if (hole[i]) base.hole[o] = 1;
-          for (let q = 0; q < 3; q++) base.color[o * 3 + q] += image.data[i * 4 + q] / ((bottom - top) * (right - left));
+          else if (shy?.[i]) base.shy[o] = 1;
+          r += image.data[i * 4];
+          g += image.data[i * 4 + 1];
+          b += image.data[i * 4 + 2];
         }
       }
+      base.color[o * 3] = r / n;
+      base.color[o * 3 + 1] = g / n;
+      base.color[o * 3 + 2] = b / n;
     }
   }
   const levels = [base];
@@ -588,23 +657,28 @@ export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint
   for (const [depth, level] of levels.entries()) {
     const { w, h, color, hole: gap } = level;
     const R = depth ? 3 : 2;
+    /** 小方块碰到了 mask 里的格子 */
+    const touches = (mask: Uint8Array, x: number, y: number) => {
+      for (let v = Math.max(0, y - R); v <= Math.min(h - 1, y + R); v++) for (let u = Math.max(0, x - R); u <= Math.min(w - 1, x + R); u++) if (mask[v * w + u]) return true;
+      return false;
+    };
     /** 以它为中心的整个小方块都在洞外面：可以拿来抄 */
     const good = new Uint8Array(w * h);
     /** 小方块碰到了洞：要给它找样子 */
     const need: number[] = [];
-    const spots: number[] = [];
+    let spots: number[] = [];
     for (let y = 0; y < h; y++) {
       for (let x = 0; x < w; x++) {
-        let hit = false;
-        for (let v = Math.max(0, y - R); v <= Math.min(h - 1, y + R) && !hit; v++) for (let u = Math.max(0, x - R); u <= Math.min(w - 1, x + R) && !hit; u++) hit = gap[v * w + u] > 0;
         const i = y * w + x;
-        if (hit) need.push(i);
-        else if (x >= R && y >= R && x < w - R && y < h - R) {
-          good[i] = 1;
-          spots.push(i);
-        }
+        if (touches(gap, x, y)) need.push(i);
+        else if (x >= R && y >= R && x < w - R && y < h - R) spots.push(i);
       }
     }
+    if (shy) {
+      const open = spots.filter((i) => !touches(level.shy, i % w, Math.floor(i / w)));
+      if (open.length > 0) spots = open;
+    }
+    for (const i of spots) good[i] = 1;
     const under = below;
     const parent = (i: number, l: Level) => Math.min(l.h - 1, Math.floor(i / w) >> 1) * l.w + Math.min(l.w - 1, (i % w) >> 1);
     if (!under) drape(level);
@@ -627,20 +701,28 @@ export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint
     /** 两个小方块差多少；比 stop 还多就不用算完 */
     const compare = (p: number, q: number, stop: number) => {
       const px = p % w;
-      const py = Math.floor(p / w);
-      let d = 3e6 * ((Math.floor(q / w) - py) / h) ** 2 + 3e5 * (((q % w) - px) / w) ** 2;
-      for (let v = -R; v <= R && d < stop; v++) {
-        if (py + v < 0 || py + v >= h) continue;
-        for (let u = -R; u <= R; u++) {
-          if (px + u < 0 || px + u >= w) continue;
-          const a = (p + v * w + u) * 3;
-          const b = (q + v * w + u) * 3;
-          d += (color[a] - color[b]) ** 2 + (color[a + 1] - color[b + 1]) ** 2 + (color[a + 2] - color[b + 2]) ** 2;
+      const py = (p - px) / w;
+      const qx = q % w;
+      const dy = ((q - qx) / w - py) / h;
+      const dx = (qx - px) / w;
+      let d = 3e6 * dy * dy + 3e5 * dx * dx;
+      const left = px < R ? -px : -R;
+      const right = px + R >= w ? w - 1 - px : R;
+      const last = py + R >= h ? h - 1 - py : R;
+      for (let v = py < R ? -py : -R; v <= last && d < stop; v++) {
+        let a = (p + v * w + left) * 3;
+        let b = (q + v * w + left) * 3;
+        for (let u = left; u <= right; u++, a += 3, b += 3) {
+          const r = color[a] - color[b];
+          const g = color[a + 1] - color[b + 1];
+          const l = color[a + 2] - color[b + 2];
+          d += r * r + g * g + l * l;
         }
       }
       return d;
     };
-    for (let round = 0; round < Math.max(3, 14 - depth * 4); round++) {
+    const rounds = depth ? ([3, 6, 10][levels.length - 1 - depth] ?? 14) : 14; // 小图上多试几遍，越大的图越贵，也越不用试
+    for (let round = 0; round < rounds; round++) {
       for (const p of need) cost[p] = compare(p, source[p], Infinity);
       for (let pass = 0; pass < 2; pass++) {
         const back = (round + pass) & 1;
@@ -669,18 +751,19 @@ export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint
         }
       }
       const votes = new Float64Array(w * h * 4);
-      const usual = need.map((p) => cost[p]).sort((a, b) => a - b)[Math.floor(need.length * 0.75)] + 1;
+      const usual = Float64Array.from(need, (p) => cost[p]).sort()[Math.floor(need.length * 0.75)] + 1;
       for (const p of need) {
         const px = p % w;
-        const py = Math.floor(p / w);
+        const py = (p - px) / w;
         const k = Math.exp(-cost[p] / (0.7 * usual)) + 1e-6; // 越像的说话越算数
-        for (let v = -R; v <= R; v++) {
-          for (let u = -R; u <= R; u++) {
-            if (px + u < 0 || py + v < 0 || px + u >= w || py + v >= h) continue;
+        for (let v = Math.max(-R, -py); v <= R && py + v < h; v++) {
+          for (let u = Math.max(-R, -px); u <= R && px + u < w; u++) {
             const a = p + v * w + u;
             if (!gap[a]) continue;
             const b = (source[p] + v * w + u) * 3;
-            for (let q = 0; q < 3; q++) votes[a * 4 + q] += color[b + q] * k;
+            votes[a * 4] += color[b] * k;
+            votes[a * 4 + 1] += color[b + 1] * k;
+            votes[a * 4 + 2] += color[b + 2] * k;
             votes[a * 4 + 3] += k;
           }
         }
@@ -700,19 +783,28 @@ export function* fillHole(image: Pixels, hole: Uint8Array): Generator<void, Uint
       if (!hole[i]) continue;
       const cx = Math.min(level.w - 1, Math.floor(x * scale));
       const cy = Math.min(level.h - 1, Math.floor(y * scale));
-      const sum = [0, 0, 0, 0];
-      for (const [u, v] of [[0, 0], [-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        const [px, py] = [cx + u, cy + v];
-        const q = px < 0 || py < 0 || px >= level.w || py >= level.h ? -1 : (source?.[py * level.w + px] ?? -1);
+      let [r, g, b, n] = [0, 0, 0, 0];
+      for (let k = 0; k < 5; k++) { // 自己这一格算两份，上下左右各一份
+        const px = cx + (k === 1 ? -1 : k === 2 ? 1 : 0);
+        const py = cy + (k === 3 ? -1 : k === 4 ? 1 : 0);
+        const q = px < 0 || py < 0 || px >= level.w || py >= level.h || !source ? -1 : source[py * level.w + px];
         if (q < 0) continue;
-        const X = Math.round(x + ((q % level.w) - px) / scale);
-        const Y = Math.round(y + (Math.floor(q / level.w) - py) / scale);
-        if (X < 0 || Y < 0 || X >= W || Y >= H || hole[Y * W + X]) continue;
-        const k = u || v ? 1 : 2;
-        for (let c = 0; c < 3; c++) sum[c] += image.data[(Y * W + X) * 4 + c] * k;
-        sum[3] += k;
+        const u = q % level.w;
+        const X = Math.round(x + (u - px) / scale);
+        const Y = Math.round(y + ((q - u) / level.w - py) / scale);
+        if (X < 0 || Y < 0 || X >= W || Y >= H) continue;
+        const from = Y * W + X;
+        if (hole[from] || (shy?.[from] && !level.shy[q])) continue;
+        const share = k ? 1 : 2;
+        r += image.data[from * 4] * share;
+        g += image.data[from * 4 + 1] * share;
+        b += image.data[from * 4 + 2] * share;
+        n += share;
       }
-      for (let c = 0; c < 3; c++) out[i * 4 + c] = sum[3] ? sum[c] / sum[3] : level.color[(cy * level.w + cx) * 3 + c];
+      const flat = (cy * level.w + cx) * 3;
+      out[i * 4] = n ? r / n : level.color[flat];
+      out[i * 4 + 1] = n ? g / n : level.color[flat + 1];
+      out[i * 4 + 2] = n ? b / n : level.color[flat + 2];
       out[i * 4 + 3] = 255;
     }
     if (y % 80 === 79) yield;

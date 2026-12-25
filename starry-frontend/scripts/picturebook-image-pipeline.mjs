@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { PICTUREBOOK_FIELD_LIMITS } from './deepseek-picturebook-utils.mjs';
 import { PicturebookMcpClient, imageMcpEnabled } from './mcp-picturebook-client.mjs';
 
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -59,7 +60,7 @@ function describe(draft) {
     return value?.trim().slice(0, 600) ?? '';
   };
   const characters = draft.characters ?? [];
-  requireInput(Array.isArray(characters) && characters.length <= 6 && characters.every(record));
+  requireInput(Array.isArray(characters) && characters.length <= PICTUREBOOK_FIELD_LIMITS.maxCast && characters.every(record));
   const cast = characters.map(c => [c.name, c.role, c.appearance, c.outfit, c.traits].map(text).join(' '));
   const common = [
     `原创儿童绘本《${text(draft.title)}》，绘制一幅完整的单页插画。`,

@@ -45,6 +45,7 @@ import {
   probePicturebookHealth,
   revisePicturebookDraft,
 } from '../src/lib/picturebook/agent.ts';
+import { agentAddress } from '../src/lib/agentAddress.ts';
 
 const FRONTEND_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const DATA_DIR = path.join(FRONTEND_DIR, 'src', 'data', 'picturebook');
@@ -104,6 +105,9 @@ function makeDraft(overrides = {}) {
   return { ...draft, ...overrides };
 }
 
+/** 每页都画好了插画的书 */
+const drawn = (draft) => ({ ...draft, pages: draft.pages.map((page) => ({ ...page, imageDataUri: 'data:image/png;base64,AAAA', imageStatus: 'ready' })) });
+
 function clone(value) {
   return JSON.parse(JSON.stringify(value));
 }
@@ -116,7 +120,7 @@ function draftSnapshotJson(draft) {
       synopsis: draft.synopsis,
       backCoverNote: draft.backCoverNote,
       characters: draft.characters,
-      pages: draft.pages,
+      pages: draft.pages.map(({ imageDataUri, imageStatus, ...page }) => page),
     },
     null,
     2,
@@ -496,6 +500,120 @@ describe('绘本工具函数：输入与消息构造', () => {
     }
   });
 
+  test('小蓝挑了角色像什么：多写一两个字也认，不在单子上的不记，修稿时不带着走', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const words = ['机器人', '小猫', '男孩', '猫头鹰', '萤火虫', '长条', '镜子', '', undefined];
+    const kinds = words.map((puppet) => {
+      const payload = makeStory(10);
+      payload.characters = [{ name: '阿某', role: '主角', appearance: '圆圆的', outfit: '', puppet }];
+      return utils.normalizeGeneratedFields(payload, input).fields.characters[0].puppet;
+    });
+    assert.deepEqual(kinds, ['robot', 'cat', 'boy', 'owl', 'bee', 'long', undefined, undefined, undefined]);
+    const { messages } = utils.buildPicturebookGenerateMessages(CUSTOM_INPUT);
+    for (const word of [...Object.keys(utils.PUPPET_SHAPES), ...Object.keys(utils.SCENE_PLACES), ...Object.keys(utils.SCENE_TIMES)]) assert.ok(messages[0].content.includes(word), word);
+  });
+
+  test('一个字的词要整个对上：爆米花、老花镜不是花；说的是马，名字是海马，就是海马', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const puppetOf = (puppet, name = '阿某', appearance = '圆圆的') => utils.normalizeGeneratedFields({ ...makeStory(10), characters: [{ name, role: '主角', appearance, outfit: '', puppet }] }, input).fields.characters[0].puppet;
+    for (const [said, want] of [['花', 'flower'], ['爆米花', undefined], ['眼镜', 'specs'], ['老花镜', undefined], ['一朵小花', 'flower'], ['小狗狗', 'dog'], ['螃蟹', 'crab'], ['天使', 'fairy'], ['小凳子', 'chair'], ['长条的东西', 'long']]) assert.equal(puppetOf(said), want, said);
+    assert.equal(puppetOf('马', '海马爷爷', '一只橙黄色的老海马'), 'seahorse');
+    assert.equal(puppetOf('马', '小白马', '一匹白色的小马'), 'horse');
+    assert.equal(puppetOf('鱼', '章鱼厨师', '一只紫色的章鱼'), 'octopus');
+  });
+
+  test('小蓝挑的那个词也记下来：共用一种剪法的分得清，单子上没有的也留着；是男是女、什么形状的不用记', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const written = (table, page = {}) => {
+      const payload = makeStory(10);
+      payload.characters = table.map(([name, puppet, appearance = '圆圆的']) => ({ name, role: '主角', appearance, outfit: '', puppet }));
+      Object.assign(payload.pages[0], page);
+      return utils.normalizeGeneratedFields(payload, input).fields;
+    };
+    for (const [said, ...want] of [['蝙蝠', 'butterfly', '蝙蝠'], ['蝴蝶', 'butterfly', '蝴蝶'], ['小萤火虫', 'bee', '萤火虫'], ['一条小蛇', 'worm', '蛇'], ['袜子', 'boot', '袜子'], ['外星人', 'monster', '外星人'], ['长颈鹿', undefined, '长颈鹿'], ['男', 'boy', undefined], ['小女孩', 'girl', undefined], ['长条的东西', 'long', undefined], ['没有', undefined, undefined], ['', undefined, undefined], ['rabbit', undefined, undefined]]) {
+      const [{ puppet, being }] = written([['豆豆', said]]).characters; assert.deepEqual([puppet, being], want, said);
+    }
+    const [{ puppet, being }] = written([['海马爷爷', '马', '一只橙黄色的老海马']]).characters; assert.deepEqual([puppet, being], ['seahorse', '海马']);
+
+    const pair = [['豆豆', '蝙蝠'], ['彩彩', '蝴蝶']], who = (...names) => written(pair, { text: '小蝙蝠和小蝴蝶飞来了。', who: names }).pages[0].stage.who;
+    assert.deepEqual([who('小蝙蝠'), who('小蝴蝶'), who('小蝴蝶', '小蝙蝠')], [['豆豆'], ['彩彩'], ['彩彩', '豆豆']], '说「小蝙蝠」就是豆豆，不是彩彩');
+    const passing = written([pair[1]], { text: '一只小蝙蝠从彩彩头上飞过去。', who: ['彩彩', '小蝙蝠'] }); assert.deepEqual(passing.characters.map(({ name, being }) => [name, being]), [['彩彩', '蝴蝶'], ['小蝙蝠', '蝙蝠']], '路过的蝙蝠不是彩彩');
+
+    const draft = { ...makeDraft(), characters: written(pair).characters }, { messages } = utils.buildPicturebookReviseMessages(draft, { targets: ['text'], pageNumbers: [2], instruction: '改第二页' });
+    assert.match(messages[1].content, /"name": "豆豆",[^}]*"being": "蝙蝠"/, '改书的时候，也告诉小蓝豆豆是蝙蝠');
+  });
+
+  test('单子上没有的，小蓝写两样：他本来是什么，照哪个词剪。两样都记下来', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const written = (being, puppet, page = {}) => {
+      const payload = makeStory(10);
+      payload.characters = [{ name: '豆豆', role: '主角', appearance: '圆圆的', outfit: '', being, puppet }, { name: '小雨', role: '配角', appearance: '扎着辫子', outfit: '', being: '女孩', puppet: '女' }];
+      Object.assign(payload.pages[0], page);
+      return utils.normalizeGeneratedFields(payload, input).fields;
+    };
+    for (const [being, said, ...want] of [
+      ['长颈鹿', '鹿', 'deer', '长颈鹿', '鹿'], ['热水袋', '瓶子', 'cup', '热水袋', '瓶子'], ['变色龙', '怪物', 'monster', '变色龙', '怪物'], ['旧毛毯', '方形的东西', 'box', '旧毛毯', undefined], ['犀牛', '犀牛', undefined, '犀牛', undefined],
+      ['猫', '老虎', 'cat', '猫', undefined], ['一只小蝙蝠', '蝴蝶', 'butterfly', '蝙蝠', undefined], ['动物', '兔子', 'rabbit', '兔子', undefined], ['', '蛇', 'worm', '蛇', undefined], ['小男孩', '男', 'boy', undefined, undefined],
+    ]) {
+      const [{ puppet, being: kept, alike }] = written(being, said).characters;
+      assert.deepEqual([puppet, kept, alike], want, `${being}／${said}`);
+    }
+    assert.deepEqual(written('犀牛', '牛', { text: '小犀牛来了。', who: ['小犀牛', '小雨'] }).pages[0].stage.who, ['豆豆', '小雨'], '说「小犀牛」就是豆豆');
+    const { messages } = utils.buildPicturebookGenerateMessages(CUSTOM_INPUT);
+    assert.match(messages[0].content, /"being": "他本来是什么[^"]*长颈鹿[^"]*", "puppet": "剪成什么样，只能照抄【剪成什么样】里的一个词/);
+  });
+
+  test('小蓝交代了每一页谁在、在哪儿、什么时候：对着角色表认，认不得的不记，什么都没说就没有这一项', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const stageOf = (more) => {
+      const payload = makeStory(10);
+      payload.characters = ['星星邮递员', '小熊阿布', '小熊阿乐'].map((name) => ({ name, role: '主角', appearance: '圆圆的', outfit: '' }));
+      Object.assign(payload.pages[0], more);
+      return utils.normalizeGeneratedFields(payload, input).fields.pages[0].stage;
+    };
+    assert.deepEqual(stageOf({ who: ['星星邮递员', '小熊阿布'], place: '树林', time: '夜里' }), { who: ['星星邮递员', '小熊阿布'], place: 'forest', time: 'night' });
+    assert.deepEqual(stageOf({ who: '邮递员、阿布', place: '小院子里', time: '傍晚时分' }), { who: ['星星邮递员', '小熊阿布'], place: 'city', time: 'dusk' }, '写成一句话、少写了几个字，也认');
+    assert.deepEqual(stageOf({ who: ['小熊', '隔壁的叔叔', '星星邮递员', '星星邮递员'], place: '月球背面', time: '下课' }), { who: ['星星邮递员'] }, '「小熊」有两只，分不清；书里没有的人不记');
+    assert.deepEqual(stageOf({ who: [] }), { who: [] }, '说了画面里一个角色也没有');
+    for (const [said, want] of [['屋里', 'room'], ['车厢', 'cabin'], ['船舱里', 'cabin'], ['电影院', undefined], ['剧场里', 'stage'], ['海底', 'deep'], ['池塘边', 'pond'], ['花园', 'meadow'], ['山洞里', 'cave'], ['地洞里', 'cave'], ['泥土下', 'cave'], ['管道里', 'cave']]) assert.equal(stageOf({ place: said })?.place, want, said);
+    assert.equal(stageOf({}), undefined);
+    assert.equal('stage' in utils.normalizeGeneratedFields(makeStory(10), input).fields.pages[0], false);
+  });
+
+  test('正文写着写着才来的人，小蓝在最后补上：排在角色表最后面，也写进他露面的那一页；没露面的不添', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT), payload = makeStory(10);
+    payload.characters = [{ name: '阿布', role: '主角', appearance: '一本旧书', outfit: '' }];
+    payload.pages.forEach((page) => Object.assign(page, { text: '阿布慢慢往前走。', who: ['阿布'], place: '树林', time: '白天' }));
+    payload.pages[3].text = '一只蝴蝶停在阿布身上，问：“你要去哪儿？”';
+    payload.pages[4].text = '阿布说：“我想去找小鹿。”';
+    payload.newCharacters = [['蝴蝶', '蝴蝶'], ['小鹿', '鹿']].map(([name, puppet]) => ({ name, role: '配角', appearance: '黄黄的', outfit: '', puppet }));
+    const { fields } = utils.normalizeGeneratedFields(payload, input);
+    assert.deepEqual(fields.characters.map(({ name, puppet }) => [name, puppet]), [['阿布', undefined], ['蝴蝶', 'butterfly']], '小鹿只在话里提到，没有来');
+    assert.deepEqual([2, 3, 4].map((i) => fields.pages[i].stage.who), [['阿布'], ['阿布', '蝴蝶'], ['阿布']]);
+  });
+
+  test('只出来一下的小动物，小蓝只写在那一页的 who 里：字里真有他、听名字就知道是什么的，也请进角色表', () => {
+    const input = utils.normalizeFormInput(CUSTOM_INPUT);
+    const write = (table, pages) => {
+      const payload = makeStory(10);
+      payload.characters = table.map(([name, puppet]) => ({ name, role: '主角', appearance: '圆圆的', outfit: '', puppet }));
+      payload.pages.forEach((page, i) => Object.assign(page, { text: '小乌云慢慢往前飘。', who: ['小乌云'] }, pages[i]));
+      const { characters, pages: [first, second] } = utils.normalizeGeneratedFields(payload, input).fields;
+      return { names: characters.map(({ name }) => name).join('、'), who: [first, second].map(({ stage }) => stage.who.join('、')), last: characters.at(-1) };
+    };
+    const cloud = [['小乌云', '云']];
+    const ran = write(cloud, [{ text: '小乌云飘过草地，小兔子赶紧躲进洞里。', who: ['小乌云', '小兔子'] }, { text: '小鱼也沉到水底去了，小乌云想：“小兔子为什么躲着我？”', who: ['小乌云', '鱼'] }]);
+    assert.deepEqual([ran.names, ran.who, ran.last.puppet], ['小乌云、小兔子、小鱼', ['小乌云、小兔子', '小乌云、小鱼'], 'fish']);
+    for (const [said, text, why] of [
+      ['蝴蝶', '小乌云飘过草地。', '只画在边上，字里没有'], ['小兔子', '小乌云说：“小兔子，别怕。”', '只在话里叫到'],
+      ['小兔子们', '小兔子们都躲进洞里。', '一群'], ['妈妈', '妈妈抬头看了看天。', '是人，不知道长什么样'], ['麻雀', '麻雀飞走了。', '单子上没有'],
+    ]) assert.equal(write(cloud, [{ text, who: ['小乌云', said] }]).names, '小乌云', why);
+    const frog = write([...cloud, ['阿豆', '青蛙']], [{ text: '小乌云飘过池塘，小青蛙跳进了水里。', who: ['小乌云', '小青蛙'] }]);
+    assert.deepEqual([frog.names, frog.who[0]], ['小乌云、阿豆', '小乌云、阿豆'], '书里正好只有一只青蛙，说的就是它');
+    const full = Array.from({ length: 5 }, (_, i) => [`小树${i + 1}号`, '树']);
+    assert.equal(write([...cloud, ...full], [{ text: '小兔子躲进洞里。', who: ['小兔子'] }]).names.split('、').length, 6, '满了六个，不再添');
+  });
+
   test('normalizeGeneratedFields 规范化、截断、回退与失败', () => {
     const input = utils.normalizeFormInput(CUSTOM_INPUT);
     const payload = makeStory(10);
@@ -752,7 +870,7 @@ describe('绘本工具函数：applyScopedRevision 与摘要', () => {
   });
 
   test('text-only / interior-only 权限隔离', () => {
-    const base = makeDraft();
+    const base = drawn(makeDraft());
     const textOnly = utils.applyScopedRevision(
       base,
       {
@@ -820,8 +938,71 @@ describe('绘本工具函数：applyScopedRevision 与摘要', () => {
     assert.equal(interiorOnly.draft.pages[2].placeholderColor, base.pages[2].placeholderColor);
   });
 
+  test('还没有插画的页：文字改了，画面描述跟着改；文字没改的、画好的页不动', () => {
+    const draft = makeDraft();
+    const base = { ...draft, pages: draft.pages.map((page, index) => (index === 2 ? drawn(draft).pages[2] : page)) };
+    const patch = {
+      pages: [
+        { pageNumber: 1, text: base.pages[0].text, visualDescription: '文字没改，画面也不该改' },
+        { pageNumber: 2, text: '小星掉进了雪堆里。', visualDescription: '雪地里，小星只露出两只耳朵。', mood: '不该改氛围' },
+        { pageNumber: 3, text: '小星爬了出来。', visualDescription: '画好了，不该改' },
+      ],
+    };
+    const { draft: next, changedParts } = utils.applyScopedRevision(base, patch, { targets: ['text'], pageNumbers: [1, 2, 3], instruction: '改前三页的文字' });
+    assert.deepEqual(changedParts, ['pages[2].text', 'pages[2].visualDescription', 'pages[3].text']);
+    assert.equal(next.pages[1].visualDescription, '雪地里，小星只露出两只耳朵。');
+    assert.equal(next.pages[1].mood, base.pages[1].mood);
+    assert.deepEqual([next.pages[0], next.pages[2].visualDescription], [base.pages[0], base.pages[2].visualDescription]);
+
+    // 谁在画面里、在哪儿，跟着新画面走：这次没交代的，旧的也不留；没改画面的页原样
+    const noted = { ...base, characters: [{ name: '小星', role: '主角', appearance: '星星', outfit: '' }], pages: base.pages.map((page) => ({ ...page, stage: { who: ['小星'], place: 'room', time: 'day' } })) };
+    const change = (more) => utils.applyScopedRevision(noted, { pages: [{ pageNumber: 2, text: '小星掉进了雪堆里。', visualDescription: '雪地里，小星只露出两只耳朵。', ...more }] }, { targets: ['text'], pageNumbers: [2], instruction: '改第二页' }).draft.pages;
+    assert.deepEqual(change({ who: ['小星'], place: '雪地', time: '夜里' })[1].stage, { who: ['小星'], place: 'snow', time: 'night' });
+    assert.equal('stage' in change({})[1], false);
+    assert.deepEqual(change({})[0].stage, noted.pages[0].stage);
+    const shown = utils.buildPicturebookReviseMessages(noted, { targets: ['text'], pageNumbers: [2], instruction: '改第二页' }).messages[1].content;
+    assert.ok(shown.includes('"place": "屋里"') && shown.includes('"time": "白天"') && !/"stage"|"room"|"puppet": "[a-z]/.test(shown), '给小蓝看的还是它自己的词');
+
+    const asks = (book, scope) => /第 ([\d、]+) 页还没有插画/.exec(utils.buildPicturebookReviseMessages(book, { instruction: '改一下', ...scope }).messages[1].content)?.[1];
+    assert.equal(asks(base, { targets: ['text'], pageNumbers: [2, 3] }), '2');
+    assert.equal(asks(base, { targets: ['text', 'interior'], pageNumbers: [2] }), '2');
+    assert.equal(asks(base, { targets: ['text'], pageNumbers: [] }), '1、2、4、5、6、7、8、9、10', '没说哪一页：除了画好的第 3 页都算');
+    assert.equal(asks(base, { targets: ['interior'], pageNumbers: [2] }), undefined);
+    assert.equal(asks(drawn(draft), { targets: ['text'], pageNumbers: [2] }), undefined);
+  });
+
+  test('改出来的画面里来了新的人：添在角色表最后面，原来的一个不动；没真的来、本来就有、放不下的都不添', () => {
+    const [star, bean] = [{ name: '小星', role: '主角', appearance: '星星', outfit: '' }, { name: '阿豆', role: '配角', appearance: '灰色小老鼠', outfit: '' }];
+    const cat = { name: '小猫', role: '配角', appearance: '橘色小猫', outfit: '黄雨衣', puppet: '猫' };
+    const base = { ...makeDraft(), characters: [star, bean] };
+    const scope = { targets: ['text'], pageNumbers: [2], instruction: '改第二页' };
+    const rain = { pageNumber: 2, text: '下雨了，一只小猫撑着伞走过来。', visualDescription: '雨里，小猫把伞举到小星头上。', who: ['小星', '小猫'] };
+    const change = (newCharacters, page = {}, book = base) => utils.applyScopedRevision(book, { pages: [{ ...rain, ...page }], newCharacters }, scope);
+    const names = ({ draft }) => draft.characters.map(({ name }) => name).join('、');
+
+    const { draft, changedParts } = change([cat]);
+    assert.deepEqual(draft.characters, [star, bean, { ...cat, puppet: 'cat', being: '猫' }], '第 3 课按位置认人，新来的只能排在后面');
+    assert.deepEqual(draft.pages[1].stage.who, ['小星', '小猫']);
+    assert.deepEqual(changedParts, ['pages[2].text', 'pages[2].visualDescription', 'characters[小猫]']);
+    assert.equal(utils.buildReviseSummary(draft, changedParts), `已修改第2页文字、第2页画面描述、角色表（添了小猫），把《${draft.title}》更新为第 2 版！`);
+
+    assert.equal(names(change([{ ...cat, name: '小狗', puppet: '狗' }], { text: '下雨了，小星撑开了伞。', who: ['小星'] })), '小星、阿豆', '字里、画面里都没有他');
+    assert.deepEqual(change([]).draft.characters.at(-1), { name: '小猫', role: '配角', appearance: '路过的小猫', outfit: '', puppet: 'cat', being: '猫' }, '小蓝忘了把他添进角色表，可是 who 里有、字里也有');
+    assert.equal(names(change([{ ...cat, name: '小老鼠阿豆' }, { ...cat, name: '小星' }], { who: ['小星', '小老鼠阿豆'] })), '小星、阿豆', '本来就有');
+    assert.equal(names(change([{ ...cat, name: '小星妈妈' }, { ...cat, name: '小星妈妈' }], { who: ['小星', '小星妈妈'] })), '小星、阿豆、小星妈妈', '妈妈是另一个人，写了两遍也只添一个');
+    const crowd = (length) => ({ ...base, characters: Array.from({ length }, (_, i) => ({ ...star, name: `角色${i + 1}号` })) });
+    assert.equal(change([cat], {}, crowd(6)).draft.characters.at(-1).name, '小猫', '写书时最多六个，学生改书时要添的人还得进得来');
+    assert.equal(change([cat], {}, crowd(8)).draft.characters.length, 8, '第 3 课一部片子最多认八个');
+    assert.equal(names(change([cat], {}, { ...drawn(makeDraft()), characters: [star, bean] })), '小星、阿豆', '画好了的页，画上没有他');
+    assert.equal(names(change([cat], { text: base.pages[1].text })), '小星、阿豆', '字没改，画面不换，谁也没来');
+
+    const asked = (book) => utils.buildPicturebookReviseMessages(book, scope).messages[1].content.includes('就在 newCharacters 里把他写上');
+    assert.deepEqual([asked(base), asked(drawn(makeDraft()))], [true, false]);
+    assert.match(utils.buildPicturebookGenerateMessages(base.input).messages[1].content, /哪怕只出场一页，也要写进 characters/);
+  });
+
   test('未指定页码时：text 可改全部页的 text/sceneTitle，interior 不改任何页', () => {
-    const base = makeDraft();
+    const base = drawn(makeDraft());
     const patch = {
       pages: [1, 2, 3, 4].map((pageNumber) => ({
         pageNumber,
@@ -1239,6 +1420,36 @@ describe('绘本 HTML 渲染器', () => {
     // 非法占位颜色不得进入 fill 属性，统一使用安全色板
     assert.ok(!/fill="[^"]*url\(/i.test(html));
     assert.ok(!/fill="[^"]*;/i.test(html));
+  });
+
+  test('画好的书不留边：插画顶着书页铺满，字多的书把印字的地方加高', () => {
+    const art = 'data:image/png;base64,iVBORw0KGgo=';
+    const cssOf = (texts) => {
+      const draft = makeDraft({ isPlaceholderArt: false, imageGenerationState: 'complete', coverImage: { dataUri: art }, backCoverImage: { dataUri: art } });
+      draft.pages = draft.pages.map((page, i) => ({ ...page, text: texts[i] ?? texts[0], imageDataUri: art, imageStatus: 'ready' }));
+      const html = renderPicturebookHtml(draft);
+      assert.equal((html.match(/<img class="art"/g) || []).length, draft.pages.length + 2);
+      return /<style>([\s\S]*?)<\/style>/.exec(html)[1];
+    };
+    const css = cssOf(['我有一个小小的愿望：飞到花丛里。']);
+    const rulesOf = (name) => {
+      const bodies = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, selector]) => selector.split(',').some((part) => part.trim().endsWith(name))).map(([, , body]) => body);
+      assert.ok(bodies.length > 0, `样式里没有 ${name}`);
+      return bodies.join(';');
+    };
+    for (const frame of ['.cover-art-frame', '.story-art-frame', '.back-art-frame']) {
+      assert.doesNotMatch(rulesOf(frame), /padding|margin|border/, `${frame} 四周又留边了`);
+    }
+    assert.match(rulesOf('.art'), /width:100%;height:100%;object-fit:cover/);
+    assert.doesNotMatch(rulesOf('.art'), /contain|padding|margin|border/);
+    // 页码排在字的后面，不再浮在字上面
+    assert.doesNotMatch(rulesOf('.folio'), /absolute/);
+
+    const tall = (texts) => Number(/--tall:([\d.]+)/.exec(cssOf(texts))[1]);
+    assert.equal(tall(['小龙说：你好！']), 1.25);
+    const three = ['小龙说：你好！', Array(3).fill('豆豆嗡嗡地绕着小龙转了整整三大圈，说：“那我陪你一起去找，好不好呀？”').join('\n')];
+    assert.ok(tall(three) > 1.25 && tall(three) < 1.46, '只要有一页字多，整本书都加高');
+    assert.equal(tall(['从前有一条小龙。'.repeat(200)]), 1.46);
   });
 });
 
@@ -2261,7 +2472,7 @@ describe('DeepSeek 测试服务与前端 agent 集成', () => {
   test('revise 端到端：严格范围应用、越权忽略、摘要与日志', async (t) => {
     const logDir = makeLogDir();
     t.after(() => fs.rmSync(logDir, { recursive: true, force: true }));
-    const baseDraft = makeDraft();
+    const baseDraft = drawn(makeDraft());
     const baseSnapshot = clone(baseDraft);
     let patchPayload = {
       title: '不该改的书名',
@@ -2450,6 +2661,14 @@ describe('DeepSeek 测试服务与前端 agent 集成', () => {
     assert.match(revDead.error, /[\u4e00-\u9fff]/);
     assert.equal(await probePicturebookHealth(dead, 400), null);
     assert.equal(DEFAULT_PICTUREBOOK_ENDPOINT, 'http://127.0.0.1:4180');
+    // 自己电脑上（开发、双击离线版）找本机的 4180；网站放到服务器上，就找同一个地址
+    for (const [page, address] of [
+      ['http://localhost:5173/#lesson3', 'http://127.0.0.1:4180'],
+      ['http://127.0.0.1:5310/', 'http://127.0.0.1:4180'],
+      ['file:///D:/starry/index.html', 'http://127.0.0.1:4180'],
+      ['https://starry.example/#lesson2-studio', 'https://starry.example'],
+      ['http://192.0.2.7:8080/', 'http://192.0.2.7:8080'],
+    ]) assert.equal(agentAddress(new URL(page)), address, page);
 
     // 超时：上游挂起，生成服务很快超时
     const hang = await startStub(() => ({ hang: true }));

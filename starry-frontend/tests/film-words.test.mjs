@@ -4,7 +4,7 @@
  */
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ACTIONS, describeBeat, directSegment, hear, normalizeFilmScript, reviseSegmentLocally, FILM_JOB_SCHEMA } from '../src/lib/animation/film-script.mjs';
+import { ACTIONS, actedSpots, actedWords, describeBeat, directSegment, halvesOf, hear, normalizeFilmScript, reviseSegmentLocally, turnOf, turnOver, FILM_JOB_SCHEMA } from '../src/lib/animation/film-script.mjs';
 
 const CAST = [
   { id: 'bear', name: '小熊', kind: 'character', aliases: ['熊'] },
@@ -136,8 +136,10 @@ const TABLE = `
 橘橘撞到了大树 = car:run>tree「撞到了大树」
 橘橘撞到了石头 = car:run「撞了上去」
 小熊跳到左边 = bear:hop>left
-小熊跳到石头上 = bear:jump
-小熊站在门口 = bear:hold
+小熊跳到石头上 = bear:jump「跳到石头上」
+小熊站在门口 = bear:hold「站在门口」
+小熊跑过小桥 = bear:run「跑过小桥」
+小熊走到了河边 = bear:walk「走到了河边」
 小熊把皮球递给小兔 = bear:lean「递给小兔」 ball:fly>bunny
 小熊送给小兔一个皮球 = bear:lean「送给小兔」 ball:fly>bunny
 大树慢慢张开了 = tree:sway「张开」
@@ -191,7 +193,7 @@ const TABLE = `
 小熊回家了 = bear:walk「回家」
 小熊跑回家 = bear:run>home
 小熊骑着自行车去上学 = bear:walk「骑着自行车」
-小熊守在门口 = bear:hold
+小熊守在门口 = bear:hold「守在门口」
 小兔跃出水面 = bunny:jump「跃出水面」
 小熊爬上山顶 = bear:walk>up「爬上山顶」
 小熊和小兔手拉手走下山 = bear:sway「手拉手」 bunny:sway「手拉手」 bear:walk>down「走下山」 bunny:walk>down「走下山」
@@ -227,6 +229,23 @@ const TABLE = `
 小熊挠挠头 = bear:look「挠挠头」
 小熊从书里飞了出来 = bear:enter「飞出来」
 小熊从左边跑出来 = bear:enter<left
+小熊低头找东西 = bear:look「低头找东西」
+小熊找来一根绳子 = bear:lean「找来一根绳子」
+小熊深深地吸了一口气 = bear:stretch「深吸一口气」
+小熊推开门 = bear:lean「推开门」
+小熊摇了摇头 = bear:refuse
+小熊和小兔玩游戏 =
+小熊的心跳得好快 =
+小熊滑稽地笑了 = bear:laugh 气氛:funny
+小熊坐在摇椅上 = bear:sit「坐下」
+小熊摸摸圆滚滚的肚子 = bear:lean「摸摸圆滚滚的肚子」
+小熊端来滚烫的汤 = bear:lean「端来滚烫的汤」
+小熊吃力地搬起箱子 = bear:lean「搬起箱子」
+小熊许下了一个愿望 = bear:sleep「许愿」
+小熊画了一幅画 = bear:lean「画画」
+小熊讲了一个有趣的故事 = bear:talk「讲故事」 气氛:funny
+小熊披上外套，背上书包 = bear:lean「披上外套」 bear:lean「背上书包」
+小星星落到大树上 = star:fly>tree
 `
   .trim()
   .split('\n')
@@ -270,6 +289,115 @@ test('从哪边出画、从哪边进来，听得懂，剧本也写得顺', () =>
       const [again] = hear(line({ actor, action, to }), CAST).beats;
       assert.deepEqual([again?.action, again?.to], [action, to], line({ actor, action, to }));
     }
+});
+
+test('走出画面以后还有他的戏，又没写他回来：停在画面边上，不然演了也看不见', () => {
+  const segment = { segmentId: 'seg2', order: 2, approxSec: 6, cast: CAST };
+  const acts = (beats, actor) => beats.filter((beat) => beat.actor === actor && !beat.extra).map(({ action, to }) => (to ? `${action}>${to}` : action));
+  const plays = (studentIdea) => directSegment({ ...segment, studentIdea }).beats;
+
+  /* 照着说的话排 */
+  assert.deepEqual(acts(plays('小熊跑走了，再摔倒'), 'bear'), ['run>right', 'fall']);
+  assert.deepEqual(acts(plays('橘橘开出画面，橘橘按喇叭'), 'car'), ['drive>right', 'talk']);
+  assert.deepEqual(acts(plays('小熊跑出画面，小熊又跑回来，挥挥手'), 'bear'), ['run>out-right', 'run>home', 'wave'], '说了回来的，就让他先出去');
+  assert.deepEqual(acts(plays('小熊跑走了，小兔挥挥手'), 'bear'), ['exit>out-right'], '后面没有他的戏，走了就走了');
+
+  /* 改一处：先演完再走；说了「最后」，就不走了 */
+  const base = directSegment({ ...segment, studentIdea: '小熊点点头，小熊跑走了' });
+  assert.deepEqual(acts(reviseSegmentLocally(segment, base, '小熊转个圈').beats, 'bear'), ['nod', 'spin', 'exit>out-right']);
+  assert.deepEqual(acts(reviseSegmentLocally(segment, base, '最后小熊挥挥手').beats, 'bear'), ['nod', 'run>right', 'wave']);
+
+  /* 模型写漏了：飞出画面以后又让他看月亮 */
+  const job = { schema: FILM_JOB_SCHEMA, segments: [{ ...segment, segmentId: 'seg1', order: 1, title: '一', studentIdea: '小星星飞出来，一起看月亮', sourceText: '' }] };
+  const written = (...beats) => normalizeFilmScript({ segments: [{ segmentId: 'seg1', beats }] }, job).script.segments[0].beats;
+  assert.deepEqual(acts(written({ actor: 'star', action: 'fly', to: 'out-up', start: 1, seconds: 1.6 }, { actor: 'star', action: 'look', start: 4, seconds: 1.2 }), 'star'), ['fly>up', 'look']);
+  assert.deepEqual(acts(written({ actor: 'star', action: 'fly', to: 'out-up', start: 1, seconds: 1.6 }, { actor: 'star', action: 'spin', start: 1.4, seconds: 1 }), 'star'), ['fly>out-up', 'spin'], '一边飞走一边转圈，看得见');
+  assert.deepEqual(acts(written({ actor: 'car', action: 'exit', start: 0.4, seconds: 1.6 }, { actor: 'car', action: 'enter', from: 'left', start: 3, seconds: 1.2 }), 'car'), ['exit', 'enter']);
+});
+
+test('说出口的话写成「说……」，别的原词照写', () => {
+  const line = (say, more) => describeBeat({ actor: 'bear', action: 'talk', times: 1, amount: 'medium', pace: 'normal', say, ...more }, { cast: CAST });
+  assert.equal(line('对不起', { pace: 'slow' }), '小熊慢慢说「对不起」');
+  assert.equal(line('没关系', { amount: 'small' }), '小熊小声说「没关系」');
+  assert.equal(line('我来帮你'), '小熊说「我来帮你」');
+  for (const say of ['说对不起', '许愿', '肚子咕咕叫', '唱歌', '打招呼']) assert.equal(line(say), `小熊${say}`);
+});
+
+test('有人就叫「小雨」「星星」「抱抱」「开心」：说到他，天上不下雨、不冒星星，也不多做动作；真说下小雨了，还是下', () => {
+  const heard = (text, ...cast) => hear(text, cast.map((name, index) => ({ id: `c${index + 1}`, name, kind: 'character', aliases: [] })));
+  for (const name of ['小雨', '小雪', '雪花', '星星', '泡泡', '彩虹', '闪闪', '音符', '萤火虫', '抱抱', '拍拍', '贴贴', '开心', '看看', '笑笑', '跳跳', '蹦蹦跳跳']) {
+    const { beats, effects } = heard(`${name}跳一下，和小熊一起笑`, name, '小熊');
+    assert.deepEqual([beats[0].actor, beats[0].action, effects], ['c1', 'jump', []], name);
+  }
+  const effects = (text, ...cast) => heard(text, ...cast).effects.map(({ type }) => type).join(' ');
+  for (const text of ['小雨跑过来，下小雨了', '下起了小雨，小雨撑开伞', '天上下着小雨，小雨坐下', '小雨跳一下，下起大雨']) assert.equal(effects(text, '小雨'), 'rain', text);
+  assert.equal(effects('下起了小雪，小雪笑了', '小雪'), 'snow'); assert.equal(effects('小雨跳一下，下起大雪', '小雨'), 'snow');
+  assert.equal(hear('彩虹出来了', [{ id: 'bow', name: '彩虹', kind: 'thing', aliases: [] }]).effects[0]?.type, 'rainbow', '天上的彩虹不是人，说到它就是要彩虹');
+});
+
+test('挑字幕用的词：原文里写着台上正演的动作的那几个', () => {
+  const text = '花丛到了！小鸟从花里飞出来，围着我转了三圈，然后开心地落在我的鼻子上。小熊睡着了。';
+  assert.deepEqual(actedWords(text, [{ actor: 'star', action: 'enter' }, { actor: 'star', action: 'spin', times: 3 }]), ['飞出来', '转']);
+  assert.deepEqual(actedWords(text, [{ actor: 'bear', action: 'sleep', say: '呼呼大睡' }, { actor: 'bunny', action: 'spin', extra: true }]), ['睡着', '呼呼大睡'], '小蓝自己补的动作不算');
+  assert.deepEqual(actedWords('', []), []);
+  /* 字幕按位置挑：「纸飞机」的「飞」、名字里的「跳跳」不是在演 */
+  const flown = '小兔跳跳坐上纸飞机。\n纸飞机带着他，慢慢飞回了家。';
+  const spots = actedSpots(flown, [{ actor: 'bunny', action: 'fly' }, { actor: 'bunny', action: 'jump' }], ['跳跳']), bare = flown.replace(/\s+/g, '');
+  assert.deepEqual(spots.map(([from, to]) => bare.slice(from, to)), ['飞回'.slice(0, spots[0][1] - spots[0][0])]);
+  assert.equal(spots[0][0], bare.lastIndexOf('飞'));
+});
+
+test('两页不在一处，演到第几秒换景：后一页的事一开始就换，听不出来按字数分，两边都留够说一句话的工夫', () => {
+  const pages = (first, second) => [`${first}\n${second}`, first.length], script = (seconds, beats, effects = []) => ({ seconds, beats: beats.map(([start, actor, action, to]) => ({ start, actor, action, seconds: 1, ...(to ? { to } : {}) })), effects: effects.map(([type, start, long, at = 'all']) => ({ type, start, seconds: long, at })) });
+  const [rainbow, from] = pages('小熊和小兔躲在屋里，外面下起了大雨。', '雨停了，天边挂起彩虹，小熊跑上山坡。');
+  assert.equal(turnOf(rainbow, from, script(6, [[0.4, 'bear', 'shake'], [3, 'bear', 'run']])), 2.9, '一跑出去就换');
+  assert.equal(turnOf(rainbow, from, script(6, [[0.4, 'bear', 'shake']], [['rainbow', 2.6, 3]])), 2.5, '彩虹一出来就换');
+  assert.equal(turnOf(rainbow, from, script(6, [[0.4, 'bear', 'run'], [5.4, 'bear', 'run']])), 2.1, '太早，留够说一句话的工夫');
+  assert.equal(turnOf(rainbow, from, script(6, [[5.6, 'bear', 'run']])), 3.9, '太晚也不行');
+  const [dull, half] = pages('一二三四五六七八九十。', '一二三四五六七八九十。');
+  assert.equal(turnOf(dull, half, script(6, [])), 3); assert.equal(turnOf(dull, half, script(6, [[2.5, 'bunny', 'look']]), [], [['bear'], ['bear', 'bunny']]), 2.4, '只在后一页才有的人一动，就是后一页了');
+  const only = (...beats) => turnOf(dull, half, script(6, beats), [], [['bear', 'bunny'], ['bunny']], ['bear']);
+  assert.equal(only([3.2, 'bear', 'shake']), 3.8, '只在前一页的人还在演，等他演完');
+  assert.equal(only([5.2, 'bear', 'shake']), 3, '太晚了，等不了');
+});
+
+test('换景的时候，雨和彩虹跟着换，人也跟着换；剧本里还有他的戏就留着，没画全的不算', () => {
+  const text = '小熊下雨天躲在屋里。小兔也来了。\n小熊跑到海边，天上有彩虹。', from = 16, who = [['bear', 'bunny'], ['bear', 'star']];
+  const over = (beats, effects, seen = who, story = text) => turnOver(story, from, 3, { seconds: 6, beats: beats.map(([start, actor, action, to]) => ({ start, actor, action, ...(to ? { to } : {}) })), effects: effects.map(([type, start, seconds, at = 'all']) => ({ type, start, seconds, at })) }, { who: seen });
+  const times = ({ effects }) => effects.map(({ type, start, seconds }) => `${type} ${start}+${seconds}`).join(' ');
+  assert.equal(times(over([], [['rain', 0.5, 4], ['rainbow', 2.4, 2], ['hearts', 2, 2]])), 'rain 0.5+2.5 rainbow 3+1.4 hearts 2+2', '雨停在屋里，彩虹等到了外面再来');
+  assert.equal(times(over([], [['rain', 0, 6]])), 'rain 0+6', '从头下到尾的，是有意的');
+  assert.equal(times(over([], [['stars', 0, 6]], who, '小熊看着天上的星星，看了好久。\n天亮了，小熊笑了。')), 'stars 0+3', '天亮了，星星就不闪了');
+  assert.equal(times(over([], [['rain', 2.9, 1]])), '', '只剩一眨眼的，不要了');
+  assert.deepEqual([over([], []).gone, over([], []).came], [['bunny'], ['star']]);
+  assert.deepEqual(over([[4, 'bunny', 'talk']], []).gone, undefined, '后来还有他的戏'); assert.deepEqual(over([[4, 'bear', 'wave', 'bunny']], []).gone, undefined, '还在和他打招呼'); assert.deepEqual(over([], [['hearts', 4, 1, 'bunny']]).gone, undefined);
+  assert.deepEqual(over([[1, 'star', 'glow']], []).came, undefined, '前面就有他的戏'); assert.deepEqual(over([[1, 'bear', 'run', 'star']], []).came, ['star'], '朝他跑过去：跑到了，正好换景');
+  assert.deepEqual(over([], [], [['bear', 'bunny'], ['bear']], text.replace('小熊跑到', '他们跑到')).gone, undefined, '说的是「他们」，画里只有一个：没画全');
+  for (const seen of [null, [[], ['bear']], [['bear'], []]]) assert.deepEqual(Object.keys(over([], [], seen)), ['effects']);
+  assert.deepEqual(Object.keys(turnOver(text, from, 3, { seconds: 6, beats: [] })), ['effects']);
+  const [girl, thing] = ['character', 'thing'].map((kind) => [{ id: 'c1', name: '小雨', kind, aliases: [] }]), indoors = '小雨躲在屋里。\n外面下起了大雨。', rain = { seconds: 6, beats: [], effects: [{ type: 'rain', start: 1, seconds: 4 }] };
+  assert.equal(times(turnOver(indoors, 7, 3, rain, {}, girl)), 'rain 3+2', '「小雨」是人，雨写在后一页，换了景才下'); assert.equal(times(turnOver(indoors, 7, 3, rain, {}, thing)), 'rain 1+4');
+  assert.equal(turnOf(indoors, 7, { seconds: 6, beats: [], effects: [{ type: 'rain', start: 3.4, seconds: 2 }] }, girl), 3.3, '雨一下就换景');
+  assert.deepEqual(halvesOf(text, from, { who }), { first: ['bunny'], last: ['star'] }); assert.deepEqual(halvesOf(text, from), { first: [], last: [] });
+  /* 小蓝给旁边的人配的小反应：他不在那一处，就挪到他在的那半段；挪不下就不演了 */
+  const react = (beats, more = {}) => { const { gone, came, beats: moved = beats } = turnOver(text, from, 3, { seconds: 6, beats }, { who, ...more }); return [gone, came, moved.map(({ actor, start }) => `${actor} ${start}`).join(' ')]; };
+  const nod = (actor, start, more) => ({ actor, action: 'nod', start, seconds: 1, amount: 'small', ...more });
+  assert.deepEqual(react([nod('bunny', 4)]), [['bunny'], ['star'], 'bunny 1.8']);
+  assert.deepEqual(react([nod('bunny', 1.5, { amount: 'medium' }), nod('bunny', 4)]), [['bunny'], ['star'], 'bunny 1.5'], '那时候他正忙着');
+  assert.deepEqual(react([nod('star', 1), nod('bear', 1)]), [['bunny'], ['star'], 'star 3.4 bear 1']);
+  assert.deepEqual(react([nod('star', 2.8)]), [['bunny'], ['star'], 'star 2.8'], '刚好在换景的时候开始，就照演');
+  assert.deepEqual(react([nod('bunny', 4, { extra: true, amount: 'medium' })])[0], ['bunny'], '电脑补的也一样');
+  for (const more of [{ amount: 'medium' }, { say: '挥挥手' }, { action: 'walk', to: 'bear' }]) assert.deepEqual(react([nod('bunny', 4, more)]), [undefined, ['star'], 'bunny 4'], '真的有他的戏，就在');
+  assert.equal(react([nod('bunny', 4)], { same: true })[0], undefined, '还在原处，看一眼也算在场：天黑了，邮筒还立在那儿');
+  /* 台上的东西：灯留在屋里，气球到了外面才拿出来；人没交代清楚的时候，东西照样换；剧本里那时候还用着它，就还在 */
+  const things = (beats, effects = []) => { const { gone, came } = turnOver(text, from, 3, { seconds: 6, beats, effects }, { what: [['p_lamp'], ['p_balloon']] }); return [gone, came]; };
+  assert.deepEqual(things([]), [['p_lamp'], ['p_balloon']]);
+  assert.deepEqual(things([], [{ type: 'light', start: 4, seconds: 1, at: 'p_lamp' }]), [undefined, ['p_balloon']]); assert.deepEqual(things([{ actor: 'p_balloon', action: 'float', start: 1 }]), [['p_lamp'], undefined]);
+  /* 还在原处，只是天亮了：奶奶不在画里、字里也没提她，就是走了；两页各画一个人，是特写，两个都在 */
+  const night = (second, seen) => { const { gone, came } = turnOver(`夜里，小熊睡着了。\n${second}`, 9, 3, { seconds: 6, beats: [] }, { who: seen, same: true }, CAST); return [gone, came]; };
+  assert.deepEqual(night('天亮了，小熊醒了。', [['bear', 'bunny'], ['bear']]), [['bunny'], undefined]);
+  assert.deepEqual(night('天亮了，小熊醒了，兔子还在睡。', [['bear', 'bunny'], ['bear']]), [undefined, undefined]);
+  assert.deepEqual(night('天亮了，小兔来了。', [['bear'], ['bunny']]), [undefined, undefined]);
 });
 
 test('跳到最高的时候停一下：停住套在跳里面，直接说、改一处都一样', () => {
@@ -331,6 +459,16 @@ test('模型也可以用原词：只收短短的中文，别的当作没写', ()
   };
   assert.equal(say('蹲下来'), '蹲下来');
   for (const bad of ['sit down', '<b>蹲</b>', '蹲下来，然后又跳起来跑到右边去', '', 7, null]) assert.equal(say(bad), undefined);
+});
+
+test('一直没挪地方就「走回家」等于没动：改成走起来；真的走开过，才走回去', () => {
+  const job = { schema: FILM_JOB_SCHEMA, segments: [{ segmentId: 'seg1', order: 1, title: '一', approxSec: 8, studentIdea: '', sourceText: '小熊和小兔挥手告别，慢慢走回家。', cast: CAST }] };
+  const home = (...beats) => normalizeFilmScript({ segments: [{ segmentId: 'seg1', seconds: 8, beats }] }, job).script.segments[0].beats.filter((beat) => /walk|fly/.test(beat.action)).map(({ actor, to }) => `${actor}→${to ?? '随便'}`).join(' ');
+  const go = (actor, action, start, to) => ({ actor, action, start, seconds: 1.5, ...(to ? { to } : {}) });
+  assert.equal(home(go('bear', 'wave', 0.4), go('bear', 'walk', 2.2, 'home')), 'bear→随便');
+  assert.equal(home(go('bear', 'enter', 0.4), go('bear', 'walk', 2.2, 'home')), 'bear→随便', '刚进场就站在自己的位置上');
+  assert.equal(home(go('bear', 'run', 0.4, 'right'), go('bear', 'walk', 2.2, 'home')), 'bear→home');
+  assert.equal(home(go('bunny', 'run', 0.4, 'right'), go('bear', 'walk', 2.2, 'home')), 'bear→随便', '走开的是小兔，不是小熊');
 });
 
 test('改一处：两个动作都用张望来演时，只动说到的那一个', () => {

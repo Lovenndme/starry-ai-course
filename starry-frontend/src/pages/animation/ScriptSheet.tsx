@@ -1,16 +1,26 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ScriptTrack, type ScriptTrackHandle } from '../../components/ScriptTrack';
-import { ideaText, isStudentIdea, linesOf } from '../../lib/animation/books';
+import { ideaText, linesOf } from '../../lib/animation/books';
 import type { FilmStagePlayer } from '../../lib/animation/engine';
 import type { FilmScript } from '../../lib/animation/film-script.mjs';
+import { isMine, mineCount, preparedCount } from '../../lib/animation/takes';
 import type { FilmProject } from '../../lib/animation/types';
 import type { Studio } from './useStudio';
+
+/** 让聊天栏滚到这一行。只滚这一栏：手机上整页也能滚，别把画面推走 */
+function reveal(row: Element | null | undefined) {
+  const box = row?.closest('.pb-chat');
+  if (!row || !box) return;
+  const [at, view] = [row.getBoundingClientRect(), box.getBoundingClientRect()];
+  const by = at.top < view.top ? at.top - view.top : Math.max(0, Math.min(at.bottom - view.bottom, at.top - view.top));
+  if (by !== 0) box.scrollBy({ top: by, behavior: 'smooth' });
+}
 
 /** 开拍前：5 段想法排成一张整片脚本，哪段都能改。 */
 export function ScriptSheet({ studio }: { studio: Studio }) {
   const project = studio.project as FilmProject;
   const { book, ideas, director } = project;
-  const mine = book.segments.filter((segment) => isStudentIdea(ideas, segment.segmentId)).length;
+  const mine = mineCount(book, ideas);
 
   return (
     <div className="pb-qa-card film-sheet">
@@ -28,7 +38,7 @@ export function ScriptSheet({ studio }: { studio: Studio }) {
               <span>
                 <strong>
                   {segment.title}
-                  {isStudentIdea(ideas, segment.segmentId) && <em>{ideas[segment.segmentId][0] === segment.defaultIdea ? '你改的' : '你写的'}</em>}
+                  {isMine(segment, ideas[segment.segmentId]) && <em>{preparedCount(segment, ideas[segment.segmentId]) > 0 ? '你改的' : '你写的'}</em>}
                 </strong>
                 {ideaText(ideas, segment)}
               </span>
@@ -44,8 +54,8 @@ export function ScriptSheet({ studio }: { studio: Studio }) {
         <input value={director} maxLength={8} onChange={(event) => studio.rename(event.target.value)} />
       </label>
       <div className="pb-qa-actions">
-        <button type="button" className="pb-qa-btn-primary film-go" onClick={studio.generate}>
-          一键生成 30 秒动画
+        <button type="button" className="pb-qa-btn-ghost film-go" onClick={studio.generate}>
+          都满意了，生成动画
         </button>
       </div>
     </div>
@@ -85,7 +95,7 @@ export const LiveScript = forwardRef<LiveScriptHandle, { project: FilmProject; s
   );
 
   useEffect(() => {
-    list.current?.querySelector('[data-on]')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    reveal(list.current?.querySelector('[data-on]'));
   }, [segment]);
 
   return (

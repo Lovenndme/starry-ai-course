@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { directSegment, reviseSegmentLocally, scriptLines } from '../src/lib/animation/film-script.mjs';
+import { directSegment, keepPromise, reviseSegmentLocally, scriptLines } from '../src/lib/animation/film-script.mjs';
 
 /** 「改一处」只动孩子点到的地方。每条用例都写出改完应有的整段剧本，和实际结果逐字段比较。 */
 const beat = (actor, action, start, seconds, more = {}) => ({ actor, action, start, seconds, times: 1, amount: 'medium', pace: 'normal', ...more });
@@ -265,4 +265,61 @@ test('改一处：最长 10 秒，再加就整体压短，一个动作都不丢'
   checkLimits(script);
   assert.equal(script.seconds, 10);
   assert.equal(script.beats.length, RAMP.script.beats.length + 3);
+});
+
+/* ---------- 小蓝改完，再对一遍孩子要的都有了没有 ---------- */
+
+const QUIET = segmentOf([beat('orange', 'talk', 0.4, 1.4), beat('teal', 'look', 1.9, 1.2), beat('orange', 'nod', 3.2, 0.8)], { seconds: 4.5, by: 'ai', note: '原来的' });
+/** 小蓝写回来的：底稿上改几笔 */
+const written = (beats, more = {}) => ({ ...QUIET.script, beats, note: '小蓝说的', ...more });
+const promise = (note, answer) => keepPromise(tell(QUIET), QUIET.script, note, answer);
+const doing = ({ beats }) => beats.filter((item) => !item.extra).map(({ actor, action }) => `${actor}.${action}`);
+
+test('对一遍：小蓝原样交回来，就照孩子的话直接改', () => {
+  for (const [note, act] of [['蓝蓝变大', 'teal.grow'], ['橘橘难过地低下头', 'orange.sad'], ['跳起来', 'orange.jump']]) {
+    const after = promise(note, structuredClone(QUIET.script));
+    assert.ok(doing(after).includes(act), `「${note}」要有 ${act}，现在是 ${doing(after)}`);
+    checkLimits(after);
+  }
+  const same = promise('像棉花糖一样软软的', structuredClone(QUIET.script));
+  assert.deepEqual(same.beats, QUIET.script.beats, '电脑也没听懂，就还是原来的');
+});
+
+test('对一遍：漏了一个动作就补上，先后照孩子说的，别的和小蓝写的一样', () => {
+  const [talk, look, nod] = QUIET.script.beats;
+  const jumps = beat('orange', 'jump', 4.2, 1.4, { times: 3 });
+  const spins = beat('orange', 'spin', 4.2, 1.2);
+  const later = promise('让橘橘先跳三下，再转个圈', written([talk, look, nod, jumps], { seconds: 6 }));
+  assert.deepEqual(doing(later), ['orange.talk', 'teal.look', 'orange.nod', 'orange.jump', 'orange.spin']);
+  assert.ok(at(later, 'orange', 'spin').start >= jumps.start + jumps.seconds, '转圈接在跳的后面');
+  assert.deepEqual(later.beats.slice(0, 4), [talk, look, nod, jumps], '小蓝写好的不动');
+  assert.deepEqual([later.by, later.note], ['ai', '小蓝说的']);
+  checkLimits(later);
+
+  const sooner = promise('让橘橘先跳三下，再转个圈', written([talk, look, nod, spins], { seconds: 6 }));
+  assert.deepEqual(doing(sooner), ['orange.talk', 'teal.look', 'orange.nod', 'orange.jump', 'orange.spin']);
+  assert.ok(at(sooner, 'orange', 'spin').start >= at(sooner, 'orange', 'jump').start + at(sooner, 'orange', 'jump').seconds, '跳插在转圈前面');
+  checkLimits(sooner);
+});
+
+test('对一遍：叫蓝蓝挥手，小蓝写成橘橘挥手，不算照做', () => {
+  const after = promise('蓝蓝挥挥手', written([...QUIET.script.beats, beat('orange', 'wave', 4.2, 1.5)], { seconds: 6 }));
+  assert.ok(doing(after).includes('teal.wave'), doing(after).join(' '));
+});
+
+test('对一遍：照做了的一个字都不动', () => {
+  const [talk, look, nod] = QUIET.script.beats;
+  const answers = [
+    ['橘橘先害怕得发抖，后来高兴地跳起来', [beat('orange', 'shake', 0.4, 0.9), talk, look, beat('orange', 'jump', 4.2, 0.9)]], // 「高兴地」是怎么跳，不是另一个动作
+    ['最后橘橘对着大家鞠躬', [talk, look, nod, beat('orange', 'lean', 4.2, 1, { say: '鞠躬' })]],
+    ['大家一起跳起来', [talk, look, nod, beat('orange', 'jump', 4.2, 0.9), beat('teal', 'jump', 4.2, 0.9)]],
+    ['把第一个动作改成跳', [beat('orange', 'jump', 0.4, 0.9), look, nod]],
+    ['不要点头', [talk, look]],
+  ];
+  for (const [note, beats] of answers) {
+    const answer = written(beats, { seconds: 6 });
+    assert.equal(promise(note, answer), answer, note);
+  }
+  const petals = written(QUIET.script.beats, { effects: [{ type: 'confetti', start: 1, seconds: 2 }] });
+  assert.equal(promise('终点线飘下来', petals), petals, '东西飘下来，小蓝用效果演也算');
 });

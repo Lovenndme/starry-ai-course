@@ -14,10 +14,11 @@ import type {
   PicturebookReviseScope,
   PicturebookReviseTarget,
 } from './types.ts';
+import { agentAddress } from '../agentAddress.ts';
 
 export const MIN_NEW_PICTUREBOOK_PAGES = 10;
 
-export const DEFAULT_PICTUREBOOK_ENDPOINT = 'http://127.0.0.1:4180';
+export const DEFAULT_PICTUREBOOK_ENDPOINT = agentAddress();
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 195000;
 const HEALTH_TIMEOUT_MS = 1500;

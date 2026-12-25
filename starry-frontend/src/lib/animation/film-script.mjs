@@ -27,6 +27,8 @@ import {
   ID_RE,
   isPlainObject,
   isReservedKey,
+  familyOf,
+  keepInSight,
   maskActionNoise,
   PLACES,
   PromptInputError,
@@ -37,7 +39,7 @@ import {
   toInt,
   toNumber,
 } from './film-vocabulary.mjs';
-import { directSegment } from './film-director.mjs';
+import { directSegment, NOT_ACTIONS } from './film-director.mjs';
 
 export {
   ACTIONS,
@@ -53,7 +55,7 @@ export {
   TRANSITIONS,
 } from './film-vocabulary.mjs';
 export { directSegment, hear, storyActions } from './film-director.mjs';
-export { reviseSegmentLocally } from './film-revise.mjs';
+export { keepPromise, reviseSegmentLocally } from './film-revise.mjs';
 
 /* -------------------------------------------------------------------------- */
 /* 3.1 任务校验                                                               */
@@ -94,7 +96,7 @@ function normalizeCast(rawCast, segmentIndex) {
         }
       }
     }
-    cast.push({ id, name, kind, aliases });
+    cast.push({ id, name, kind, aliases, ...(item.when === 'first' || item.when === 'last' ? { when: item.when } : {}) });
   }
   return cast;
 }
@@ -154,6 +156,8 @@ export function normalizeFilmJob(input) {
         }
       }
     }
+    const studentIdea = cleanMultiline(raw.studentIdea, 300);
+    const readyIdea = cleanMultiline(raw.readyIdea, 300);
     segments.push({
       order: Math.max(toInt(raw.order, 0), (segments.at(-1)?.order ?? 0) + 1),
       segmentId,
@@ -161,7 +165,8 @@ export function normalizeFilmJob(input) {
       pageNumbers,
       approxSec,
       source: raw.source === 'default' ? 'default' : 'student',
-      studentIdea: cleanMultiline(raw.studentIdea, 300),
+      studentIdea,
+      ...(readyIdea && studentIdea.startsWith(readyIdea) ? { readyIdea } : {}), // 想法的开头是准备好的演法，后面才是孩子说的
       sourceText: cleanMultiline(raw.sourceText, 600),
       cast: normalizeCast(raw.cast, index),
     });
@@ -358,7 +363,7 @@ function normalizeRawBeats(rawBeats, jobSegment, seconds, dropped = null) {
     beat._order = index;
     candidates.push(beat);
   }
-  return enforceBeatOrderAndLimits(candidates, seconds, 10, jobSegment.cast.map((item) => item.id));
+  return keepInSight(enforceBeatOrderAndLimits(candidates, seconds, 10, jobSegment.cast.map((item) => item.id)), jobSegment.cast);
 }
 
 function normalizeRawCamera(rawCamera, jobSegment, seconds, dropped = null) {
@@ -466,6 +471,16 @@ function normalizeRawEffects(rawEffects, jobSegment, seconds, dropped = null) {
     .map(({ _order, ...effect }) => effect);
 }
 
+/** 「推着轮椅往前冲」「踩着滑板」是滑过去，不是在地上打滚；故事里、孩子的话里真说了滚、翻，才翻 */
+const WHEELED = /轮椅|滑板|轮滑|旱冰|[滑溜]冰|滑雪|滑梯|骑/;
+const TUMBLES = /滚|翻|[跟筋斤][头斗]/;
+function keepUpright(beats, { sourceText, studentIdea, cast }, note) {
+  const words = [sourceText, studentIdea, note].map((text) => text ?? '').join('\n');
+  if (!WHEELED.test(words) || TUMBLES.test(words)) return;
+  const living = new Set(cast.filter((item) => item.kind === 'character').map((item) => item.id));
+  for (const beat of beats) if (beat.action === 'roll' && (beat.actor === 'all' || living.has(beat.actor))) beat.action = 'slide';
+}
+
 function normalizeRawScriptSegment(rawSeg, jobSegment, job, issues = []) {
   if (!isPlainObject(rawSeg)) return null;
   const isChange = Boolean(job.change && job.change.segmentId === jobSegment.segmentId);
@@ -477,6 +492,7 @@ function normalizeRawScriptSegment(rawSeg, jobSegment, job, issues = []) {
   const dropped = { count: 0 };
   const beats = normalizeRawBeats(rawSeg.beats, jobSegment, seconds, dropped);
   if (beats.length === 0) return null;
+  keepUpright(beats, jobSegment, isChange ? job.change.note : '');
   const camera = normalizeRawCamera(rawSeg.camera, jobSegment, seconds, dropped);
   const effects = normalizeRawEffects(rawSeg.effects, jobSegment, seconds, dropped);
   let transition = coerceTransition(rawSeg.transition);
@@ -675,7 +691,7 @@ const TRAVEL_VERBS = {
   swim: '游到',
 };
 const TRAVEL_PLAIN = {
-  walk: '走了走',
+  walk: '往前走',
   run: '跑了起来',
   hop: '蹦了起来',
   drive: '开了起来',
@@ -750,6 +766,9 @@ function beatAmountWord(action, amount) {
   return words[amount];
 }
 
+/** 说出口的话（「对不起」「等等我」），不是动作（「许愿」「肚子咕咕叫」） */
+const SPOKEN = /^(?:对不起|没关系|没事|谢谢|多谢|你好|您好|大家好|再见|拜拜|早安|晚安|早上好|晚上好|加油|不客气|不要紧|别怕|别担心|别哭|不怕|救命|等等|生日快乐|新年快乐|真棒|太好了|太棒了|好的|好呀)|^[我你您咱]|[吧吗呀]$/;
+
 /**
  * 一句话描述一个动作，像剧本台词一样带上去处、次数、幅度和快慢；有孩子的原词就照写原词。
  * 例如「橘橘慢慢开到蓝蓝身边」「嘟嘟高高跳 3 下」「大家一起欢呼」「小熊抱住小兔」。
@@ -765,6 +784,7 @@ export function describeBeat(beat, segment) {
   const paceWord = action === 'hold' ? '' : slow ? '慢慢' : fast ? '飞快地' : '';
   const subject = beat.actor === 'all' ? '大家一起' : name;
   const times = Number.isInteger(beat.times) && beat.times > 1 ? beat.times : 1;
+  if (action === 'talk' && SPOKEN.test(beat.say ?? '')) return `${subject}${paceWord}${beatAmountWord(action, beat.amount)}说「${beat.say}」`;
   // 说清了去哪里的，还是写「走到大树身边」，去处比原词要紧
   if (beat.say && (info.group !== 'travel' || !beat.to || ['back', 'up', 'down'].includes(beat.to) || beat.say.includes(actorLabel(beat.to, segment)))) return `${subject}${paceWord}${beat.say}${times > 1 && !/[一两二三四五六\d][下次圈声]/.test(beat.say) ? ` ${times} 次` : ''}`;
   if (info.group === 'travel') {
@@ -847,6 +867,119 @@ export function describeEffect(effect, segment) {
   const sentence = EFFECT_SENTENCES[effect.type] || '画面热闹起来';
   if (effect.at && effect.at !== 'all') return `${actorLabel(effect.at, segment)}那边${sentence}`;
   return sentence;
+}
+
+/**
+ * 原文里哪几个字写着台上正演的动作：[从第几个字, 到第几个字, 哪一件事]，空白不算字。字幕装不下整段原文时，照它挑句子。
+ * 「纸飞机」的「飞」、角色名字里的「跳跳」不算。
+ */
+export function actedSpots(text, beats, names = []) {
+  const story = String(text ?? '').replace(/\s+/g, '');
+  const bare = [...names, ...NOT_ACTIONS].filter(Boolean).sort((a, b) => b.length - a.length).reduce((left, word) => left.replaceAll(word, ' '.repeat(word.length)), story);
+  const what = (action) => familyOf(action)[0];
+  const own = beats.filter((beat) => !beat.extra);
+  const acted = new Set(own.map(({ action }) => what(action)));
+  return [
+    ...scanActionMatches(maskActionNoise(bare)).filter(({ action }) => acted.has(what(action))).map(({ phrase, action, index }) => [index, index + phrase.length, what(action)]),
+    ...own.filter(({ say }) => say && story.includes(say)).map(({ say, action }) => [story.indexOf(say), story.indexOf(say) + say.length, what(action)]),
+  ];
+}
+
+/** 说到哪些字，是在说这个效果 */
+const SIGNS = {
+  rainbow: /彩虹/g,
+  rain: /雨(?!伞|衣|鞋|靴)/g,
+  snow: /雪(?!人|橇|糕|球)/g,
+  wind: /风(?!筝|车|铃|扇|景)/g,
+  light: /光(?!着|头|脚|滑)|亮/g,
+  lightning: /闪电|雷/g,
+  fireflies: /萤火虫/g,
+  stars: /星星|星光|繁星|流星/g,
+  fire: /篝火|烛火|蜡烛|火[堆苗把焰光]/g,
+  fireworks: /烟花|烟火|焰火/g,
+  petals: /花瓣/g,
+  leaves: /落叶|树叶/g,
+  notes: /歌|唱|曲|音乐|[钢提口竖]琴|[敲响]铃/g,
+};
+/** 这些字全写在后一页是 2，全写在前一页是 1，两页都有、都没有是 0 */
+const pageOf = (places, from) => (places.length > 0 && places.every((at) => at >= from) ? 2 : places.length > 0 && places.every((at) => at < from) ? 1 : 0);
+/** 名字里的字不算：有人就叫「小雨」「亮亮」，不是那一页下了雨、亮了灯 */
+const unnamed = (story, cast) => cast.filter(({ name, kind }) => name && kind !== 'thing' && kind !== 'place').reduce((left, { name }) => left.replaceAll(name, '〇'.repeat(name.length)), story);
+const effectPage = (story, type, from, cast) => (SIGNS[type] ? pageOf(Array.from(unnamed(story, cast).matchAll(SIGNS[type]), ({ index }) => index), from) : 0);
+
+/** 小蓝给旁边的人配的小反应（轻轻地看一眼、晃一晃），电脑补的动作：不能证明他就在那儿 */
+const isAside = ({ amount, extra, to, say }) => Boolean(extra) || (amount === 'small' && !to && !say);
+
+/**
+ * 两页不在一处的一段：谁只在前几页（first），谁只在后几页（last）。who：前几页、后几页的画里各有谁。
+ * 一页里说「他们」、画里却不到两个人，是没画全，就谁也不算。
+ * same：还在原处，只是换了时辰。两页各画了一个人的，多半是特写，两个都在；那一页的字里提到了他，也当他在。
+ */
+export function halvesOf(text, from, { who, same = false } = {}, cast = []) {
+  const story = String(text ?? '').replace(/\s+/g, '');
+  const drawn = who?.[0].length > 0 && who[1].length > 0 && !(same && !who[0].some((id) => who[1].includes(id)));
+  const [early, late] = drawn ? who : [[], []];
+  const partial = (half, seen) => seen.length < 2 && /[他她它咱我]们|大家|[俩仨]|两[个只]?人/.test(half);
+  const told = (half, id) => same && cast.some((actor) => actor.id === id && [actor.name, ...(actor.aliases ?? [])].some((word) => word && half.includes(word)));
+  const only = (seen, others, half) => (partial(half, others) ? [] : seen.filter((id) => !others.includes(id) && !told(half, id)));
+  return { first: only(early, late, story.slice(from)), last: only(late, early, story.slice(0, from)) };
+}
+
+/**
+ * 一段里两页在不同的地方：演到第几秒，该换成后一页的景。只有后一页才写到的动作、效果一开始，就换；听不出来，按两页的字数分。
+ * from：后一页从第几个字开始，空白不算字。who：前几页、后几页的画里各有谁，只在后几页的一动，就已经是后一处了。
+ * first：只在前半段的人（halvesOf），等他们演完了再换。前后两页各留够说一句话的工夫
+ */
+export function turnOf(text, from, { beats, effects = [], seconds }, cast = [], who = [[], []], first = []) {
+  const story = String(text ?? '').replace(/\s+/g, '');
+  const spots = actedSpots(story, beats, cast.map(({ name }) => name));
+  const timed = [
+    ...beats.filter((beat) => !beat.extra).map(({ start, action }) => ({ start, page: pageOf(spots.filter(([, , acted]) => acted === familyOf(action)[0]).map(([at]) => at), from) })),
+    ...effects.map(({ start, type }) => ({ start, page: effectPage(story, type, from, cast) })),
+  ];
+  const room = Math.min(seconds / 2, Math.max(2, seconds * 0.35));
+  const own = beats.filter((beat) => !isAside(beat) && first.includes(beat.actor)).map(({ start }) => ({ start, page: 1 })).filter(({ start }) => start + 0.6 <= seconds - room);
+  const early = Math.max(0, ...[...timed, ...own].filter(({ page }) => page === 1).map(({ start }) => start + 0.6));
+  const late = Math.min(...timed.filter(({ page, start }) => page === 2 && start >= early).map(({ start }) => start - 0.1));
+  const share = (seconds * from) / Math.max(1, story.length);
+  const latest = Math.min(...beats.filter((beat) => !isAside(beat) && who[1].includes(beat.actor) && !who[0].includes(beat.actor)).map(({ start }) => start - 0.1));
+  return round2(clamp(Math.min(latest, Number.isFinite(late) ? late : Math.max(share, early)), room, seconds - room));
+}
+
+/**
+ * 换景的时候，效果和人也跟着换。后一页才写到的雨、彩虹，换了景再来；只在前一页写到的，换景就停。
+ * 只在前几页的没跟来（gone），只在后几页的换了景才露面（came），谁算只在一处看 halvesOf。
+ * 剧本里那时候还让他演的，就是在；只是配给他的一个小反应，就挪到他在的那半段里去演，挪不下就不演了（beats）。
+ * what：台上的东西，哪几样只该在换景以前、哪几样只该在换景以后（starry-puppets.js 的 scene 挑好的）。
+ */
+export function turnOver(text, from, turnAt, { beats, effects = [], seconds }, { who, same = false, what } = {}, cast = []) {
+  const story = String(text ?? '').replace(/\s+/g, '');
+  const moved = effects.flatMap((effect) => {
+    const page = effectPage(story, effect.type, from, cast);
+    const end = effect.start + effect.seconds;
+    const start = page === 2 ? Math.max(effect.start, turnAt) : effect.start;
+    const allAlong = /^(?:rain|snow|wind|leaves|petals|fireflies)$/.test(effect.type) && end >= seconds - 0.3; // 从头下到尾的雪、一直飞着的萤火虫，是有意的，不停
+    const stop = Math.min(seconds, page === 1 && !allAlong ? Math.min(end, turnAt) : Math.max(end, start + 1));
+    return stop - start >= 0.4 ? [{ ...effect, start: round2(start), seconds: round2(stop - start) }] : [];
+  });
+  const { first, last } = halvesOf(text, from, { who, same }, cast);
+  const people = same ? [] : [...first, ...last]; // 还在原处的，看一眼、晃一晃也算在场：天黑了，邮筒还立在那儿
+  const stray = (beat) => people.includes(beat.actor) && isAside(beat);
+  const busy = (id, when) => beats.some((beat) => ((beat.actor === id && !stray(beat)) || (beat.to === id && !(beat.action in TRAVEL_PLAIN))) && when(beat.start)) || effects.some(({ at, start }) => at === id && when(start));
+  const gone = [...first, ...(what?.[0] ?? [])].filter((id) => !busy(id, (start) => start >= turnAt));
+  const came = [...last, ...(what?.[1] ?? [])].filter((id) => !busy(id, (start) => start < turnAt - 0.4));
+  const fits = (beat, start) => start >= 0.3 && start + beat.seconds <= seconds && !beats.some((other) => other !== beat && (other.actor === beat.actor || other.actor === 'all') && other.start < start + beat.seconds && start < other.start + other.seconds);
+  const staged = beats.flatMap((beat) => {
+    const start = !stray(beat) ? beat.start : gone.includes(beat.actor) && beat.start >= turnAt ? round2(turnAt - beat.seconds - 0.2) : came.includes(beat.actor) && beat.start < turnAt - 0.4 ? round2(turnAt + 0.4) : beat.start;
+    return start === beat.start ? [beat] : fits(beat, start) ? [{ ...beat, start }] : [];
+  });
+  return { effects: moved, ...(gone.length ? { gone } : {}), ...(came.length ? { came } : {}), ...(staged.length < beats.length || staged.some((beat, i) => beat !== beats[i]) ? { beats: staged } : {}) };
+}
+
+/** 原文里写着台上正演的动作的那些词，加上剧本里照原文写的说法 */
+export function actedWords(text, beats) {
+  const story = String(text ?? '').replace(/\s+/g, '');
+  return [...new Set([...actedSpots(story, beats).map(([from, to]) => story.slice(from, to)), ...beats.flatMap(({ say }) => (say ? [say] : []))])];
 }
 
 /**

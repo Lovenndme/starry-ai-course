@@ -999,6 +999,12 @@
   background: linear-gradient(180deg, #ffffff 0%, #f7fbff 100%);
 }
 
+/* 去第 3 课的卡片、按钮都用第 3 课的紫色 */
+.pb-film-card {
+  border-color: #d9cbf4;
+  background: linear-gradient(180deg, #ffffff 0%, #faf7ff 100%);
+}
+
 .pb-qa-sec-title {
   font-size: 12.5px;
   font-weight: 700;
@@ -1181,6 +1187,17 @@
 .pb-qa-btn-ghost:hover:not(:disabled) {
   background: #e4f1fd;
   color: #1d5ca0;
+}
+
+.pb-qa-btn-film {
+  background: #f6f1ff;
+  border-color: #d9cbf4;
+  color: #5f3dae;
+}
+
+.pb-qa-btn-film:hover:not(:disabled) {
+  background: #efe7ff;
+  color: #5f3dae;
 }
 
 /* 清单单项编辑（对齐 .qa-sum-block） */
@@ -1395,6 +1412,14 @@
 
 .pb-save-primary:hover:not(:disabled) {
   color: #ffffff;
+}
+
+.pb-toolbar-actions .pb-film-entry:not(:disabled) {
+  --physical-face-color: #f6f1ff;
+  --physical-hover-face: #efe7ff;
+  --physical-line: #cdb9f2;
+  --physical-depth-color: #d9cbf4;
+  color: #5f3dae;
 }
 
 .pb-legacy-note {

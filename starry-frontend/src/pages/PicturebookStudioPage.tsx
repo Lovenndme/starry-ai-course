@@ -52,6 +52,10 @@ type ImageTarget = 'cover' | 'backcover' | number;
 
 const LESSON2_SAMPLE_STORAGE_KEY = 'starry_lesson2_selected_sample';
 
+/** 整句话就是要拍动画，比如「把这本书拍成动画吧」「能拍成动画吗？」；改书的话里提到动画不算 */
+const FILM_REQUEST_RE =
+  /^(?:好的?|那|我们?|咱们|现在|可以|可不可以|能不能|能|想要?|要|去|来|帮我|请|把|将|(?:这|我的?)?[本个]?(?:书|绘本|故事)|它|[，,\s])*(?:拍|做|变|制作)(?:成|个|一部)?动画片?[吧啦了呀吗嘛呢]{0,2}[。！!~～?？]*$/;
+
 interface Lesson2SampleContext {
   id: string;
   title: string;
@@ -255,12 +259,12 @@ function computeImageProgress(
     (imageStatus !== null && imageStatus.enabled === false) ||
     (draft.imageGenerationState === 'disabled' && !(imageStatus?.enabled && imageStatus?.ready));
   const isError = draft.imageGenerationState === 'error' || errorCount > 0;
+  /* 画齐了就是画齐了，和这会儿能不能画插画没关系 */
   const isComplete =
     totalCount > 0 &&
     readyCount === totalCount &&
     !draft.isPlaceholderArt &&
     !isError &&
-    !isDisabled &&
     draft.imageGenerationState !== 'partial';
   const isPartial = readyCount > 0 && readyCount < totalCount;
 
@@ -345,6 +349,8 @@ export function PicturebookStudioPage({
   const pptFrameRef = useRef<HTMLIFrameElement | null>(null);
   const draftRef = useRef<PicturebookDraft | null>(null);
   draftRef.current = draft;
+  /** 创作档案里存着的那一份；和手上的不是同一份，就是还有没存的改动 */
+  const savedDraftRef = useRef<PicturebookDraft | null>(null);
   const singleFlightRef = useRef<ReturnType<typeof createSingleFlightGuard> | null>(null);
   const advancingStepRef = useRef<StudioStep | null>(null);
   if (!singleFlightRef.current) {
@@ -475,7 +481,7 @@ export function PicturebookStudioPage({
   useEffect(() => {
     if (stageTab !== 'build') return;
     scrollEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [stageTab, messages.length, step, isGenerating, isRevising, isGeneratingImages, redrawingTarget]);
+  }, [stageTab, messages.length, step, loadingInitial, isGenerating, isRevising, isGeneratingImages, redrawingTarget]);
 
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
@@ -547,6 +553,7 @@ export function PicturebookStudioPage({
         if (!active) return;
         if (loaded) {
           setDraft(loaded);
+          savedDraftRef.current = loaded;
           setForm(loaded.input);
           setStep('chat');
           const isShort = loaded.pages.length < MIN_NEW_BOOK_PAGES;
@@ -558,7 +565,7 @@ export function PicturebookStudioPage({
                 ? `已帮你找回《${loaded.title}》！${LEGACY_SHORT_BOOK_MESSAGE}。右边可以继续阅读，想改文字就在下面告诉我吧。`
                 : loaded.imageGenerationState === 'complete' && !loaded.isPlaceholderArt
                   ? `已帮你找回《${loaded.title}》！右边已经展开成书，想改文字或重画某一页就在下面告诉我吧。`
-                  : `已帮你找回《${loaded.title}》！右边先展示故事正文，准备好就可以在左侧点「绘制全书插画」。`,
+                  : `已帮你找回《${loaded.title}》！右边是故事正文。想改哪里，直接告诉我；满意了，就点下面的按钮接着做。`,
             },
           ]);
         } else {
@@ -798,7 +805,7 @@ export function PicturebookStudioPage({
           }
           appendMessage({
             role: 'assistant',
-            text: `《${result.draft.title}》的故事写好啦！右侧已经为你排好故事正文。检查没问题后，点下面的「绘制全书插画」就能为整本绘本配图。`,
+            text: `《${result.draft.title}》的故事写好啦！右侧已经为你排好故事正文。想改哪里，直接告诉我；满意了，就点下面的按钮接着做。`,
           });
           onNotice(`绘本故事《${result.draft.title}》已生成`);
         } else {
@@ -1107,6 +1114,13 @@ export function PicturebookStudioPage({
       }
     }
 
+    if (draft && FILM_REQUEST_RE.test(text)) {
+      setComposerInput('');
+      appendMessage({ role: 'user', text });
+      void handleFilm();
+      return;
+    }
+
     const intent: StudioInputIntent = classifyStudioInput(
       text,
       studioStage,
@@ -1197,25 +1211,49 @@ export function PicturebookStudioPage({
     onNotice(`已开始下载成品绘本《${draft.title}.html》`);
   };
 
+  /** 存进创作档案；没存成就提醒一句 */
+  const saveDraft = async (book: PicturebookDraft): Promise<boolean> => {
+    setIsSaving(true);
+    try {
+      await savePicturebookDraft(book, isFullBookReady ? 'saved' : 'draft');
+      savedDraftRef.current = book;
+      onSaved?.(book);
+      return true;
+    } catch {
+      onNotice('保存时遇到小状况，请再试一次');
+      return false;
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
   const handleSave = async () => {
     if (!draft || isSaving) {
       if (!draft) onNotice('先生成绘本故事，才能保存到创作档案哦');
       return;
     }
-    setIsSaving(true);
+    if (!(await saveDraft(draft))) return;
+    onNotice(
+      isFullBookReady
+        ? `《${draft.title}》已作为成品保存到创作档案`
+        : `《${draft.title}》已保存为草稿，补齐全部插画后可转为成品`,
+    );
+  };
+
+  /** 带这本书去第 3 课开拍。片场按编号到创作档案里取书，所以没存的要先存好 */
+  const handleFilm = async () => {
+    if (!draft || isBusy || isSaving) return;
+    const here = window.location.hash;
+    if (savedDraftRef.current !== draft && !(await saveDraft(draft))) return;
+    if (window.location.hash !== here) return; // 等着存的时候去了别的页，就别再把学生拉走
+    const book = `?draft=${encodeURIComponent(draft.id)}`;
     try {
-      await savePicturebookDraft(draft, isFullBookReady ? 'saved' : 'draft');
-      onSaved?.(draft);
-      onNotice(
-        isFullBookReady
-          ? `《${draft.title}》已作为成品保存到创作档案`
-          : `《${draft.title}》已保存为草稿，补齐全部插画后可转为成品`,
-      );
+      // 在片场点「后退」，回来的还是这本书
+      window.history.replaceState(null, '', `#lesson2-studio${book}`);
     } catch {
-      onNotice('保存时遇到小状况，请再试一次');
-    } finally {
-      setIsSaving(false);
+      /* 地址没记上也不影响去片场 */
     }
+    window.location.hash = `#lesson3-studio${book}`;
   };
 
   const modeRange = getModeRange(form.mode);
@@ -1228,6 +1266,7 @@ export function PicturebookStudioPage({
     !isGeneratingImages &&
     redrawingTarget === null &&
     (primaryAction.visible && (primaryAction.action === 'draw-all' || primaryAction.action === 'fill-missing'));
+  const showFilmCard = !loadingInitial && isFullBookReady && !isBusy;
 
   const composerPlaceholder = !draft
     ? step === 'nickname'
@@ -1350,9 +1389,11 @@ export function PicturebookStudioPage({
             <p className="pb-ms-synopsis">{draft.synopsis}</p>
             {!isGeneratingImages && (
               <p className="pb-ms-status-line">
-                {hasPartialRealImages
-                  ? `已画好 ${readyCount}/${totalCount} 张插画，其余页面待补齐。`
-                  : '这是你的故事正文草稿，还没有插画。'}
+                {!hasPartialRealImages
+                  ? '这是你的故事正文草稿，还没有插画。'
+                  : readyCount < totalCount
+                    ? `已画好 ${readyCount}/${totalCount} 张插画，其余页面待补齐。`
+                    : `${totalCount} 张插画都画好了。`}
               </p>
             )}
           </header>
@@ -2062,6 +2103,11 @@ export function PicturebookStudioPage({
                         ? '已画好的页面都会稳稳留着，点下面只会补画剩下的页面。'
                         : '也可以先在底部输入框修改故事文字，满意再点「绘制全书插画」。')}
                   </p>
+                  <p className="pb-qa-hint">
+                    {imageProgress?.readyCount
+                      ? '插画没画齐也能先拍成动画：不够用的时候，片场会请纸偶来演。'
+                      : '还没有插画也能先拍成动画：片场会请纸偶来演。'}
+                  </p>
                   <div className="pb-qa-actions">
                     {isImageUnavailable ? (
                       <button
@@ -2082,6 +2128,35 @@ export function PicturebookStudioPage({
                         {primaryAction.label}
                       </button>
                     )}
+                    <button
+                      type="button"
+                      className="pb-qa-btn-ghost pb-qa-btn-film"
+                      disabled={isBusy || isSaving}
+                      onClick={() => void handleFilm()}
+                    >
+                      先拍成动画
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 全书画好后：下一步是第 3 课 */}
+              {showFilmCard && (
+                <div className="pb-qa-card pb-film-card">
+                  <div className="pb-qa-sec-title">
+                    <span>书做好啦，拍成动画吧</span>
+                    <span className="pb-qa-sec-sub">第 3 课</span>
+                  </div>
+                  <p className="pb-qa-hint">去造梦片场，让书里的角色动起来。这本书会先帮你存好。</p>
+                  <div className="pb-qa-actions">
+                    <button
+                      type="button"
+                      className="pb-qa-btn-primary"
+                      disabled={isSaving}
+                      onClick={() => void handleFilm()}
+                    >
+                      拍成动画
+                    </button>
                   </div>
                 </div>
               )}
@@ -2150,7 +2225,7 @@ export function PicturebookStudioPage({
             </form>
           </section>
 
-          {/* 右侧：干净大画板（只保留第 1 课正常作品操作：新页打开 / 下载网页 / 保存作品） */}
+          {/* 右侧：干净大画板（第 1 课的正常作品操作：新页打开 / 下载网页 / 保存作品，加上去第 3 课的「拍成动画」） */}
           <section
             className={`pb-panel pb-canvas${mobilePane === 'chat' ? ' is-mobile-hidden' : ''}`}
             aria-label="作品工作区"
@@ -2181,6 +2256,16 @@ export function PicturebookStudioPage({
                 >
                   <span className="physical-face">
                     <span>下载网页</span>
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="v2-button physical-control v2-outline v2-button-small pb-film-entry"
+                  disabled={!draft || isBusy || isSaving}
+                  onClick={() => void handleFilm()}
+                >
+                  <span className="physical-face">
+                    <span>拍成动画</span>
                   </span>
                 </button>
                 <button

@@ -49,6 +49,8 @@ export interface FilmCast {
   name: string;
   kind: CastKind;
   aliases: string[];
+  /** 一段里讲了两个地方：他只在前半段，还是只在后半段。整段都在的不写 */
+  when?: 'first' | 'last';
 }
 
 export interface FilmOriginalBook {
@@ -71,6 +73,8 @@ export interface FilmSegment {
   approxSec: number;
   source: 'student' | 'default';
   studentIdea: string;
+  /** studentIdea 的开头：准备好的演法，不是孩子说的 */
+  readyIdea?: string;
   sourceText: string;
   cast: FilmCast[];
 }
@@ -217,6 +221,8 @@ export interface SplitBookSegment {
 
 /** 从一句话里听出来的东西，还没排时间 */
 export interface HeardIdea {
+  /** 点到名字的角色；「大家」是 all */
+  named: string[];
   beats: { actor: string; action: ActionId }[];
   cues: { move: CameraMove; target?: string }[];
   effects: { type: EffectType }[];
@@ -243,9 +249,45 @@ export function reviseSegmentLocally(
   baseSegment: FilmScriptSegment,
   note: string,
 ): FilmScriptSegment;
+/** 小蓝改完再对一遍：一点没改的，换成照这句话直接改的；漏了孩子点名要的动作，补进去；都照做了就原样返回 answer。 */
+export function keepPromise(
+  segment: FilmSegment | FilmJobInput | Record<string, unknown>,
+  baseSegment: FilmScriptSegment,
+  note: string,
+  answer: FilmScriptSegment,
+): FilmScriptSegment;
 export function describeBeat(beat: Partial<FilmBeat> | null | undefined, segment?: Partial<FilmSegment> | null): string;
 export function describeCamera(cue: Partial<FilmCameraCue> | null | undefined, segment?: Partial<FilmSegment> | null): string;
 export function describeEffect(effect: Partial<FilmEffect> | null | undefined, segment?: Partial<FilmSegment> | null): string;
+/** 原文里从第几个字到第几个字，写着台上正演的哪一件事 */
+export type ActedSpot = [from: number, to: number, action: string];
+export function actedSpots(text: string, beats: readonly FilmBeat[], names?: readonly string[]): ActedSpot[];
+/** 一段里两页在不同的地方：演到第几秒，该换成后一页的景。from 是后一页从第几个字开始 */
+export function turnOf(
+  text: string,
+  from: number,
+  script: Pick<FilmScriptSegment, 'beats' | 'effects' | 'seconds'>,
+  cast?: readonly Pick<FilmCast, 'name' | 'kind'>[],
+  who?: readonly [readonly string[], readonly string[]],
+  first?: readonly string[],
+): number;
+/** 两页不在一处的一段：谁只在前半段、谁只在后半段。who 是前几页、后几页的画里各有谁；same 是还在原处，只换了时辰 */
+export function halvesOf(
+  text: string,
+  from: number,
+  next?: { who?: readonly [readonly string[], readonly string[]]; same?: boolean },
+  cast?: readonly Pick<FilmCast, 'id' | 'name' | 'aliases'>[],
+): { first: string[]; last: string[] };
+/** 换景的时候，效果怎么跟着换、谁没跟来（gone）、谁才露面（came）；配给不在场的人的小反应挪了地方，beats 是挪好的。what 是只该在换景以前、以后的东西 */
+export function turnOver(
+  text: string,
+  from: number,
+  turnAt: number,
+  script: Pick<FilmScriptSegment, 'beats' | 'effects' | 'seconds'>,
+  next?: { who?: readonly [readonly string[], readonly string[]]; same?: boolean; what?: readonly [readonly string[], readonly string[]] },
+  cast?: readonly (Pick<FilmCast, 'id' | 'name' | 'aliases'> & Partial<Pick<FilmCast, 'kind'>>)[],
+): { effects: FilmEffect[]; gone?: string[]; came?: string[]; beats?: FilmBeat[] };
+export function actedWords(text: string, beats: readonly FilmBeat[]): string[];
 export function scriptLines(
   scriptSegment: Partial<FilmScriptSegment> | null | undefined,
   segment?: Partial<FilmSegment> | FilmScriptSegment | null,

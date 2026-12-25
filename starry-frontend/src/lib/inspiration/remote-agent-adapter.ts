@@ -1,12 +1,13 @@
 /**
- * 本地 / 远端真实 Agent 生成适配器（默认对接 http://127.0.0.1:4180 DeepSeek 测试代理）。
+ * 本地 / 远端真实 Agent 生成适配器（默认对接本机 4180 的 DeepSeek 测试代理，放到服务器上时对接同一个地址）。
  * - 未启动代理时探测静默返回 null，调用方无缝回退到静态 Mock 适配器，不影响单文件双击体验。
  * - 不在前端代码存储任何 API Key；所有鉴权由本地代理或后续 OAuth 后端完成。
  */
 import type { AgentGenerationAdapter, AgentGenerationResult } from './agent-adapter';
 import type { PromptTraceRecord } from './prompt-trace.mjs';
+import { agentAddress } from '../agentAddress.ts';
 
-export const DEFAULT_LOCAL_AGENT_ENDPOINT = 'http://127.0.0.1:4180';
+export const DEFAULT_LOCAL_AGENT_ENDPOINT = agentAddress();
 export const LOCAL_DEEPSEEK_ADAPTER_ID = 'deepseek-local-proxy';
 
 export interface LocalAgentHealth {

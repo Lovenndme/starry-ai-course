@@ -215,7 +215,7 @@ export function ProfilePage({ onNotice, onReset }: { onNotice?: (msg: string) =>
                   </div>
                   <h3>《{card.title}》</h3>
                   <p className="pf-work-meta">{card.meta}</p>
-                  <div className="pf-work-actions">
+                  <div className={`pf-work-actions${card.picturebookId ? ' has-film' : ''}`}>
                     {card.status === 'draft' ? (
                       <button
                         type="button"
@@ -242,6 +242,16 @@ export function ProfilePage({ onNotice, onReset }: { onNotice?: (msg: string) =>
                           <span className="physical-face">下载网页</span>
                         </button>
                       </>
+                    )}
+                    {card.picturebookId && (
+                      <button
+                        type="button"
+                        className="v2-button v2-outline physical-control pf-act pf-act-film"
+                        aria-label={`把《${card.title}》拍成动画`}
+                        onClick={() => (window.location.hash = `#lesson3-studio?draft=${encodeURIComponent(card.picturebookId ?? '')}`)}
+                      >
+                        <span className="physical-face">拍成动画</span>
+                      </button>
                     )}
                   </div>
                 </li>

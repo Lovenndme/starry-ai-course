@@ -299,6 +299,37 @@ export function resolveAction(kind, action) {
   return action;
 }
 
+/** 孩子说「跳」时，蹦也算；说「跑快点」时，开、飞也算 */
+const FAMILIES = [['jump', 'hop', 'bounce'], ['spin', 'roll'], Object.keys(ACTIONS).filter((id) => ACTIONS[id].group === 'travel')];
+export const familyOf = (action) => FAMILIES.find((family) => family.includes(action)) ?? [action];
+
+/** 这个动作做完，他就在画面外面了 */
+export const goesOff = ({ action, to }) => action === 'exit' || Boolean(to?.startsWith('out-'));
+const comesBack = ({ action, to }) => action === 'enter' || action === 'appear' || (ACTIONS[action]?.group === 'travel' && Boolean(to) && !to.startsWith('out-'));
+const RUNS = { vehicle: 'drive', flyer: 'fly', thing: 'slide', place: 'slide' };
+
+/**
+ * 演了也看不见的，改成看得见的。
+ * 出了画面，后面又给他安排了动作，却没写他回来：那就是还要他在场，停在画面边上。
+ * 一直站在自己的位置上，忽然「走回家」：等于没动。让他走起来，往哪边都行。
+ */
+export function keepInSight(beats, cast) {
+  const kindOf = (id) => cast.find((item) => item.id === id)?.kind;
+  const strayed = ({ actor, start }) => actor === 'all' || beats.some((item) => item.start < start && [actor, 'all'].includes(item.actor) && item.action !== 'enter' && item.to !== 'home' && ACTIONS[item.action]?.group === 'travel');
+  return beats.map((beat) => {
+    if (beat.to === 'home' && /^(?:walk|run|hop|drive|roll|slide)$/.test(beat.action) && kindOf(beat.actor) !== 'flyer' && !strayed(beat)) {
+      const { to: _home, ...rest } = beat;
+      return rest;
+    }
+    if (!goesOff(beat)) return beat;
+    const [next] = beats.filter((item) => item !== beat && !item.extra && item.actor === beat.actor && item.start >= beat.start + beat.seconds - 0.05).sort((a, b) => a.start - b.start);
+    if (!next || comesBack(next) || goesOff(next)) return beat;
+    const { say: _say, to = '', ...rest } = beat;
+    const side = to.replace('out-', '');
+    return { ...rest, action: beat.action === 'exit' ? RUNS[kindOf(beat.actor)] ?? 'run' : beat.action, to: ['left', 'up'].includes(side) ? side : 'right' };
+  });
+}
+
 /* -------------------------------------------------------------------------- */
 /* 3.3 词汇表中文写法与动作同义词（模型或学生写中文时也能认出来）             */
 /* -------------------------------------------------------------------------- */

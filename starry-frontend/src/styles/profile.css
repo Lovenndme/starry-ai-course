@@ -44,7 +44,7 @@
 .pf-go-create .physical-face{gap:8px}
 .pf-plus{font-size:22px;font-weight:500;line-height:1;transform:translateY(-1px)}
 
-.pf-works{list-style:none;padding:0 0 4px;margin:0 -4px;display:grid;grid-auto-flow:column;grid-auto-columns:calc((100% - 8px - 50px)/3);gap:25px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:thin;scrollbar-color:#CFE0EA transparent;padding-inline:4px}
+.pf-works{list-style:none;padding:0 0 4px;margin:0 -4px;display:grid;grid-auto-flow:column;grid-auto-columns:max(292px,calc((100% - 8px - 50px)/3));gap:25px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x mandatory;scrollbar-width:thin;scrollbar-color:#CFE0EA transparent;padding-inline:4px}
 .pf-work{scroll-snap-align:start;display:flex;flex-direction:column;min-width:0;background:#fff;border:1.5px solid #E3EAF2;border-radius:18px;padding:16px 18px 18px;box-shadow:0 4px 14px #2F5E8A0d;transition:transform .28s cubic-bezier(.3,1.4,.5,1),box-shadow .28s,border-color .28s;animation:pf-rise .5s var(--easing-enter,cubic-bezier(.2,.8,.2,1)) both}
 .pf-work:hover{transform:translateY(-3px);box-shadow:0 12px 26px #2F5E8A1f;border-color:#CFE3F1}
 .pf-work-tags{display:flex;justify-content:space-between;align-items:center;gap:10px;height:27px;margin-bottom:12px}
@@ -78,6 +78,10 @@
 .pf-act{--physical-depth:4px;--physical-press-distance:4px;--physical-padding:0 10px;min-height:0;height:42px;border-radius:11px;font-size:17px;font-weight:700}
 .pf-act-wide{grid-column:1/-1}
 .pf-act-outline{--physical-line:#D5E2EC;--physical-depth-color:#DCE8F0;color:#1F3F63}
+/* 第 2 课的绘本多一个入口：去第 3 课拍成动画 */
+.pf-work-actions.has-film{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px}
+.pf-work-actions.has-film .pf-act{--physical-padding:0 5px;font-size:16px;grid-column:auto}
+.pf-work-actions .pf-act-film:not(:disabled){--physical-face-color:#F6F1FF;--physical-hover-face:#EFE7FF;--physical-line:#CDB9F2;--physical-depth-color:#D9CBF4;color:#5F3DAE}
 
 /* 打开浏览弹层 */
 .pf-viewer{padding:0;border:0;background:transparent;width:min(1040px,92vw);max-width:none;max-height:none;margin:auto;overflow:visible}
@@ -135,5 +139,5 @@ html[data-reduced-motion="true"] .pf-partner::after{display:none}
   .pf-work h3{margin-top:12px;font-size:17px}
   .pf-work-meta{font-size:13px}
   .pf-work-actions{gap:10px;padding-top:12px}
-  .pf-act{height:40px;font-size:14px}
+  .pf-act,.pf-work-actions.has-film .pf-act{height:40px;font-size:14px}
 }

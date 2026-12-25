@@ -16,6 +16,7 @@ import {
   hasOwn,
   ID_RE,
   isPlainObject,
+  keepInSight,
   maskRange,
   resolveAction,
   round2,
@@ -41,9 +42,9 @@ export const HANGING = '停在半空';
 
 /** 「打了个大大的哈欠」「翻了两个跟头」「许了一个愿望」：夹在中间的字挪开，才认得出是哪个动作 */
 const SPLIT_VERB = new RegExp(
-  `(?:${['打|哈欠|喷嚏|盹|瞌睡|呼噜|招呼|滚', '伸|懒腰', '许|愿', '叹|气', '翻|跟头|跟斗', '跳|舞', '唱|歌', '拍|手(?!机|电)', '扮|鬼脸', '做|鬼脸', '吐|舌头']
+  `(?:${['打|哈欠|喷嚏|盹|瞌睡|呼噜|招呼|滚', '伸|懒腰', '许|愿', '叹|气', '翻|跟头|跟斗', '跳|舞', '唱|歌', '画|画', '写|信', '看|书', '讲|故事', '堆|雪人', '浇|水', '拍|手(?!机|电)', '扮|鬼脸', '做|鬼脸', '吐|舌头']
     .map((words) => words.split('|'))
-    .map(([verb, ...things]) => `(${verb})(?:起了|起|了|着)?(好几|[一两二三四五六七八九十几\\d])?[个口声下首支]?((?:[^，,。；;！!？?\\s的]{1,4}的)?)(${things.join('|')})`)
+    .map(([verb, ...things]) => `(${verb})(?:[起下]了|[起下了着])?(好几|[一两二三四五六七八九十几\\d])?[个口声下首支幅张封本点]?((?:[^，,。；;！!？?\\s的]{1,4}的)?)(${things.join('|')})`)
     .join('|')})`,
   'g',
 );
@@ -58,6 +59,8 @@ function plainWords(text) {
   return text
     .replace(SPLIT_VERB, joinVerb)
     .replace(/了(?=(?:起|过|下|上|出|回|进)(?:来|去))/g, '')
+    .replace(/([摇点甩])了\1(?=头|尾巴)/g, '$1') // 「摇了摇头」是摇头，不是先摇晃
+    .replace(/深深?地?吸了?一?口气/g, '深吸一口气')
     .replace(/(?:在|到)?最高(?:的时候|的地方|的那一刻|处|点)?(?=[^，,。；;！!？?]{0,3}停)/g, '，在半空')
     .replace(/(跳[^，,。；;！!？?]{0,6}[，,])它?跳(?:到|，在)(?=半空|空中)/g, '$1在') // 「高高跳起来，跳到最高的时候停一下」：说的是同一跳
     .replace(QUOTE, (words, at) =>
@@ -66,7 +69,16 @@ function plainWords(text) {
     .replace(/(把)?(吓了?)([^，,。；;！!？?\s吓]{1,6}?)(一大?跳)/g, (_, ba = '', scare, who, jump) => ba + who + scare + jump);
 }
 
-function splitIdeaIntoClauses(idea) {
+/** 名字都写在这句话的哪儿：「大象先生」里的「先」不能断句 */
+function placesOfNames(text, cast) {
+  const places = [];
+  for (const name of cast.flatMap((item) => [item.name, ...(item.aliases || [])])) {
+    for (let at = name ? text.indexOf(name) : -1; at >= 0; at = text.indexOf(name, at + name.length)) places.push([at, at + name.length]);
+  }
+  return places;
+}
+
+function splitIdeaIntoClauses(idea, cast) {
   const text = String(idea ?? '').replace(/\r\n?/g, '\n').replace(/[\u0001\u0002]/g, '').replace(WHILE, '\u0002');
   const clauses = [];
   // 顿号常用来并列角色（“蓝蓝、阿轮一起转圈”），不能把名字从动作上切断。
@@ -83,10 +95,12 @@ function splitIdeaIntoClauses(idea) {
       piece = '';
       if (clean) clauses.push({ text: clean, sim: Boolean(group), simGroup: group, part: partIndex });
     };
-    const connector = /(\u0002|一边|同时|一起|然后|接着|最后|突然|随后|于是|首先|先|再(?!见|次)|(?<!了)又)/g;
+    const connector = /(\u0002|一边|同时|一起|然后|接着|最后|突然|随后|于是|首先|先(?!生)|再(?!见|次)|(?<!了)又)/g;
+    const names = placesOfNames(part, cast);
     let last = 0;
     let match;
     while ((match = connector.exec(part)) !== null) {
+      if (names.some(([from, to]) => match.index >= from && match.index < to)) continue;
       piece += part.slice(last, match.index);
       const word = match[1];
       if (word === '\u0002') {
@@ -251,8 +265,8 @@ const EFFECT_LEXICON = [
   ['hearts', ['小爱心', '爱心', '红心', '好喜欢', '太喜欢']],
   ['petals', ['撒花瓣', '桃花瓣', '樱花', '花瓣', '落花']],
   ['leaves', ['落叶', '枫叶', '树叶', '叶子']],
-  ['snow', ['大雪', '小雪', '飘雪', '下起了雪', '下起雪', '下雪', '雪花', '白雪']],
-  ['rain', ['下起了雨', '下起雨', '下雨', '下大雨', '大雨', '小雨', '雨滴', '雨']],
+  ['snow', ['大雪', '小雪', '飘雪', '下起了雪', '下起雪', '下雪', '下起了小雪', '下起小雪', '下着小雪', '下小雪', '雪花', '白雪']],
+  ['rain', ['下起了雨', '下起雨', '下雨', '下大雨', '下起了小雨', '下起小雨', '下着小雨', '下小雨', '大雨', '小雨', '雨滴', '雨']],
   ['fireworks', ['放烟花', '烟花', '焰火', '烟火', '放鞭炮']],
   ['lightning', ['电闪雷鸣', '一道闪电', '闪电', '打雷', '雷声', '雷电']],
   ['wind', ['一阵大风', '一阵风', '刮大风', '刮风', '起风', '狂风', '风吹来', '大风', '风']],
@@ -305,15 +319,18 @@ const EXTRA_ROLE_ACTION_WORDS = {
 const SAYINGS = [
   ['look', '听见 听到 听着 听了听 听一听 听听 挠头 挠挠头 挠了挠头 眨眼 眨眨眼 眨了眨眼 眨眼睛 眨了眨眼睛 低头一看 抬头一看 回头一看 转头一看 仔细一看 抬头看天 抬头看 抬起头 抬头 仰起头 仰头 仰望 回头看 回头 回过头 转过头 转头 扭过头 扭头 东看看西看看 左看看右看看 左看右看 东看西看 看来看去 看看 看着 看到 看见 看 发现 瞧瞧 瞧见 瞧 望着 望向 睁开眼睛 睁大眼睛 竖起耳朵 耳朵竖起来 动脑筋 想办法 想了想 思考'],
   ['lean', '低头看 看书 读书 念书 画画 写字 开门 关门 开灯 拿起 拿着 拿出 捡起 捧起 捧着 敲门 敲敲 敲了敲 洗手 洗澡 刷牙 闻闻 闻一闻 闻了闻'],
-  ['lean', '拿来 端来 端着 递来 搬起 搬来 接住 捂住 捂着 摘下 戴上 穿上 系上 盖上 放下 放进 装进 种下 种花 种树 挖 浇水 浇花 擦汗 擦擦 擦了擦 揉揉 揉了揉 收拾 整理 敲响 擦掉 擦眼泪 堆雪人 搭积木 做饭 写信 钓鱼 伸出手 伸手'],
+  ['lean', '拿来 端来 端着 递来 搬起 搬来 接住 捂住 捂着 摘下 戴上 穿上 披上 围上 背上书包 背起书包 系上 盖上 放下 放进 装进 种下 种花 种树 挖 浇水 浇花 擦汗 擦擦 擦了擦 揉揉 揉了揉 收拾 整理 敲响 擦掉 擦眼泪 堆雪人 搭积木 做饭 写信 钓鱼 伸出手 伸手'],
   ['lean', '闻到 闻见', { say: '闻了闻' }],
-  ['lean', '打开 关上 张开 合上 撑开 翻开 掀开 拉开 解开 揭开', { byItself: true }],
+  ['lean', '找来 凑近看了看 凑近看看 凑近一看 凑近看 凑近闻了闻 凑近听了听'],
+  ['look', '低头找 低头寻找'],
+  ['stretch', '深吸一口气'],
+  ['lean', '打开 关上 张开 合上 撑开 翻开 掀开 拉开 解开 揭开 推开', { byItself: true }],
   ['lean', '抱住 抱着 抱抱 抱一抱 抱了抱 抱起 抱在一起 抱成一团 拥抱 抱 亲亲 亲一下 亲一口 亲了一口 亲了亲', { touch: true, effects: ['hearts'] }],
   ['lean', '拉住 拉着 拉起 拉了拉 牵住 牵起 牵着 拍拍 拍一拍 拍了拍 摸摸 摸一摸 摸了摸 摸 推推 推一推 推了推 推 碰碰 碰一碰 碰了碰 碰了一下 贴贴 贴一贴 戳一戳 戳了戳 扶起 扶住 扶着 抓住 抓紧 抓着 握住 握着 背起来 背起 凑近 贴近 安慰 挠痒痒', { touch: true }],
   ['lean', '踢 踢飞 踢走 踢出去 扔 扔掉 扔出去 抛 抛出去 丢出去 丢掉 放飞 放走 松开', { toss: true, pace: 'fast' }],
   ['lean', '踢了一脚 踢了踢 递给 送给 交给 分给 拿给 还给', { toss: true }],
   ['run', '撞到 撞了上去 撞上去 撞向 撞在', { pace: 'fast' }],
-  ['fly', '落在', { say: '' }],
+  ['fly', '落在 落到', { say: '' }],
   ['walk', '停在 站在 守在 等在', { say: '', still: 'hold' }],
   ['hop', '跳到 跳向 跳上', { say: '', still: 'jump' }],
   ['jump', '站起来 站起身 站直 坐起来 爬起来 起身 躲开', { amount: 'small' }],
@@ -378,17 +395,21 @@ for (const [id, words] of [...SAYINGS.map(([action, list]) => [action, list.spli
 const ONE_WORD = { 放飞: '松开手', 放走: '松开手', 撞到: '撞了上去', 撞上去: '撞了上去', 撞向: '撞了上去', 撞在: '撞了上去', 看: '', 瞧: '', 踢: '踢了一脚', 扔: '扔东西', 抛: '抛东西', 推: '推了推', 摸: '摸了摸', 抱: '抱一抱', 喝: '喝一口', 躲: '躲起来', 蹲: '蹲下', 爬: '往前爬', 唱: '唱歌', 喊: '喊了一声', 问: '问了一句', 吼: '吼了一声', 尝: '尝了尝', 挖: '挖了挖', 喊道: '喊了一声', 叫道: '叫了一声', 问道: '问了一句', 答道: '答了一句' };
 /** 后面得跟着东西才算说完整的词：「拿起手电筒」「望着远处的灯光」，剧本上连着写 */
 const NEEDS_OBJECT = new Set(
-  '听见 听到 听着 收拾 整理 敲响 擦掉 揉揉 揉了揉 擦擦 擦了擦 摸摸 摸了摸 摸一摸 拍拍 拍了拍 拍一拍 敲敲 敲了敲 爬到 看到 看见 看着 发现 瞧见 望着 望向 盯着 拿起 拿着 拿出 拿来 捡起 捧起 捧着 端来 端着 递来 搬起 搬来 接住 捂住 捂着 摘下 戴上 穿上 系上 盖上 放下 放进 装进 种下 挖 打开 关上 张开 合上 撑开 翻开 掀开 拉开 解开 揭开 抱住 抱着 抱起 拉住 拉着 拉起 牵住 牵起 牵着 扶起 扶住 扶着 抓住 抓紧 抓着 握住 握着 递给 送给 交给 分给 拿给 还给 喝 吞下 吞掉 尝 吹灭 吹熄 来到 赶到 走向 回到 前往 爬上 登上 跃过 跨过 钻进 感谢 安慰 举起 举着 托起'.split(' '),
+  '听见 听到 听着 找来 低头找 低头寻找 收拾 整理 敲响 擦掉 揉揉 揉了揉 擦擦 擦了擦 摸摸 摸了摸 摸一摸 拍拍 拍了拍 拍一拍 敲敲 敲了敲 爬到 看到 看见 看着 发现 瞧见 望着 望向 盯着 拿起 拿着 拿出 拿来 捡起 捧起 捧着 端来 端着 递来 搬起 搬来 接住 捂住 捂着 摘下 戴上 穿上 披上 围上 系上 盖上 放下 放进 装进 种下 挖 打开 关上 张开 合上 撑开 翻开 掀开 拉开 解开 揭开 推开 抱住 抱着 抱起 拉住 拉着 拉起 牵住 牵起 牵着 扶起 扶住 扶着 抓住 抓紧 抓着 握住 握着 递给 送给 交给 分给 拿给 还给 喝 吞下 吞掉 尝 吹灭 吹熄 来到 赶到 走向 回到 前往 爬上 登上 跃过 跨过 钻进 感谢 安慰 举起 举着 托起'.split(' '),
 );
 /** 「小熊的帽子掉下来了」：掉的是帽子，不是小熊。身上长的（肚子、尾巴）才算小熊自己 */
 const SOMEONES_THING = /^的(?!(?:[小大圆长短左右两双一只]{0,3})(?:肚子|肚皮|鼻子|眼睛|眼皮|尾巴|耳朵|手|脚|头|脸|嘴|翅膀|身子|身体|脖子|肩膀|心|腿|胳膊|爪子))[^，,。]{1,8}$/;
 /** 「小熊看见小兔跳起来」「小熊让小兔坐下」：后面的动作是小兔做的 */
 const HANDS_OVER = /(?:看见|看到|看着|瞧见|望着|发现|听见|听到|听|让|叫|请|等|等着)了?$/;
+/** 「走进山洞」「飞过花丛」「跑到了河边」「站在门口」：说的地方画面里没有，剧本上照写 */
+const WENT_SOMEWHERE = /^(?:[走跑飞游爬滑滚冲钻跳蹦奔逃追溜踏迈躲藏开驶落][\u4e00-\u9fff]?|[来赶回])?[进出到回上下过向在入]了?[^得地着来去]+$|^[站停守等]在[^得地着来去]+$/;
 /** 「把朵朵吹进城堡」「把小兔抱在怀里」：做动作的是前面说着的那个，不是「把」后面的 */
 const DOES_TO = new Set(['lean', 'blow', 'eat', 'look', 'talk', 'wave']);
 const THINGS_DO = new Set(['glow', 'float', 'fly', 'enter', 'exit', 'vanish', 'appear', 'melt', 'gray', 'color', 'roll', 'slide', 'fall', 'grow', 'shrink']);
 /** 里面藏着动作字、其实不是动作的词 */
-const NOT_ACTIONS = '看起来 看上去 看来 看样子 看似 好看 好吃 好喝 好玩 好笑 好听 好香 难看 看不见 看不到 看不清 看清 抱怨 推荐 睡帽 睡衣 睡袋 驾驶 飞船 飞机 飞毯 飞碟 跳绳 滑梯 滚筒 回到第 回到上 回到刚才 回到之前 回到以前 回到最开始 回到一开始 听说 据说 传说 小说 说明 说不定 怎么说 说什么 我说 我想说 我要说 问题 疑问 唱片 躲避 开始'.split(' ');
+export const NOT_ACTIONS = '看起来 看上去 看来 看样子 看似 好看 好吃 好喝 好玩 好笑 好听 好香 难看 看不见 看不到 看不清 看清 抱怨 推荐 睡帽 睡衣 睡袋 驾驶 飞船 飞机 飞毯 飞碟 跳绳 滑梯 滚筒 回到第 回到上 回到刚才 回到之前 回到以前 回到最开始 回到一开始 听说 据说 传说 小说 说明 说不定 问题 疑问 唱片 躲避 开始 开开心心 开口 开满 拨开 散开 分开 挣开 甩开 避开 裂开 切开 剥开 开关 开水 玩游戏 做游戏 游戏 游乐园 游乐场 旋转木马 光滑 滑稽 滑溜溜 滑板 转眼 摇篮 摇椅 吃力 举行 举办 尝试 心跳 跑道 起跑线 跑鞋 跳蚤 跳棋 睡莲 坐垫 停车场 爬山虎 飞鸟 飞虫 飞鱼 飞蛾 笑话 笑容 笑脸 笑声 哭声 抱枕 冲突 走神 飞盘 圆滚滚 胖滚滚 热滚滚 滚圆 滚烫'.split(' ');
+/** 这几个只在跟小蓝说话的时候不算动作；书里写着「我说」，就是真的在说 */
+const TOLD_TO_US = '怎么说 说什么 我说 我想说 我要说'.split(' ');
 
 function isRainbowPlaceText(text, start) {
   const tail = text.slice(start);
@@ -421,7 +442,7 @@ function buildDirectorLexicon(cast) {
   for (const word of TWO_WORDS) touch(word, { two: true });
   for (const word of PRONOUN_WORDS) touch(word, { pronoun: true });
   for (const [action, words, patch] of SAYINGS) for (const word of words.split(' ')) touch(word, { action, say: word, ...patch });
-  for (const word of NOT_ACTIONS) touch(word, { noise: true, noiseOnly: true });
+  for (const word of [...NOT_ACTIONS, ...TOLD_TO_US]) if (!byWord.get(word)?.nameId) touch(word, { noise: true, noiseOnly: true }); // 角色自己就叫「圆滚滚」的，还是名字
   for (const [word, action] of ACTION_LOOKUP) {
     if (!CHINESE_RE.test(word) || word === action) continue;
     touch(word, { action });
@@ -434,7 +455,7 @@ function buildDirectorLexicon(cast) {
     // 场上有「太阳」这个角色时，「太阳出来」说的是它，不是一片光
     for (const word of words) if (type !== 'light' || !names.some((name) => word !== name && word.startsWith(name))) touch(word, { effects: [type] });
   }
-  // 「庆祝」既是动作，也会撒彩纸；其余效果词里同名角色由上面合并成同一枚词。
+  // 「庆祝」既是动作，也会撒彩纸。
   touch('庆祝', { action: 'cheer', effects: ['confetti'] });
   for (const word of ['喷出', '喷出来', '冒出', '冒出来']) touch(word, { action: 'appear', emit: true });
   for (const word of ['长出', '长出小芽', '出现', '突然出现', '冒出来', '喷出来']) touch(word, { action: 'appear', emit: true });
@@ -447,6 +468,10 @@ function buildDirectorLexicon(cast) {
   for (const word of NOISE_WORDS) {
     const entry = touch(word, { noise: true });
     if (entry && !entry.action && !entry.nameId && !entry.two && !entry.pronoun && !entry.effects && !entry.lift) entry.noiseOnly = true;
+  }
+  /* 有人就叫「小雨」「泡泡」「抱抱」：叫的是他，不是下雨、冒泡泡、抱一抱。「下小雨」还是下雨；天上的彩虹不是人，说到它就是要彩虹 */
+  for (const { name, aliases = [], kind } of cast) {
+    if (kind !== 'thing' && kind !== 'place') for (const word of [name, ...aliases]) if (byWord.get(word)?.nameId) byWord.set(word, { word, nameId: byWord.get(word).nameId });
   }
   const entries = Array.from(byWord.values()).sort((a, b) => b.word.length - a.word.length);
   return { byWord, entries };
@@ -595,11 +620,10 @@ export function hear(idea, cast, subject = null) {
   const mainActor = cast.length > 0 ? cast[0].id : 'all';
   const lexicon = buildDirectorLexicon(cast);
   const spoken = plainWords(String(idea ?? ''));
-  const clauses = splitIdeaIntoClauses(hearTransition(spoken) ? spoken.replace(TRANSITION_TALK, (words) => ' '.repeat(words.length)) : spoken);
+  const clauses = splitIdeaIntoClauses(hearTransition(spoken) ? spoken.replace(TRANSITION_TALK, (words) => ' '.repeat(words.length)) : spoken, cast);
   // group：上一小句是几个人一起做的（「橘橘和蓝蓝跳一下，再转个圈」），后面没说是谁就还是他们
   const state = { lastActor: subject, group: null, lastAlive: null, recent: [], inferredDrive: new Set(), thing: null };
   const clauseRoles = new Map();
-  const openings = []; // 每一小句：动词前面点了谁的名，前面还写了什么（storyActions 用）
   const isLiving = (actor) => {
     if (!actor || actor === 'all') return false;
     const person = castById.get(actor);
@@ -703,10 +727,7 @@ export function hear(idea, cast, subject = null) {
       state.recent = [actor];
       state.lastActor = actor;
     }
-    if (!text.trim()) {
-      openings.push({ before: '', acts: false });
-      return;
-    }
+    if (!text.trim()) return;
     const tokens = scanDirector(text, lexicon);
     /** 动词后面到这一小句结尾，短短几个字、里面没有别的动作和角色，就是它的宾语 */
     const objectEnd = (at) => {
@@ -849,7 +870,6 @@ export function hear(idea, cast, subject = null) {
       }
     }
     if (semanticTokens.length === 0) {
-      openings.push({ who: roleWithIds[0], before: text.slice(0, roleWithIds[0]?.token.start), acts: false });
       if (roleWithIds.length > 0) {
         const first = roleWithIds[0];
         const named = Array.from(new Set(roleWithIds.flatMap((item) => item.ids)));
@@ -866,7 +886,6 @@ export function hear(idea, cast, subject = null) {
     }
 
     const leading = roleWithIds.filter((item) => item.token.start < firstSemantic.start && !(DOES_TO.has(firstSemantic.entry.action) && !firstSemantic.entry.byItself && /[把将]$/.test(text.slice(0, item.token.start))));
-    openings.push({ who: leading[0], before: text.slice(0, leading[0]?.token.start ?? firstSemantic.start), acts: true, waits: /等/.test(text.slice(0, firstSemantic.start)) });
     const allowMulti = leading.some((item, index) => item.token.entry.two || leading[index - 1]?.token.end === item.token.start) || (/和|跟(?!着|在)|与|及|、/.test(textForAction) && !/跟[^，。]{1,8}(?:说|讲|道歉|打招呼|挥手|招手)/.test(textForAction));
     // “把冰淇淋举起来”“冰淇淋被嘟嘟举起来”：被举的东西是宾语，不是做动作的人。
     const planLift = (token) => {
@@ -1052,6 +1071,7 @@ export function hear(idea, cast, subject = null) {
             if (dir) options.to = dir;
             if (dir && entry.arrive) delete options.say;
             else if (action === 'fly' && /飞起来|飞起|飞上|空中/.test(textForAction)) options.to = 'up';
+            if (!options.to && !options.say) options.say = coerceSay(WENT_SOMEWHERE.exec(text.slice(token.start, semanticTokens.find(({ start }) => start > token.start)?.start))?.[0]) || undefined;
           }
         }
         if (action === 'vanish' && !entry.say) {
@@ -1231,35 +1251,411 @@ export function hear(idea, cast, subject = null) {
     transition: hearTransition(idea),
     named: Array.from(new Set(named)),
     subject: state.lastActor,
-    openings,
   };
 }
 
-/** 动词前面写的是「高兴得」「第二天」「把它」这样的话，不是别的什么人或东西 */
-const NO_SUBJECT = /^(?:(?:[^，,。]{0,8}[地得])|(?:[一第][一二三四五六七八九十]?[天次步口声下会]儿?|一步一步|一天天|有一天|早上|晚上|夜里|这时|这天|从此|原来|每天|正在|正|就|也|还|都|又|才|再|便|却|刚刚|很快|是|赶快|赶紧|连忙|急忙|慢慢|轻轻|紧紧|高高|用力|使劲|悄悄|偷偷|不停|一直|终于|突然|忽然|一不小心|不小心|忍不住|想|要|能|会|来|去|自己)|(?:[把将给对向朝往从在到沿着用跟和][^，,。]{0,14}))*$/;
+/* -------------------------------------------------------------------------- */
+/* 读书里的原文：谁做了什么                                                    */
+/* -------------------------------------------------------------------------- */
+// 书里一句话常有好几个人、好几样东西在动。先一小句一小句弄清是谁做的，写成「名字 + 做什么」，再交给 hear() 听；弄不清的宁可不要。
+
+const ONE_OF = '[只个条位名群队颗朵棵片把辆艘架座块根滴阵道束盏扇张封本股团头匹种些缕排串声顶件瓶碗杯盘盒粒枝支双对副幅]';
+const PERSON = '爸爸|妈妈|爷爷|奶奶|外公|外婆|哥哥|姐姐|弟弟|妹妹|叔叔|阿姨|伯伯|婆婆|公公|老师|同学|朋友|伙伴|孩子|宝宝|宝贝|娃娃|邻居|医生|警察|国王|王后|公主|王子|女巫|巫师|巨人|精灵|仙女|仙子|店主|老板|村民|观众|裁判|选手|主人|机器人|雪人|男孩|女孩|人们|大人|老人';
+const ANIMAL = '动物|猫头鹰|啄木鸟|蜗牛|章鱼|企鹅|刺猬|松鼠|蚂蚁|蜜蜂|蝴蝶|蜻蜓|萤火虫|瓢虫|青蛙|恐龙|怪兽|狐狸|海豚|海龟|乌龟|猫咪|狗狗|[猫狗兔熊狐狼鼠猴象狮虎鹿羊牛猪鸡鸭鹅鸟雀鹰燕鱼虾蟹龟蛙蛇虫蜂蝶龙鲸鲨]|马(?!上|虎)';
+const THING = '太阳|月|星|阳光|灯光|光(?!着)|风|雨|雪|云|雷|闪电|彩虹|雾|天[空边色黑亮上]|夜[空色幕]|夕阳|晚霞|火|烟|树|花(?![了费])|草|叶|芽|苗|种子|果|蘑菇|河|海|湖|溪|水|浪|波|山|石|沙|泥|路(?!过)|桥|森林|田|冰|歌声|笑声|哭声|声音|掌声|铃声|钟声|脚步声|香[味气]|眼泪|泪|尾巴|肚子|翅膀|耳朵|眼睛|脸|门|窗|墙|灯|伞|船|飞机|火车|汽车|车|气球|皮球|球|风筝|箱|盒|瓶|罐|锅|信|书|钟|铃|房|屋|城堡|蛋糕|机器|音乐|故事|画(?![了着起上出完好画])|东西|轮子|影子|周围|四周|全场|整个|外面|里面';
+/** 打头的是这些词，后面的事就是画面外的谁、什么东西做的 */
+const SOMEONE_ELSE = new RegExp(`(?:这|那|别的|其[他它余]|所有)?的?(?:(?:[一两二三四五六七八九十几每这那另]|好几|许多|很多|无数)(?!个人(?!们)|声不|把[抓抱拉推搂]|头[扎钻栽撞])${ONE_OF}|[小大老黑白花灰红黄绿蓝]{0,2}(?:${PERSON}|${ANIMAL}|${THING})|别人|其[他它余])`, 'y');
+const ALIVE = new RegExp(`${PERSON}|${ANIMAL}|[只位名群个]`);
+const SOME = new RegExp(`[一几两]${ONE_OF}`);
+const MANY = /[们群些]|所有|许多|很多|无数|[两二三四五六七八九十几每]/;
+/** 名字前面能带的话：「小猫咪橘子」「一条彩虹色的小鱼」「玻璃罐里的小灯」 */
+const DESCRIBED = new RegExp(`^(?:[他她它]们?的)?(?:[一这那]${ONE_OF}?)?(?:(?![把将被让给对向朝跟和与用帮替叫请比像听在从])[^，,]{1,12}的)?(?:[小大老]?(?:好?(?:${PERSON})|${ANIMAL})[子咪儿]?)?$`);
+
+/** 名字或动词前面写的「傍晚」「可是」「慢慢地」「高兴得」，不是什么人、什么东西 */
+const BEFORE_VERB = [
+  '(?:第[一二三四五六七八九十]+|[一每今昨当这那有]一?|后)天(?:清晨|早[上晨]|[上中下]午|傍晚|晚上|夜里)?|大?清早|清晨|早[上晨]|[上中下]午|傍晚|黄昏|晚上|夜晚|夜里|[半深]夜|凌晨|[春夏秋冬]天|[一二三四五六七八九十两]+点[钟半]?',
+  '[这那]个?时候?|[这那](?:一?次|会儿|下子?)|有一?次|不久|没多久|不多时|不?一会儿?|转眼间?|眨眼间|从此|以后|之后|后来|接下来|刚才|从前|平时|每次',
+  '然后|紧?接着|随[后即]|最后|于是|所以|因此|可是|但是|可|但|不过|而且|而|并且|并|虽然|却|就|便|才|也|还是|还|都|全|又|再|只好|只见|只|原来|其实|结果|果然|是|首先|先|同时|一边|一起|一同|一齐|一块儿',
+  '(?:突然|忽然|猛然|顿时|瞬间|一下子|终于|竟然|居然|真的|已经|早就|正在|正|刚刚|刚|开始|继续|重新|一直|始终|总是|总|经常|常常|不停|不断|忍不住|不由得|不禁|一?不小心|好不容易|不知不觉|开口|伸手|随手|顺手|[\\u4e00-\\u9fff]{1,3}[的地]?一[声下](?!子)|赶快|赶紧|赶忙|连忙|急忙|匆忙|立刻|立即|马上|迅速|飞快|很快|用力|使劲|努力|拼命|认真|仔细|大声|小声|轻声|齐声|大步|快步|大口|小口|一口气|独自|自己|一个人|互相|亲手|亲自|专心|耐心|放心|小心|主动|故意|抢先|带头|逐渐|只[能得]|依[然旧]|仍然?|干脆|直接?|奋力|尽情|轮流|一(?:步步|次次|遍遍|下下|口口|点点)|来|去)地?',
+  '很|非常|特别|十分|更加?|最|太|有点儿?|有些|好|越来越|心里|心中',
+  '(?:高兴|开心|激动|兴奋|难过|伤心|害怕|着急|紧张|感动|惊讶|[急吓累冷热气疼饿困羞乐])得(?:直|连忙)?',
+  '一[\\u4e00-\\u9fff]一[\\u4e00-\\u9fff]地?|[\\u4e00-\\u9fff]{1,2}又[\\u4e00-\\u9fff]{1,2}地',
+  '[慢笑乐气急兴懒轻静美喜眼胖傻晕热湿直孤呆暖]([\\u4e00-\\u9fff])\\1地?', // 慢悠悠地
+  `(?!${PERSON}|猩猩|星星)([\\u4e00-\\u9fff])\\2(?:([\\u4e00-\\u9fff])\\3)?地?`, // 轻轻、蹦蹦跳跳地
+  // 焦急地、小心翼翼地；「海风呼呼地」前面有别的主角，「走进草地」是个地方，都不算
+  `(?:(?!${PERSON}|${ANIMAL}|声音|[风雨雪云雷花草树叶河海浪火船车门窗钟铃锅球石机星月阳歌])[\\u4e00-\\u9fff]){1,5}(?<![空田土陆大沙泥湿荒平盆的原落当遍满各])地(?![方上面下球毯板图铁道洞里])`,
+].map((words) => `(?:${words})`).join('|');
+const NEXT_STEP = new RegExp(BEFORE_VERB, 'y');
+const AT_PLACE = /[靠倚躺坐站趴蹲跪停落住留待缩]?在|从|沿着?|顺着|朝着?|向着?|往|到|隔着|围着|绕着/y;
+/** 「把种子」「跟着小灯」「捧着种子」「收起翅膀」：后面再写的动作还是原来那个人做的 */
+const WITH_THING = /把|将|用|给|替|帮|对着?|和|跟着?|与|同|随着|除了|比|[提捧抱拿牵拉背扛顶戴穿披骑坐趴躺蹲站靠带领陪围裹抓握举端托捂含叼咬哼唱笑流眯睁张伸弯低抬仰歪翘迈踩踏忍憋喘鼓嘟噘摇甩拍挥扇拖推夹搂扶撑揉闭皱咧光淋]着|(?![上下里外])[\u4e00-\u9fff]{1,2}(?:[起进出开好完住到掉过了着成满回]|(?<=[戴穿系盖合关贴登坐骑追赶披换插蹲跪弯低留写画丢脱])[上下])/y;
+/** 名字后面跟着这些字，说的是他的东西、他身边，不是他自己：「小兔的帽子」「小熊身后」「小熊们」。「手里拿着」还是他自己 */
+const HIS_THING = /^(?:的|们|家|身[上边后旁前]|头[上顶]|背[上后]|脚[下边]|[手怀](?:里面?|[中上])|眼[前里中]|耳边|面前|脸上|嘴[里边]|旁边|[前后上下里外]面|周围|[这那][边里儿])(?![^，,]{0,2}(?:拿|捧|抱|握|提|举|端|戴|背|抓|含|叼)着)/;
+const BODY = /^的?[小大长两双一只]{0,3}(?:眼|鼻|耳|脸|嘴|手|脚|腿|肚|尾巴|翅膀|身|头|心|爪|脑袋|胳膊|脖子|额头|背|声音)/;
+/** 从这里往后没有真的做：「不敢闭上眼睛」「决定去找」「好像明白了」「被落在了后面」 */
+const NOT_DONE = /走起路来|说起话来|[\u4e00-\u9fff](?<!一动)不(?:动|了|起|到|着|见|过|上|下|来|去|出|进|完|开|掉|及)|不(?!停|断|住|由|禁|小心|好意思|一会|久|远|知|慌|约|同|少|错|得不|时)|(?:从来|再也|一点也|怎么也)没|差一?点|险些|几乎|如果|要是|假如|为了|决定|打算|准备(?!好)|(?<![重主])要(?!是)|(?<!想了?|想一)想(?!了想|到|起|出|办法|想|一想|啊)|(?<![大聚晚宴舞乐动庙])会(?!儿)|能(?!干|量)|可以|应该|必须|希望|觉得|以为|认为|知道|明白|记得|相信|担心|盼|梦见|梦到|想象|答应|(?<!大)约|请求|命令|告诉|停止|忘|(?<![棉毛])被(?![吓窝子单褥])|(?<![雕画头偶影录肖塑])像|仿佛|似乎/;
+/** 「找到了正在哭泣的小兔子」：这些字后面的「……的」说的是后面那个 */
+const TOWARDS = new RegExp(`(?:[了着到见过给找有、和]|${ONE_OF})$`);
+const HOLDS_IT = new RegExp(`[把将]([^，,给在向到]{1,6}?)((?:慢慢|轻轻|紧紧|牢牢|高高|一下子)?地?)(${Array.from(NEEDS_OBJECT).join('|')})(?:起?来)?了?$`);
+/** 看见、听见的那个在动，不是看的人在动 */
+const SEES = /(?:看[见到着]|望[见着]|盯着|瞧[见着]|发现|听[见到着]|遇[见到上]|碰[见到上]|见到|(?<![好难])看(?=[^了来着见到上起一的])|(?<![好难动])听(?=[^了说话着见到一])|等着?(?!在))了?/;
+const IN_SIGHT = new RegExp(`(?:${SEES.source}|有|是)(.*)`);
+/** 「她叫豆豆」「有一只小羊叫云朵」「大家都叫它云朵羊」：接下来说的就是这个角色 */
+const CALLED = /^(?:[他她它](?:的名字)?就?|[^\ue000-\uf8ff]*(?:有|是|(?<![取起])名)[^\ue000-\uf8ff]*)叫[做作]?([\ue000-\uf8ff])$|^[^\ue000-\uf8ff]*叫[他她它]([\ue000-\uf8ff])$/;
+/** 「一只名叫豆豆的小蜜蜂飞过来」：飞过来的就是豆豆；「有个叫小明的男孩。」是在介绍他 */
+const NAMED_SO = new RegExp(`(有|[住坐站躺趴蹲睡]着|来了)?(?:[一这那]?${ONE_OF}(?:[^，,。！？!?；;的\\s]{1,8}的、?)*(?:名字?)?|名字?)叫[做作]?([\\ue000-\\uf8ff])的[^，,。！？!?；;的\\s]{0,4}?(?:${PERSON}|${ANIMAL}|${THING}|[\\ue000-\\uf8ff])[子咪儿]?(?=([，,。！？!?；;…\\s]|$)?)`, 'g');
+const AND_SO = /就|便|连忙|赶紧|赶快|赶忙|立刻|马上|急忙|忍不住|[吓急乐]得|(?:高兴|开心|激动|兴奋)得/;
+const MOVES = new Set(['walk', 'run', 'hop', 'fly', 'slide', 'roll', 'swim', 'jump', 'spin', 'sway', 'float', 'bounce']);
+const FEELS = new Set(['laugh', 'cheer', 'sad', 'nod', 'refuse', 'wave', 'sleep', 'hold', 'talk', 'dance', 'sway']);
+
+/** 台词、比方先拿掉 */
+const plainStory = (text) => plainWords(String(text ?? '').replace(/[\ue000-\uf8ff]/g, '')
+  .replace(/(?<![说喊叫问道答：:，,\s]\s*)[“"「『]([\u4e00-\u9fff]{1,5})[”"」』](?=[\u4e00-\u9fff])/g, '$1') // 「“咯咯”笑出了声」不是台词
+  .replace(TOLD, '。')
+  .replace(/[：:][^。！？!?\n]*/g, '。') // 「许下了一个愿望：飞吧」
+  .replace(/(?:就?好?像|如同|仿佛)[^，,。！？!?\n]{1,16}?(?:一样|似的|那样)地?/g, '')
+  .replace(/又[^，,。又]{1,3}又[^，,。又的]{1,3}的/g, '') // 「一块又高又滑的礁石」
+  .replace(/一([朵滴团颗粒片块条只个串阵])\1/g, '一$1') // 「一朵朵小花」里没有朵朵
+  .replace(/([\u4e00-\u9fff])[啊呀]\1(?:[啊呀]\1)*/g, '$1着') // 「飘啊飘」
+  .replace(/还(?=给[^，,。！？!?]{1,6}[寄送带买做讲唱画写拿端倒盖戴穿披喂梳洗])/g, '') // 「还给小熊画了一幅画」不是还东西
+  .replace(/手([拉牵])着手/g, '手$1手'));
+
+const lengthAt = (pattern, words, at) => {
+  pattern.lastIndex = at;
+  return pattern.exec(words)?.[0].length ?? 0;
+};
+const skipSteps = (words) => {
+  let at = 0;
+  for (let step; (step = lengthAt(NEXT_STEP, words, at)); ) at += step;
+  return words.slice(at);
+};
+const NAMES = 0xe000; // 角色的名字先换成一个记号：「跳跳」不是跳，「红雨伞」不是伞
+const idAt = (words, at) => words.charCodeAt(at) - NAMES;
+const isName = (words, at) => idAt(words, at) >= 0 && idAt(words, at) < 0x1900;
+
+/** 一小句一小句读，写成 [{ who: [0], does: '走到河边', named: true, other: 1 }]；数字是演员表上的第几个，who 是 ['all'] 就是大家 */
+function readStory(text, cast, actsIn) {
+  const called = cast.flatMap(({ name, aliases, kind }, index) => [name, ...(aliases ?? [])].filter((word) => word && !(kind === 'thing' && word.length < 2)).map((word) => ({ index, word })))
+    .sort((a, b) => b.word.length - a.word.length);
+  const living = cast.flatMap(({ kind }, index) => (kind === 'thing' || kind === 'place' ? [] : [index]));
+  let story = '';
+  for (let rest = plainStory(text); rest; ) {
+    const hit = called.find(({ word }) => rest.startsWith(word));
+    const next = rest.slice(hit?.word.length ?? 1);
+    // 「小星星」不是小星；「滚滚滚下山坡」是滚滚
+    story += hit && (next[0] !== hit.word.at(-1) || actsIn(next)[0]?.start === 0 || lengthAt(NEXT_STEP, next, 0)) ? String.fromCharCode(NAMES + hit.index) : rest.slice(0, hit?.word.length ?? 1);
+    rest = next;
+  }
+  story = story.replace(NAMED_SO, (_, has, name, end) => (has && end !== undefined ? `有一个叫${name}` : name));
+  const told = [];
+  const met = []; // 这一段里已经说到的角色
+  let who = null; // 眼下说的是谁；null 是画面外的，或者说不清
+  let he = null; // 「他」「她」是谁
+  let it = null; // 「它」是谁：刚说过一棵小芽，「它」就不是角色了
+  let pair = null; // 「他们」是谁
+
+  const meet = (ids) => {
+    for (const id of ids) if (living.includes(id)) met.splice(0, met.length, ...met.filter((one) => one !== id), id);
+  };
+
+  /** 从 at 起说的是不是一个角色，前面可以带「勇敢的」「一条彩虹色的」；ids 空着，说的是他的东西 */
+  const nameAt = (words, at, describes = true) => {
+    let his = null;
+    for (let start = at; start < words.length; start += 1) {
+      if (!isName(words, start)) {
+        if (describes) continue;
+        return null;
+      }
+      if (!DESCRIBED.test(words.slice(at, start))) continue;
+      let end = start + 1;
+      if (HIS_THING.test(words.slice(end))) {
+        his ??= { ids: [], end, owner: idAt(words, start) };
+        continue;
+      }
+      const ids = [idAt(words, start)];
+      for (let and; (and = /^[和跟与同及、]/.exec(words.slice(end))); ) {
+        const next = nameAt(words, end + 1, false);
+        if (!next || (/[跟同]/.test(and[0]) && !/^(?:一起|都|手)/.test(words.slice(next.end)))) break;
+        if (next.ids.length === 0) return next; // 「小熊和小兔的皮球」
+        ids.push(...next.ids);
+        end = next.end;
+      }
+      return { ids: Array.from(new Set(ids)), start, end };
+    }
+    return his;
+  };
+  /** 「他们」还没说是谁，就看后面头一回一起出场的是谁 */
+  const together = Array.from(story, (_, at) => nameAt(story, at, false)?.ids ?? []).find((ids) => ids.length > 1);
+  /** 「大家」「他们」「三个好朋友」「他」 */
+  const oneOfUs = (words, at) => {
+    const all = lengthAt(/(?:大家|所有人|[小好]伙伴们|好朋友们|[三四五六]个?(?:[小好]?(?:伙伴|朋友|家伙)|人))(?!的)/y, words, at);
+    if (all) return { ids: ['all'], end: at + all };
+    const they = lengthAt(/(?:[他她它]们|两个?(?:[小好]?(?:伙伴|朋友|家伙)|人)|[他她它]俩)(?:俩|两个?人?)?/y, words, at);
+    const end = at + (they || lengthAt(/[他她它]/y, words, at));
+    if (end === at) return null;
+    if (HIS_THING.test(words.slice(end))) return { ids: [], end, owner: they ? undefined : he?.[0] };
+    if (they) return { ids: pair ?? (met.length > 1 ? met.slice() : together ?? (living.length === 2 ? living : [])), end };
+    return { ids: (words[at] === '它' ? it : he) ?? [], end };
+  };
+
+  /** 这一小句是谁做的：点了名（who、at）、还是刚才那个（same）、没有动作（quiet）、画面外的或者说不清（other） */
+  const doerOf = (words, acts, first, at = 0, known = new Map()) => {
+    if (!known.has(at)) known.set(at, findDoer(words, acts, first, at, known));
+    return known.get(at);
+  };
+  const findDoer = (words, acts, first, at, known) => {
+    while (at < words.length) {
+      const doing = acts.some(({ start }) => start === at || start === at + (/^[^，,的]{1,4}的/.exec(words.slice(at))?.[0].length ?? -1)); // 「大大的打哈欠」是 plainWords 挪出来的
+      const found = nameAt(words, at, first || !doing) ?? oneOfUs(words, at);
+      if (found) return found.ids.length > 0 ? { who: found.ids, at: found.end } : { other: words.slice(found.end), owner: found.owner };
+      if (doing) {
+        const rest = first && /^[^，,]{1,10}?的/.exec(words.slice(at)); // 「唱歌的小鸟飞走了」
+        const other = rest && lengthAt(SOMEONE_ELSE, words, at + rest[0].length);
+        return other && acts.some(({ start }) => start > at + rest[0].length) ? { other: words.slice(at) } : { same: true };
+      }
+      const other = lengthAt(SOMEONE_ELSE, words, at);
+      if (other) return { other: words.slice(at, at + other + (words[at + other] === '们')) };
+      const step = lengthAt(NEXT_STEP, words, at);
+      if (step) {
+        at += step;
+        continue;
+      }
+      const later = acts.some(({ start }) => start > at);
+      if (lengthAt(AT_PLACE, words, at)) {
+        const after = [];
+        for (let end = at + 1; end <= at + 16 && end < words.length; end += 1) {
+          if (end === at + 1 ? words[at] === '在' && acts.some(({ start }) => start === end) : /[里上下中边前后旁外间处面底顶口起时]/.test(words[end - 1])) after.push(doerOf(words, acts, first, end, known));
+        }
+        return after.find((item) => item.who) ?? after.find((item) => item.same) ?? after.find((item) => item.other) ?? (later ? { same: true } : { quiet: true });
+      }
+      if (lengthAt(WITH_THING, words, at)) return later ? { same: true } : { quiet: true };
+      return later || first ? { other: later ? '谁' : '' } : { quiet: true };
+    }
+    return { quiet: true };
+  };
+
+  /** 记下谁做了什么；没真的做的、别人做的先剪掉 */
+  const tell = (ids, words, named) => {
+    let does = words;
+    for (const { start, end } of actsIn(does).reverse()) {
+      const how = /^[\u4e00-\u9fff]{0,3}?地(?![方上面下球毯板图铁道洞里])/.exec(does.slice(end))?.[0]; // 「开心地抱住」演的是抱住
+      const tail = /^(?:[了着过]的|[^，,的地得]{0,6}的)(?=[^，,])/.exec(does.slice(end))?.[0]; // 「找到了正在哭泣的小兔子」「遇到了抱着橡果的小松鼠」：哭的、抱着的是后面那个
+      const from = does.slice(0, start).search(/(?:正在?|还?在|会|能|爱)*$/);
+      if (how) does = does.slice(0, start) + does.slice(end + how.length);
+      else if (tail && start > 0 && (/^[了着过]?的/.test(tail) || TOWARDS.test(does.slice(0, from)))) does = does.slice(0, from) + does.slice(end + tail.length);
+    }
+    const stop = does.search(NOT_DONE);
+    if (stop >= 0) does = does.slice(0, stop);
+    does = does.replace(/(?<=发现了?)[^，,]{0,8}有(?=[一两几])/, '').replace(/(?:作为|当作|当成)[^，,]{1,6}$/, '')
+      .replace(HOLDS_IT, '$2$3$1'); // 「把瓶子抱起来」→「抱起瓶子」
+    if (/^(?:是|有)(?!点|些|趣)/.test(does)) return;
+    const of = /^[^在从把将用向朝往对给跟和沿顺抱拿看着了过到进出完得的，,]{1,6}的(?=[\u4e00-\u9fff])(?!一[声下])/.exec(does)?.[0].length;
+    if (of && !actsIn(does).some(({ start }) => start <= of)) return; // 「小熊最爱的皮球滚走了」
+    const save = () => {
+      const said = actsIn(does).find(({ entry }) => entry.action === 'talk' && /[说喊问道答叫讲]$/.test(entry.word));
+      const own = (said ? does.slice(0, said.end) : does).replace(/(?:的?时候?|之?后|以后)$/, '');
+      const others = met.filter((index) => !ids.includes(index));
+      if (actsIn(own).length > 0 && !/[之以]前$/.test(own)) told.push({ who: ids, does: own, named, other: others.length > 0 ? others.at(-1) : undefined });
+    };
+    /** 「看见云宝宝正坐在台阶上」「让胖胖看看外面」：后半句是另一个角色做的 */
+    const handOver = (from, keeps) => {
+      const next = nameAt(does, from);
+      if (!next?.ids.length || next.ids.some((id) => ids.includes(id)) || actsIn(does.slice(next.end)).length === 0) return false;
+      const after = does.slice(next.end);
+      does = keeps ? does.slice(0, from) + does.slice(next.start, next.end) : does.slice(0, from - 1);
+      save();
+      tell(next.ids, after, true);
+      return true;
+    };
+    const lets = /让|叫|请|令|使(?!劲)/.exec(does);
+    if (lets && handOver(lets.index + 1, false)) return;
+    if (lets && (/[让令使]/.test(lets[0]) || /^[他她它]/.test(does.slice(lets.index + 1)))) does = does.slice(0, lets.index);
+    const sees = SEES.exec(does);
+    if (sees) {
+      const from = sees.index + sees[0].length;
+      if (handOver(from, true)) return;
+      const [seen] = actsIn(does.slice(from));
+      if (seen && !(/着了?$/.test(sees[0]) && FEELS.has(seen.entry.action))) {
+        const so = AND_SO.exec(does.slice(from));
+        const own = so && does.slice(from + so.index);
+        let to = from + 1;
+        while (to < from + Math.min(seen.start, so?.index ?? Infinity) && lengthAt(NEXT_STEP, does, to) < 2 && does[to] !== '在') to += 1; // 「看夕阳慢慢落下山」：看夕阳
+        does = does.slice(0, to);
+        save();
+        if (own) tell(ids, own, named);
+        return;
+      }
+    }
+    save();
+  };
+
+  for (const sentence of story.split(/[。！？!?；;…\n]+|——/)) {
+    const clauses = sentence.split(/[，,]+/).map((words) => words.replace(/\s+/g, '')).filter(Boolean);
+    let ahead = []; // 「走到桥边，小星想到一个办法」：先写动作，后点名
+    let seen = null; // 「看见一颗小种子，正一闪一闪地发光」：发光的是种子
+    clauses.forEach((clause, index) => {
+      const words = clause.replace(/^([\u4e00-\u9fff]{1,2})着\1着/, ''); // 走着走着
+      const intro = CALLED.exec(words);
+      if (intro) {
+        meet(who = he = it = [idAt(intro[1] ?? intro[2], 0)]);
+        ahead = seen = null;
+        return;
+      }
+      const doer = doerOf(words, actsIn(words), index === 0);
+      const same = doer.same && !(seen && /^(?:正|还?在|一直在)/.test(words));
+      if (doer.same && !same && seen.length > 0) tell(seen, words, false);
+      if (same && ahead) ahead.push(words);
+      else if (same && who) tell(who, words, false);
+      else if (!same && !doer.quiet) {
+        const before = who;
+        who = doer.who ?? null;
+        for (const early of ahead ?? []) if (who ?? before) tell(who ?? before, early, false);
+        ahead = null;
+        if (who) {
+          meet(who);
+          if (who.length > 1) pair = who;
+          he = it = who.length === 1 && who[0] !== 'all' ? who : null;
+          tell(who, words.slice(doer.at), true);
+        } else {
+          const { owner } = doer; // 「小熊的眼睛亮了。它……」说的还是小熊
+          it = owner >= 0 && BODY.test(doer.other) ? [owner] : null;
+          if (owner >= 0) meet(he = [owner]);
+          if (it) who = it;
+          else if (ALIVE.test(doer.other) || doer.other === '谁') he = null;
+          if (MANY.test(doer.other) && ALIVE.test(doer.other)) pair = []; // 「所有动物都安静下来，它们……」
+        }
+      }
+      const sight = IN_SIGHT.exec(words);
+      const shown = sight && nameAt(sight[1], 0);
+      seen = shown?.ids.length ? shown.ids : sight && SOME.test(sight[1]) ? [] : null;
+    });
+    if (who) ahead?.forEach((early) => tell(who, early, false));
+  }
+  return told;
+}
+
+const LABEL = /[一两二三四五六七八九十几这那每][张本封幅条首份块颗朵棵件座辆艘架盏扇杯碗瓶盒]$/;
+const LONG_NAME = new RegExp(`(?<=[一两二三四五六七八九十几]${ONE_OF})(?:[^，,的]{1,8}的)+(?=[^，,的]{1,6}$)`);
+const MEASURED = new RegExp(`^[一两二三四五六七八九十几这那]${ONE_OF}`);
+/** 会飞的不走路：「走到门口」写成「飞到门口」 */
+const flown = (words) => words.replace(/^([从沿顺朝向往绕][^，,]*?)?(?:走|跑|爬|[来赶](?=到)|(?=回))/, '$1飞');
+
+/** 剧本上照书里的话写：「跑回家」「守在小芽旁边」「拿来一个保温箱」。写不完整的、演出来不是那个意思的返回 null */
+function inBookWords(beat, act, words, { kind, named, other, does, before, alone, whose }) {
+  const { entry } = act;
+  const moved = /[把将][^，,]{1,16}$/.exec(before)?.[0].replace(/(?<=^[把将])[^，,]*的(?=[^，,的]+$)|(?:慢慢|轻轻|紧紧|牢牢|高高|小心|一下子)地?$/g, '') ?? ''; // 「把书还给小熊」「把种子放进土里」
+  const helps = /[给帮替][^，,]{1,6}$/.exec(before)?.[0] ?? ''; // 「帮妹妹擦掉眼泪」
+  const step = { ...beat };
+  /** 「它」换成名字，太长的「一个大大的保温箱」写成「一个保温箱」；剧本上还是写不下，就是空的 */
+  const given = (text, less = false) => {
+    let short = text.length > 8 ? text.replace(LONG_NAME, '') : text;
+    if (less && short.length > 8) short = short.replace(/[^，,的进出到回上下过向在入给]{2,6}的(?=[^，,的]{1,6}$)/, '');
+    if (other) short = short.replace(/[他她它](?!们)/g, other);
+    return /[你我他她它]/.test(short) ? '' : coerceSay(short) || coerceSay(short.replace('了', ''));
+  };
+  if (beat.action === 'exit' || beat.to?.startsWith('out-') || entry.emit) return null;
+  if (entry.action === 'drive' && kind !== 'vehicle') return null; // 「花开了」
+  if (kind === 'thing' && !THINGS_DO.has(entry.action)) return null;
+  if (ACTIONS[beat.action].group === 'change' && !entry.say && !named) return null; // 「正一闪一闪地发光」：没点名，多半不是他
+  if (/^找(?!来)|^寻找/.test(entry.word) && !beat.to) return null;
+  if (LABEL.test(before)) return null; // 「一张感谢卡」
+  if (MOVES.has(entry.action) && (/[进到入].*(?:故事|梦|回忆)/.test(words) || (!beat.say && /^[把将](?!自己|[身手脚腿尾翅])/.test(moved)))) return null; // 「跳进了太空故事」「把彩灯绕在树上」
+  if (NEEDS_OBJECT.has(beat.say) || NEEDS_OBJECT.has(beat.say?.replace(/[去来了]$/, '')) || entry.word === '变出' || (moved && NEEDS_OBJECT.has(entry.word) && !/给$/.test(entry.word))) {
+    step.say = moved ? given(moved + words) || given((moved + words).replace(/[里中上]$/, '')) || (/给$/.test(entry.word) ? given(words) : '') : given(helps + words);
+    return step.say.replace(/了|[去来]$/g, '').length > entry.word.replace(/[去来]$/, '').length ? step : null;
+  }
+  // 「走进山洞」「躲到石头后面」「扔给小猪」
+  const there = WENT_SOMEWHERE.test(words) || /^(?:扔|抛|踢|丢)[^，,]{0,2}给/.test(words) ? given(words, true) : '';
+  const rest = /[进出到回上下过向在入往]$/.test(entry.word) ? '' : words.slice(act.end - act.start).replace(/^[了着]+/, '');
+  const whom = /给$/.test(entry.word) ? moved : helps;
+  if (whom && beat.say && ACTIONS[beat.action].group === 'act') {
+    step.say = given(whom + words);
+    if (!step.say && helps && /^[戴穿披围系盖]上$/.test(entry.word)) return null; // 「给它戴上帽子」：帽子不是自己戴的
+    step.say ||= beat.say;
+  }
+  const object = !beat.say && !beat.to && rest && !/^[起来去过下上进出到回在向得啊呀吧圈个一两三几好又很更越极时后不完]/.test(rest) ? rest : '';
+  if (/^(?:站|停|守|等)在$/.test(entry.word)) {
+    if (!beat.to) step.say = given(words, true) || undefined;
+  } else if (beat.action === 'look') {
+    const say = given(words);
+    if (say.length > (beat.say ?? '').length) step.say = say;
+  } else if (beat.action === 'laugh' && !beat.say && !/哈哈|大笑|咯咯|呵呵|嘻嘻/.test(does)) {
+    step.say = '笑了';
+  } else if (beat.action === 'sad' && /哭|泪/.test(entry.word)) {
+    step.say = '哭了';
+  } else if (ACTIONS[beat.action].group === 'change' && !beat.say) {
+    step.say = given(words) || undefined; // 「缩成一团」「长高了许多」
+  } else if (/^(?:lean|wave|stretch|hold|fall|nod)$/.test(beat.action) && !beat.say && !beat.to && !entry.word.includes(ACTIONS[beat.action].label[0])) {
+    if (/[着向]$/.test(entry.word) && !rest) return null;
+    step.say = given(words) || undefined; // 「弯下腰」「指着月亮」，不写成「凑近」「挥手」
+  } else if (beat.action === 'jump' && !beat.say && /^[跳蹦跃][过上下回起][来去]$/.test(words)) {
+    step.say = given(words);
+  } else if (beat.say && MEASURED.test(rest)) {
+    step.say = given(words) || step.say; // 「闻了闻一朵红花」
+  } else if (object && /^追|^[吃吹咬啃舔挥摆扇拍抖晃]/.test(entry.word)) {
+    step.say = given(words) || undefined; // 「吃着面包」「摆动着尾巴」「吹响了哨子」
+  } else if (object && MOVES.has(entry.action)) {
+    return null; // 「转动船舵」不是转圈，「滚雪球」不是打滚
+  } else if (there && /^(?:jump|vanish|lean)$/.test(beat.action)) {
+    step.say = there;
+  } else if (ACTIONS[beat.action].group === 'travel' && (!beat.to || beat.to === 'home' || whose)) {
+    const flies = kind === 'flyer' && beat.action === 'hop' && entry.action === 'walk';
+    if (flies) step.action = 'fly';
+    if (kind !== 'flyer' && beat.action === 'fly' && /^[回返]/.test(entry.word)) step.action = 'walk';
+    const whole = skipSteps(does);
+    let say = (alone && /^(?:从|沿|顺|朝|向|往|绕)/.test(whole) && given(whole)) || there;
+    if (/^返?回[来去]$/.test(words)) say ||= words.replace(/^返?回/, '走回');
+    else if (/^[走跑飞冲追爬奔赶][来去]$/.test(words)) say ||= `${words[0]}过${words[1]}`; // 「跑来」
+    else if (/^[走跑飞冲追爬奔赶扑滑滚]{1,2}[过上下进出回][来去]$|^[走跑飞冲追爬奔赶][来去](?![走跑飞冲追爬奔赶])/.test(words)) say ||= given(words); // 「冲上去」「跑来帮忙」
+    if (say) {
+      step.say = flies ? flown(say) : say;
+      delete step.to;
+    } else if (whose) return null; // 「躲进他的帽子里」不是走到他身边
+  }
+  if (/[他她它]/.test(step.say ?? '')) step.say = given(words) || given(step.say);
+  if (act.end - act.start > entry.word.length) step.times = 1; // 「晃了晃」不是两次
+  return step.say === '' ? null : step;
+}
 
 /**
  * 从书里的原文挑最多三个能演的动作，说得清是谁做的才要：画面外的人、角色的帽子和气球做的，不算到角色头上。
  * 「看见一片蓝蓝的大海」这种演不完整的、台词、一出场就离开画面的也不要。
  */
 export function storyActions(text, cast) {
-  const { beats, openings } = hear(String(text ?? '').replace(TOLD, '。'), cast);
-  let known = false; // 眼下说的是不是画面里的角色
-  const sure = openings.map(({ who, before, acts, waits }) => {
-    const plain = NO_SUBJECT.test(before.trim());
-    if (who && !who.token.entry.pronoun) known = plain;
-    else if (!plain && (who || acts)) known = false;
-    return known && !waits; // 「小杰等它上学」：还没发生
+  const lexicon = buildDirectorLexicon(cast);
+  const actsIn = (words) => scanDirector(words, lexicon).filter(({ entry }) => entry.action || entry.lift).filter((act, index, all) => {
+    const before = all[index - 1];
+    if (before?.entry !== act.entry || !/^[了一]?$/.test(words.slice(before.end, act.start))) return true;
+    before.end = act.end; // 「晃了晃」是一个动作
+    return false;
   });
+  const written = (words) => words.replace(/[\ue000-\uf8ff]/g, (mark) => cast[mark.charCodeAt(0) - NAMES].name);
+  let steps = []; // 一步：几个角色一起做同一件事
+  for (const { who, does, named, other } of readStory(text, cast, actsIn)) {
+    const acts = actsIn(does);
+    const along = Array.from(does.matchAll(/(?:带着?|牵着|领着?|陪着?|拉着|背着|抱着)([\ue000-\uf8ff])/g), ([, mark]) => mark.charCodeAt(0) - NAMES); // 「胖橘带着可可来到」
+    const mine = new Set(who[0] === 'all' ? who : [...who, ...along].map((index) => cast[index].id));
+    const taken = new Map();
+    for (const beat of hear(written(`${who[0] === 'all' ? '大家' : who.map((index) => String.fromCharCode(NAMES + index)).join('和')}${does}`), cast).beats) {
+      const act = acts.find(({ entry }) => entry.word === beat._word);
+      if (!mine.has(beat.actor) || !act || beat._group?.startsWith('near:')) continue;
+      const next = acts.find(({ start, entry }) => start >= act.end && !(entry.arrive && ACTIONS[beat.action].group === 'travel'))?.start;
+      const words = next ? does.slice(act.start, next).replace(/(?:一起|一边|又|再|就|便|然后|接着|并|慢慢|轻轻|[往向][前后上下]|[来去]|开始|忍不住|连忙|赶紧|赶快|立刻|马上|急忙)+$/, '') : does.slice(act.start);
+      const step = inBookWords(beat, act, written(words), { kind: cast.find(({ id }) => id === beat.actor)?.kind, named, other: cast[other]?.name, does: written(does), alone: acts.length === 1, before: written(does.slice(acts[acts.indexOf(act) - 1]?.end ?? 0, act.start)), whose: /(?:[\ue000-\uf8ff]|[他她它]们?)的/.test(words) });
+      if (!step) continue;
+      const key = `${beat._clause} ${beat._tokenStart}`;
+      if (taken.has(key)) taken.get(key).push(step);
+      else steps.push(taken.set(key, [step]).get(key));
+    }
+  }
   const done = new Set();
-  let found = beats.filter((beat) => {
-    const key = `${beat.actor} ${beat.action} ${beat.say ?? ''}`;
-    const leaves = beat.action === 'exit' || beat.to?.startsWith('out-');
-    if (!sure[beat._clause] || done.has(key) || leaves || beat._group?.startsWith('near:') || NEEDS_OBJECT.has(beat.say?.replace(/[去来]$/, ''))) return false;
-    return done.add(key);
-  });
-  for (const dull of ['talk', 'look']) if (found.length > 3) found = found.filter((beat) => beat.action !== dull);
-  return found.slice(0, 3);
+  steps = steps.map((beats) => beats.filter(({ actor, action, say, to }) => {
+    const key = `${actor} ${action} ${say ?? to ?? ''}`;
+    return !done.has(key) && done.add(key);
+  })).filter((beats) => beats.length > 0);
+  const dull = [({ action }) => action === 'talk', ({ action }) => action === 'look', (beat, before) => ACTIONS[beat.action].group === 'travel' && before.some(({ actor, action }) => actor === beat.actor && action === beat.action)];
+  for (const isDull of dull) for (let index = steps.length - 1; index >= 0 && steps.length > 3; index -= 1) if (steps[index].every((beat) => isDull(beat, steps.slice(0, index).flat()))) steps.splice(index, 1);
+  return steps.slice(0, 3).flat();
 }
 
 /** 听到的内容排上时间；一个动作都没听到时，至少让主角晃一下。 */
@@ -1424,7 +1820,7 @@ function rhythmAndFinish({ rawBeats, rawCues, rawEffects, total, mood, cast }) {
     cursor = round2(cursor + duration + gap);
   }
   return {
-    beats: addTail(beats, safeTotal, cast),
+    beats: addTail(keepInSight(beats, cast), safeTotal, cast),
     camera: timeCamera(rawCues, safeTotal, byClause),
     effects: timeEffects(rawEffects, safeTotal, byClause),
     mood,

@@ -7,6 +7,7 @@ import { creditsOf, filmOf } from '../../lib/animation/books';
 import type { FilmStagePlayer } from '../../lib/animation/engine';
 import type { FilmScript } from '../../lib/animation/film-script.mjs';
 import type { FilmProject } from '../../lib/animation/types';
+import { CutProgress, QuickPanel } from './QuickPanel';
 import type { Studio } from './useStudio';
 
 interface TheaterProps {
@@ -27,8 +28,9 @@ interface TheaterProps {
 
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
-/** 放映厅：拉开幕布放整片，下面的胶片就是进度条。 */
+/** 放映厅：拉开幕布放整片，胶片就是进度条；旁边的「改一改」跟着正在放的那一段走。 */
 export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot, onEnd, captions, onCaptions, after }: TheaterProps) {
+  const { cue } = studio;
   const { book, director } = studio.project as FilmProject;
   const room = useRef<HTMLDivElement | null>(null);
   const stage = useRef<FilmStageHandle | null>(null);
@@ -56,8 +58,9 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
     [book, script, changed],
   );
 
+  /** 整片里的第几秒。没写哪一段时，time 就是从头数的 */
   const startOf = (segmentId: string | null, time = 0) => {
-    if (!segmentId) return 0;
+    if (!segmentId) return time;
     const before = script.segments.slice(0, script.segments.findIndex((segment) => segment.segmentId === segmentId));
     return (window.StarryStage?.PRE ?? 0) + before.reduce((sum, segment) => sum + segment.seconds, 0) + Math.max(time, before.length > 0 ? 0.3 : 0);
   };
@@ -67,12 +70,29 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
     stage.current?.play();
   };
 
+  /* ---------- 「改一改」改的是哪一段 ---------- */
+
+  const indexOf = (segmentId: string | null) => script.segments.findIndex((segment) => segment.segmentId === segmentId);
+  const [fixing, setFixing] = useState(() => Math.max(0, indexOf(cue.segmentId)));
+  /** 鼠标正放在按钮上、手指刚点过、键盘还停在里面，就先别换段 */
+  const hand = useRef({ over: false, until: 0 });
+  const isBusy = () => hand.current.over || Date.now() < hand.current.until || Boolean(room.current?.querySelector('.film-quick:focus-visible, .film-quick :focus-visible'));
+  const onScreen = indexOf(current);
+  useEffect(() => {
+    if (onScreen < 0 || onScreen === fixing) return undefined;
+    const timer = window.setInterval(() => {
+      if (!isBusy()) setFixing(onScreen);
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [onScreen, fixing]);
+
   const loaded = useRef(film);
   useEffect(() => {
-    if (loaded.current === film) playFrom(startOf(studio.cue.segmentId, studio.cue.time));
+    if (cue.segmentId) setFixing(indexOf(cue.segmentId));
+    if (loaded.current === film && !cue.paused) playFrom(startOf(cue.segmentId, cue.time));
     loaded.current = film; // 换了新片：装好以后它自己会从 startAt 开始放
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [studio.cue, film]);
+  }, [cue, film]);
 
   const onTime = (time: number, player: FilmStagePlayer) => {
     if (bar.current) {
@@ -86,6 +106,7 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
       const segment = script.segments.find((item) => item.segmentId === spot.segmentId);
       room.current?.style.setProperty('--part', String(segment ? Math.min(1, spot.time / segment.seconds) : 0));
     }
+    studio.onAir.current = { segmentId: spot?.segmentId ?? null, time: spot?.time ?? time, playing: player.playing, last: spot?.segmentId ?? studio.onAir.current.last };
     setCurrent(spot?.segmentId ?? null);
     onSpot(spot);
   };
@@ -97,8 +118,8 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
           ref={stage}
           film={film}
           label={`动画《${book.title}》`}
-          autoPlay
-          startAt={startOf(studio.cue.segmentId, studio.cue.time)}
+          autoPlay={!cue.paused}
+          startAt={startOf(cue.segmentId, cue.time)}
           sound
           captions={captions}
           rate={slow ? 0.5 : 1}
@@ -120,6 +141,7 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
             </span>
           )}
         </button>
+        <CutProgress cutting={studio.cutting} />
         {ended && <div className="film-theater-after">{after}</div>}
       </div>
 
@@ -143,7 +165,24 @@ export function Theater({ studio, script, changed, shown, muted, onMuted, onSpot
         </button>
       </div>
 
-      <FilmStrip label="点一格，从那一段放起" frames={frames} current={current} onPick={(id) => playFrom(startOf(id))} />
+      <FilmStrip
+        label="点一格，从那一段放起"
+        frames={frames}
+        current={current}
+        onPick={(id) => {
+          setFixing(indexOf(id));
+          playFrom(startOf(id));
+        }}
+      />
+
+      <QuickPanel
+        studio={studio}
+        index={fixing}
+        script={script.segments[fixing]}
+        onPointerEnter={(event) => (hand.current.over = event.pointerType === 'mouse')}
+        onPointerLeave={() => (hand.current.over = false)}
+        onPointerDown={() => (hand.current.until = Date.now() + 6000)}
+      />
     </div>
   );
 }

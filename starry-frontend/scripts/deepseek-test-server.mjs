@@ -108,10 +108,11 @@ export function getConfig(env = process.env) {
 }
 
 /**
- * 自动加载 starry-frontend/.env.local，不覆盖已有的 process.env。
+ * 自动加载 starry-frontend/.env.local，不覆盖已有的环境变量。
+ * 例外：网址和 Key 是一套。电脑上只设了 Key、没设网址，多半是别的程序在用，和文件里的网址配不上，就用文件里的那一套。
  * @returns {number} 写入的新键数量
  */
-export function loadEnvLocal(envFile = DEFAULT_ENV_FILE) {
+export function loadEnvLocal(envFile = DEFAULT_ENV_FILE, env = process.env) {
   let content = '';
   try {
     content = fs.readFileSync(envFile, 'utf8');
@@ -119,10 +120,15 @@ export function loadEnvLocal(envFile = DEFAULT_ENV_FILE) {
     return 0;
   }
   const parsed = parseEnvFile(content);
+  const stray = env.DEEPSEEK_API_KEY && !env.DEEPSEEK_BASE_URL && parsed.DEEPSEEK_BASE_URL && parsed.DEEPSEEK_API_KEY;
+  if (stray && env.DEEPSEEK_API_KEY !== parsed.DEEPSEEK_API_KEY) {
+    console.log('[deepseek-test-server] 系统环境变量里另有一个 DEEPSEEK_API_KEY，没有用它；用的是 .env.local 里的网址和 Key。');
+    delete env.DEEPSEEK_API_KEY;
+  }
   let loaded = 0;
   for (const [key, value] of Object.entries(parsed)) {
-    if (!(key in process.env)) {
-      process.env[key] = value;
+    if (!(key in env)) {
+      env[key] = value;
       loaded += 1;
     }
   }
@@ -310,16 +316,29 @@ function resolveTraceTitle(trace) {
   return `${nickname || '小小创作者'}的个人 AI 空间`;
 }
 
+export const USED_UP_MESSAGE = '小蓝的用量用完啦，现在写不了新的。请告诉老师：要等用量恢复，或者换一份还有用量的，再来试一次。';
+
+/**
+ * 用量到头了没有。有的网址回 402，有的回 403、429，和「Key 不对」「太忙」是同一个数，要看它说的原因才分得清。
+ * 「一分钟问得太多」（rate limit）不算，那个等一会儿就好。
+ */
+const USED_UP = /insufficient[ _](?:\w+[ _])?(?:quota|balance|credit)|exceeded your current quota|quota (?:is )?(?:not enough|exhausted|exceeded)|(?:daily|weekly|monthly)\w*(?:limit|quota)\w*exceeded|(?:额度|限额|余额)[^,，。]{0,4}(?:用完|用尽|耗尽|不足)/i;
+
+function isUsedUp(status, data) {
+  return status === 402 || USED_UP.test(JSON.stringify(data?.error ?? data ?? ''));
+}
+
 function describeCallFailure(result) {
-  if (result.kind === 'timeout') return 'DeepSeek 这次想得有点久，请稍后再试一次。';
-  if (result.kind === 'network') return '暂时连不上 DeepSeek，请稍后再试一次。';
+  if (result.kind === 'timeout') return '小蓝这次想得有点久，请稍后再试一次。';
+  if (result.kind === 'network') return '暂时连不上小蓝，请稍后再试一次。';
+  if (result.kind === 'used_up') return USED_UP_MESSAGE;
   if (result.kind === 'upstream' || result.kind === 'bad_response') {
-    if (result.upstreamStatus === 429) return 'DeepSeek 现在有点忙，请稍等一会儿再试一次。';
+    if (result.upstreamStatus === 429) return '小蓝现在有点忙，请稍等一会儿再试一次。';
     if (result.upstreamStatus === 401 || result.upstreamStatus === 403) {
-      return 'DeepSeek 的连接验证没有通过，请让老师检查一下服务配置。';
+      return '小蓝的连接验证没有通过，请让老师检查一下服务配置。';
     }
   }
-  return 'DeepSeek 暂时没有完成这次创作，请稍后再试一次。';
+  return '小蓝暂时没有完成这次创作，请稍后再试一次。';
 }
 
 async function requestChatCompletion(config, messages, requestOpts = {}) {
@@ -348,34 +367,40 @@ async function requestChatCompletion(config, messages, requestOpts = {}) {
     typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
       ? AbortSignal.timeout(config.timeoutMs)
       : undefined;
-  let response;
-  try {
-    response = await fetch(`${config.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.apiKey}`,
-      },
-      body: payload,
-      signal: requestOpts.signal ? AbortSignal.any([signal, requestOpts.signal].filter(Boolean)) : signal,
-    });
-  } catch (error) {
-    const name = error && typeof error === 'object' ? String(error.name || '') : '';
-    if (name === 'TimeoutError' || name === 'AbortError') {
-      return { ok: false, kind: 'timeout', upstreamStatus: null };
+  let response = null;
+  let body = '';
+  // 连接半路断了（多半是闲久了的旧连接）就再试一次；等太久和被取消的不重试。
+  for (let retries = 1; response === null; retries -= 1) {
+    try {
+      const reply = await fetch(`${config.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: payload,
+        signal: requestOpts.signal ? AbortSignal.any([signal, requestOpts.signal].filter(Boolean)) : signal,
+      });
+      body = await reply.text();
+      response = reply;
+    } catch (error) {
+      const name = error && typeof error === 'object' ? String(error.name || '') : '';
+      if (name === 'TimeoutError' || name === 'AbortError') {
+        return { ok: false, kind: 'timeout', upstreamStatus: null };
+      }
+      if (retries === 0) return { ok: false, kind: 'network', upstreamStatus: null };
     }
-    return { ok: false, kind: 'network', upstreamStatus: null };
   }
 
   let data = null;
   try {
-    data = await response.json();
+    data = JSON.parse(body);
   } catch {
     data = null;
   }
   const upstreamStatus = Number(response.status) || 0;
   if (!response.ok) {
-    return { ok: false, kind: 'upstream', upstreamStatus };
+    return { ok: false, kind: isUsedUp(upstreamStatus, data) ? 'used_up' : 'upstream', upstreamStatus };
   }
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return { ok: false, kind: 'bad_response', upstreamStatus };
@@ -482,7 +507,7 @@ async function handleGenerate(req, res, options) {
   }
 
   if (!config.apiKey || !config.baseUrl) {
-    const message = 'DeepSeek 测试服务还没有配置好，请让老师先完成配置后再试。';
+    const message = '小蓝还没有准备好，请让老师来看一下。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       mode: 'generate',
@@ -517,7 +542,7 @@ async function handleGenerate(req, res, options) {
 
   const extraction = extractSingleFileHtml(result.content);
   if (!extraction.ok) {
-    const message = extraction.error || 'DeepSeek 没有返回完整的网页，请再试一次。';
+    const message = extraction.error || '小蓝没有交回完整的网页，请再试一次。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       mode: 'generate',
@@ -670,7 +695,7 @@ async function handleRefine(req, res, options) {
   }
 
   if (!config.apiKey || !config.baseUrl) {
-    const message = 'DeepSeek 测试服务还没有配置好，请让老师先完成配置后再试。';
+    const message = '小蓝还没有准备好，请让老师来看一下。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       mode: 'refine',
@@ -741,7 +766,7 @@ async function handleRefine(req, res, options) {
   }
 
   if (!extraction.ok) {
-    const message = extraction.error || 'DeepSeek 没有返回完整的网页，请再试一次。';
+    const message = extraction.error || '小蓝没有交回完整的网页，请再试一次。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       mode: 'refine',
@@ -867,7 +892,7 @@ async function handlePicturebookGenerate(req, res, options) {
   }
 
   if (!config.apiKey || !config.baseUrl) {
-    const message = 'DeepSeek 测试服务还没有配置好，请让老师先完成配置后再试。';
+    const message = '小蓝还没有准备好，请让老师来看一下。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       ...logBase,
@@ -925,7 +950,7 @@ async function handlePicturebookGenerate(req, res, options) {
   }
 
   if (!fields) {
-    const message = lastError || 'DeepSeek 这次没有整理出完整的绘本，请再试一次。';
+    const message = lastError || '小蓝这次没有整理出完整的绘本，请再试一次。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       ...logBase,
@@ -1019,7 +1044,7 @@ async function handlePicturebookRevise(req, res, options) {
   }
 
   if (!config.apiKey || !config.baseUrl) {
-    const message = 'DeepSeek 测试服务还没有配置好，请让老师先完成配置后再试。';
+    const message = '小蓝还没有准备好，请让老师来看一下。';
     sendJson(res, 502, { ok: false, error: message });
     appendCallLog(options, {
       ...logBase,
@@ -1229,7 +1254,7 @@ async function handleFilmJobs(req, res, options) {
     lastCall = result;
     if (!result.ok) {
       if (best) break;
-      const message = describeCallFailure(result).replace(/\s*DeepSeek\s*/g, '小蓝');
+      const message = describeCallFailure(result);
       sendJson(res, 502, { ok: false, error: message });
       appendCallLog(options, {
         ...logBase,
@@ -1276,7 +1301,9 @@ async function handleFilmJobs(req, res, options) {
       continue;
     }
 
-    const checked = normalizeFilmScript(parsed.data, job, { fillMissing: false });
+    // 只请它写一段时（改完绘本再拍就是这样），十次里有两次光回那一段，外面不套 segments
+    const answer = Array.isArray(parsed.data.segments) ? parsed.data : { segments: [parsed.data] };
+    const checked = normalizeFilmScript(answer, job, { fillMissing: false });
     const score =
       checked.ok && checked.script
         ? checked.script.segments.filter((item) => item.by === 'ai').length
@@ -1290,7 +1317,7 @@ async function handleFilmJobs(req, res, options) {
       score > best.score ||
       (score === best.score && checked.issues.length < best.issueCount)
     ) {
-      best = { data: parsed.data, score, issueCount: checked.issues.length };
+      best = { data: answer, score, issueCount: checked.issues.length };
     }
     if (checked.issues.length === 0 && score === job.segments.length) break;
   }

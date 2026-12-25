@@ -5,9 +5,10 @@
  * - 拍摄单：分镜和台词的文字稿，老师可以拿去做精修版。
  */
 import { creditsOf, filmOf, ideaText, linesOf, prepareBook } from './books.ts';
-import { loadStage, type PuppetBook, type RecordOptions, type StageFilm, type StarryModule, type StarryStageEngine } from './engine.ts';
+import { loadStage, stillAt, type PuppetBook, type PuppetText, type RecordOptions, type StageFilm, type StarryModule, type StarryStageEngine } from './engine.ts';
 import type { FilmScript } from './film-script.mjs';
 import { versionOf } from './project.ts';
+import { isMine } from './takes.ts';
 import type { FilmProject, OwnActor } from './types.ts';
 
 function scriptOf(project: FilmProject): FilmScript {
@@ -38,7 +39,7 @@ export async function coverOf(project: FilmProject): Promise<string | undefined>
     if (!shot) return undefined;
     const scene = await engine.loadScene(shot.sceneData ?? shot.scene ?? '');
     const canvas = Object.assign(document.createElement('canvas'), { width: 400, height: 225 });
-    engine.paintShot(canvas, engine.compileShot(shot, scene), shot.seconds * 0.62);
+    engine.paintShot(canvas, engine.compileShot(shot, scene), stillAt(shot, 0.62));
     return canvas.toDataURL('image/jpeg', 0.72);
   } catch {
     return undefined;
@@ -48,8 +49,9 @@ export async function coverOf(project: FilmProject): Promise<string | undefined>
 const time = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, '0')}`;
 
 export function shootingList(project: FilmProject): string {
-  const { book, ideas } = project;
+  const { book } = project;
   const script = scriptOf(project);
+  const ideas = versionOf(project)?.ideas ?? {};
   let at = 0;
   const shots = script.segments.map((shot) => {
     const segment = book.segments.find((item) => item.segmentId === shot.segmentId);
@@ -58,7 +60,7 @@ export function shootingList(project: FilmProject): string {
     return [
       `第 ${shot.order} 镜　${segment?.title ?? ''}　${time(from)}–${time(at)}（${shot.seconds} 秒）　原书第 ${segment?.pageNumbers.join('、') ?? ''} 页`,
       `　原文：${segment?.sourceText.replace(/\s+/g, '') ?? ''}`,
-      `　小导演说：${segment ? ideaText(ideas, segment) : ''}`,
+      segment ? `　${isMine(segment, ideas[segment.segmentId]) ? '小导演说' : '小蓝准备的演法'}：${ideaText(ideas, segment)}` : '',
       '　剧本：',
       ...linesOf(book, shot).map((line) => `　　${line.start.toFixed(1)}–${line.end.toFixed(1)} 秒　${line.text}`),
     ].join('\r\n');
@@ -97,7 +99,7 @@ export function buildFilmPage(project: FilmProject, engine: Pick<StarryStageEngi
   const data = {
     cards,
     shots: shots.map(({ sceneData, ...shot }) => ({ ...shot, ...(puppet ? {} : { sceneData: sceneData ?? engine.scenes[shot.scene ?? ''] }) })),
-    puppets: puppet ? { characters: book.characters, own: book.own && Object.fromEntries(Object.entries(book.own).map(([id, { paper: _paper, ...actor }]) => [id, actor])), segments: book.segments.map(({ segmentId, sourceText, visualText }) => ({ segmentId, sourceText, visualText })) } : null,
+    puppets: puppet ? { characters: book.characters, own: book.own && Object.fromEntries(Object.entries(book.own).map(([id, { paper: _paper, ...actor }]) => [id, actor])), segments: book.segments.map(({ segmentId, sourceText, plot, visualText, cast }) => ({ segmentId, sourceText, plot, visualText, cast })) } : null,
     acts: script.segments.map((shot) => ({
       title: book.segments.find((segment) => segment.segmentId === shot.segmentId)?.title ?? '',
       id: shot.segmentId,
@@ -141,7 +143,7 @@ const PAGE_STYLE = `*{box-sizing:border-box}body{margin:0;min-height:100vh;displ
 interface PageData {
   cards: Omit<StageFilm, 'shots'>;
   shots: StageFilm['shots'];
-  puppets: { characters?: never[]; own?: Record<string, OwnActor>; segments: { segmentId: string; sourceText: string; visualText?: string }[] } | null;
+  puppets: { characters?: never[]; own?: Record<string, OwnActor>; segments: (PuppetText & { segmentId: string })[] } | null;
   acts: { title: string; id: string; seconds: number; lines: { start: number; end: number; text: string }[] }[];
 }
 

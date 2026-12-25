@@ -79,7 +79,15 @@ const TITLES: Record<string, string> = {
   '#profile': '个人中心 | Starry 星启',
 };
 
-function normalizeHash(raw: string): { kind: ActiveKind; hash: string; draftId?: string; notice?: string } {
+/** draftId 是第 2 课的绘本，filmId 是第 3 课的动画 */
+interface ActiveRoute {
+  kind: ActiveKind;
+  hash: string;
+  draftId?: string;
+  filmId?: string;
+}
+
+function normalizeHash(raw: string): ActiveRoute & { notice?: string } {
   const full = (raw || '').trim();
   const [clean, query = ''] = full.split('?');
   const params = new URLSearchParams(query);
@@ -104,7 +112,7 @@ function normalizeHash(raw: string): { kind: ActiveKind; hash: string; draftId?:
   }
   if (LESSON3_HASHES.has(clean)) return { kind: 'lesson3-detail', hash: '#lesson3' };
   if (LESSON3_STUDIO_HASHES.has(clean)) {
-    return { kind: 'lesson3-studio', hash: '#lesson3-studio', draftId: params.get('film')?.trim() || undefined };
+    return { kind: 'lesson3-studio', hash: '#lesson3-studio', draftId, filmId: params.get('film')?.trim() || undefined };
   }
   return { kind: 'identity', hash: '#1' };
 }
@@ -257,7 +265,7 @@ if (typeof window !== 'undefined') {
  * - #3：03 灵感启航（纯代码 1:1 还原 + 4 项左栏 + 课序对调 + 手风琴/放大预览）
  * - #4/#5/#6：04–06 增强原稿课堂（保活 iframe + 动效补充 + 状态联动）
  * - #lesson2 / #lesson2-studio：第 2 课选样书、创想画室
- * - #lesson3 / #lesson3-studio：第 3 课看案例、造梦片场（?film=<id> 打开存过的动画）
+ * - #lesson3 / #lesson3-studio：第 3 课看案例、造梦片场（?film=<id> 打开存过的动画，?draft=<id> 拿第 2 课的绘本开拍）
  * - #create/#7：07 自由创作（4 项左栏 + 第 3/4 课对调）
  * - #achievements/#8：08 学习成就（4 项左栏 + 进度联动 + 全元素点击反馈）
  * - #profile/#9：09 个人中心（4 项左栏 + 切换身份/重置体验 + 造梦片场草稿）
@@ -265,10 +273,10 @@ if (typeof window !== 'undefined') {
 export function App() {
   const initial = useMemo(() => {
     const parsed = normalizeHash(window.location.hash);
-    return { kind: parsed.kind, hash: parsed.hash, draftId: parsed.draftId };
+    return { kind: parsed.kind, hash: parsed.hash, draftId: parsed.draftId, filmId: parsed.filmId };
   }, []);
 
-  const [active, setActive] = useState<{ kind: ActiveKind; hash: string; draftId?: string }>(initial);
+  const [active, setActive] = useState<ActiveRoute>(initial);
   const [pbSelection, setPbSelection] = useState<{ styleKey?: string; sample?: PicturebookSample | null }>({});
   const [notice, setNotice] = useState<string | null>(null);
   const noticeTimer = useRef<number | null>(null);
@@ -341,7 +349,7 @@ export function App() {
       } else {
         setNotice(null);
       }
-      setActive({ kind: parsed.kind, hash: parsed.hash, draftId: parsed.draftId });
+      setActive({ kind: parsed.kind, hash: parsed.hash, draftId: parsed.draftId, filmId: parsed.filmId });
       if (parsed.kind === 'classroom') {
         syncLegacyTo(parsed.hash);
       }
@@ -355,6 +363,16 @@ export function App() {
     const title = TITLES[active.hash];
     if (title) document.title = title;
   }, [active.hash]);
+
+  // 带着绘本进片场后把地址收短：这时刷新页面，是接着拍上次那一部，不是从头再来
+  useEffect(() => {
+    if (active.kind !== 'lesson3-studio' || !active.draftId) return;
+    try {
+      window.history.replaceState(null, '', active.hash);
+    } catch {
+      /* 地址收不短也不影响拍片 */
+    }
+  }, [active]);
 
   useEffect(() => {
     const onHashChange = () => applyRoute(window.location.hash);
@@ -784,9 +802,10 @@ export function App() {
         </div>
       )}
       {active.kind === 'lesson3-studio' && (
-        <div className="app-view-fade" key={`lesson3-studio-${active.draftId ?? 'new'}`}>
+        <div className="app-view-fade" key={`lesson3-studio-${active.filmId ?? active.draftId ?? 'new'}`}>
           <AnimationStudioPage
-            initialFilmId={active.draftId}
+            initialFilmId={active.filmId}
+            initialDraftId={active.draftId}
             onNotice={showNotice}
             onSaved={() => {
               window.dispatchEvent(new CustomEvent('starry:sync'));

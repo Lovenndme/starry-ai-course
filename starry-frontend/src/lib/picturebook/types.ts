@@ -29,6 +29,12 @@ export interface PicturebookCharacter {
   appearance: string;
   outfit: string;
   traits?: string;
+  /** 剪成纸偶是什么样子，小蓝写书的时候挑的；没有就照外形特征猜 */
+  puppet?: string;
+  /** 他本来是什么，小蓝照实写的。蝴蝶和蝙蝠的 puppet 是同一个，靠它分清；单子上没有的（长颈鹿）也在这里 */
+  being?: string;
+  /** 单子上没有他，小蓝挑了这个最像的词来剪：「热水袋」照「瓶子」剪 */
+  alike?: string;
 }
 
 export interface PicturebookImageAsset {
@@ -49,6 +55,8 @@ export interface PicturebookPage {
   sceneTitle: string;
   text: string;
   visualDescription: string;
+  /** 写书的时候小蓝交代的：谁在画面里（照抄角色的名字）、在哪儿、什么时候。词表是 scripts/deepseek-picturebook-utils.mjs 的 SCENE_PLACES、SCENE_TIMES，第 3 课照着请演员、搭布景 */
+  stage?: { who?: string[]; place?: string; time?: string };
   mood?: string;
   camera?: string;
   placeholderColor?: string;

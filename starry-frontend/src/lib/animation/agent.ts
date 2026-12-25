@@ -3,9 +3,10 @@
  * 代理不在、超时或回来的内容不能用时，返回 ok:false，由页面改用固定办法。
  */
 import { DEFAULT_PICTUREBOOK_ENDPOINT } from '../picturebook/agent.ts';
-import { ideaText, isStudentIdea } from './books.ts';
-import { TRANSITIONS, normalizeFilmScript, type FilmJobInput, type FilmScript, type FilmScriptSegment } from './film-script.mjs';
-import type { FilmBook, FilmIdeas } from './types.ts';
+import { ideaText, plotOf, whenOf } from './books.ts';
+import { TRANSITIONS, normalizeFilmScript, type FilmCast, type FilmJobInput, type FilmScript, type FilmScriptSegment } from './film-script.mjs';
+import { isMine, preparedCount } from './takes.ts';
+import type { FilmBook, FilmBookSegment, FilmIdeas } from './types.ts';
 
 const HEALTH_TIMEOUT_MS = 1500;
 const REQUEST_TIMEOUT_MS = 100000;
@@ -27,6 +28,13 @@ export interface FilmJobOptions {
   /** 只写这几段；不写就是整片 */
   only?: string[];
   change?: { segmentId: string; note: string; base: FilmScript };
+}
+
+/** 请谁演：插画上没剪出来的角色动不了，学生说到他、底稿里有他的戏，才写进任务 */
+function playersOf({ segmentId, cast, cut }: FilmBookSegment, said: string, base?: FilmScript): FilmCast[] {
+  if (!cut) return cast;
+  const before = base?.segments.find((segment) => segment.segmentId === segmentId)?.beats ?? [];
+  return cast.filter(({ id, name, aliases = [] }) => cut.actors.some((actor) => actor.id === id) || [name, ...aliases].some((word) => said.includes(word)) || before.some(({ actor }) => actor === id));
 }
 
 /** 按 starry-animation-film-job/v1 打包：原书信息 + 按顺序的各段想法。 */
@@ -52,17 +60,26 @@ export function buildFilmJob(book: FilmBook, ideas: FilmIdeas, options: FilmJobO
     },
     segments: book.segments
       .filter((segment) => !options.only || options.only.includes(segment.segmentId))
-      .map((segment) => ({
-        order: segment.order,
-        segmentId: segment.segmentId,
-        title: segment.title,
-        pageNumbers: segment.pageNumbers,
-        approxSec: segment.approxSec,
-        source: isStudentIdea(ideas, segment.segmentId) ? 'student' : 'default',
-        studentIdea: ideaText(ideas, segment),
-        sourceText: segment.sourceText,
-        cast: segment.cast,
-      })),
+      .map((segment) => {
+        const said = ideas[segment.segmentId] ?? [];
+        const ready = segment.script ? 0 : preparedCount(segment, said); // 样书的默认演法是写好的，不是猜的
+        const apart = whenOf(book, segment); // 一段里换了地方：谁只在前半段，谁只在后半段
+        return {
+          order: segment.order,
+          segmentId: segment.segmentId,
+          title: segment.title,
+          pageNumbers: segment.pageNumbers,
+          approxSec: segment.approxSec,
+          source: isMine(segment, said) ? 'student' : 'default',
+          studentIdea: ideaText(ideas, segment),
+          ...(ready > 0 && said.length > ready ? { readyIdea: said.slice(0, ready).join('；') } : {}),
+          sourceText: plotOf(segment),
+          cast: playersOf(segment, ideaText(ideas, segment) + (change?.note ?? ''), change?.base).map((actor) => {
+            const when = apart?.first.includes(actor.id) ? 'first' : apart?.last.includes(actor.id) ? 'last' : undefined;
+            return when ? { ...actor, when } : actor;
+          }),
+        };
+      }),
     ...(change ? { change: { segmentId: change.segmentId, note: change.note }, baseScript: change.base } : {}),
   };
 }
@@ -70,7 +87,7 @@ export function buildFilmJob(book: FilmBook, ideas: FilmIdeas, options: FilmJobO
 export type FilmWriteResult = { ok: true; segments: FilmScriptSegment[] } | { ok: false; aborted: boolean };
 
 /** 回来的每一段再单独收拾一遍才用；秒数和转场以代理给的为准。 */
-function tidySegment(raw: FilmScriptSegment, job: FilmJobInput): FilmScriptSegment | null {
+export function tidySegment(raw: FilmScriptSegment, job: FilmJobInput): FilmScriptSegment | null {
   const task = (job.segments as { segmentId: string }[]).find((item) => item.segmentId === raw?.segmentId);
   if (!task) return null;
   const alone = { ...job, change: undefined, baseScript: undefined, segments: [{ ...task, approxSec: raw.seconds }] };

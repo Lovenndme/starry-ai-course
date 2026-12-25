@@ -5,7 +5,9 @@
  * 这里按需加载，加载过的不再加载。
  */
 import type { PicturebookCharacter } from '../picturebook/types.ts';
-import type { FilmCast, FilmScriptSegment } from './film-script.mjs';
+import type { Looks } from './casting.ts';
+import type { ActedSpot, FilmCast, FilmScriptSegment } from './film-script.mjs';
+import type { NetPack } from './nets.ts';
 import type { FilmCaption, OwnActor } from './types.ts';
 
 export interface StageScene {
@@ -18,12 +20,24 @@ export interface StageScene {
   actors: unknown[];
   soft: unknown[];
   puppet?: boolean;
+  /** 这一段后来换了地方：从第几页起、那里的景。who 是换之前、换之后画里各有谁；same 是还在原处，只换了时辰；what 是只该在换之前、换之后的东西 */
+  next?: Pick<StageScene, 'w' | 'h' | 'bg' | 'soft'> & { page: number; who?: [string[], string[]]; same?: boolean; what?: [string[], string[]] };
 }
 
 export interface FilmShot extends FilmScriptSegment {
   scene?: string;
   sceneData?: StageScene;
   captions?: FilmCaption[];
+  /** 演到第几秒换成 sceneData.next 的景 */
+  turnAt?: number;
+  /** 换景的时候：谁没跟来，谁才露面 */
+  gone?: string[];
+  came?: string[];
+}
+
+/** 定格小图画哪一刻：正在换景的那一下，两处叠在一起，就往后挪一点。at 是 0～1 */
+export function stillAt({ seconds, turnAt }: FilmShot, at: number): number {
+  return turnAt !== undefined && Math.abs(seconds * at - turnAt) < 0.5 ? turnAt + 0.5 : seconds * at;
 }
 
 export interface FilmCard {
@@ -85,7 +99,10 @@ export interface StarryStageEngine {
   compileShot(shot: FilmShot, scene?: StageScene): CompiledShot;
   paintShot(canvas: HTMLCanvasElement, shot: CompiledShot, time: number, options?: { captions?: boolean }): void;
   record(film: StageFilm, options?: RecordOptions): Promise<{ blob: Blob; ext: string }>;
-  captionsFrom(text: string, seconds: number, names: string[]): FilmCaption[];
+  /** acts 是原文里从第几个字到第几个字、写着台上正演的哪一件事：装不下整段时，先留有它们的句子 */
+  captionsFrom(text: string, seconds: number, names: string[], acts?: ActedSpot[]): string[];
+  /** 给挑好的几句字幕分时间 */
+  timeCaptions(lines: readonly string[], seconds: number): { text: string; t0: number; t1: number }[];
   scenes: Record<string, StageScene>;
   PRE: number;
   POST: number;
@@ -101,12 +118,23 @@ export interface PuppetBook {
   own?: Record<string, OwnActor>;
 }
 
+/** 照着哪些字搭景、请谁上台。plot：用「我」讲的书，换成名字以后的字；cast：片子里已经记着这一段有谁，就请他们 */
+export interface PuppetText {
+  sourceText: string;
+  plot?: string;
+  visualText?: string;
+  cast?: FilmCast[];
+}
+
 export interface StarryPuppetsEngine {
-  castOf(book: PuppetBook, text: string): FilmCast[];
+  /** 这一段有谁。seen：书里写的画面描述，谁在画面上听它的 */
+  castOf(book: PuppetBook, text: string, seen?: string): FilmCast[];
+  /** 从书里写的长相、穿着读出来：是什么、什么颜色、身上有什么 */
+  look(character: PicturebookCharacter): Looks;
   /** 这个角色的纸偶长什么样 */
   portrait(book: PuppetBook, id: string): HTMLCanvasElement;
-  places(segments: { sourceText: string; visualText?: string }[]): unknown[];
-  scene(book: PuppetBook, segment: { segmentId: string; sourceText: string; visualText?: string }, place?: unknown): StageScene;
+  places(segments: PuppetText[]): unknown[];
+  scene(book: PuppetBook, segment: PuppetText & { segmentId: string }, place?: unknown): StageScene;
 }
 
 /** 三个脚本各自登记的源码，带走网页时整段写进去 */
@@ -120,6 +148,7 @@ declare global {
     StarryStage?: StarryStageEngine;
     StarrySound?: StarrySoundEngine;
     StarryPuppets?: StarryPuppetsEngine;
+    StarryCutter?: NetPack;
     StarryModules?: StarryModule[];
   }
 }
@@ -162,4 +191,11 @@ export async function loadPack(name: string): Promise<StarryStageEngine> {
   const stage = await loadStage();
   await loadScript(`lesson3/pack-${name}.js`);
   return stage;
+}
+
+/** 自动剪刀的素材包：开了学生自己的、有插画的书才加载。 */
+export async function loadCutterPack(): Promise<NetPack> {
+  await loadScript('lesson3/cutter-pack.js');
+  if (!window.StarryCutter) throw new Error(LOAD_ERROR);
+  return window.StarryCutter;
 }

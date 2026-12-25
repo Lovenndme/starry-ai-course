@@ -613,38 +613,36 @@ button:hover:not(:disabled){background:#f3eee6;border-color:#b7ad9d}
 button:focus-visible{outline:3px solid #87a4be;outline-offset:2px}
 button:disabled{opacity:.38;cursor:default}
 main{flex:1;display:grid;place-items:center;min-height:0;padding:15px 9px}
-.shelf{--page-size:min(46vw,650px,calc(100dvh - 157px));width:calc(var(--page-size) * 2);max-width:96vw;display:flex;justify-content:center;perspective:1800px}
-.viewport{width:100%;aspect-ratio:2 / 1;position:relative;transition:width .24s ease;touch-action:pan-y}
-.viewport.closed{width:50%;aspect-ratio:1 / 1}
+/* 插画是方的，顶着书页的上、左、右三边铺满，不留白边；字印在插画下面那一条里。--tall 是书页的高 ÷ 宽，宽度从能用的高度倒推。 */
+.shelf{--page-size:min(46vw,650px,calc((100dvh - 157px) / var(--tall)));width:calc(var(--page-size) * 2);max-width:96vw;display:flex;justify-content:center;perspective:1800px}
+.viewport{width:100%;aspect-ratio:var(--spread);position:relative;transition:width .24s ease;touch-action:pan-y}
+.viewport.closed{width:50%;aspect-ratio:var(--page)}
 .book{width:100%;height:100%;position:relative;isolation:isolate}
 .spread{position:absolute;inset:0;overflow:hidden;border-radius:5px 8px 8px 5px;border:1px solid #c4b7a2;background:#f8eedf;box-shadow:0 3px 0 #d1c0a6,0 6px 0 #ad9d85}
 .leaf{position:absolute;top:0;height:100%;width:50%;overflow:hidden;background:#faefdb}
 .leaf.left{left:0}.leaf.right{right:0}
 .closed .leaf,.single .leaf{width:100%;left:0}
-.page{position:relative;width:100%;height:100%;aspect-ratio:1 / 1;overflow:hidden;container-type:inline-size;background:#f8eedf;isolation:isolate;display:flex;flex-direction:column}
-.art{display:block;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-drag:none}
+.page{position:relative;width:100%;height:100%;overflow:hidden;container-type:inline-size;background:#f8eedf;isolation:isolate;display:flex;flex-direction:column}
+.art{display:block;width:100%;height:100%;object-fit:cover;user-select:none;-webkit-user-drag:none}
 .page.is-cover{background:linear-gradient(180deg,#fcf5e8 0%,#f7ecda 100%)}
-.cover-title{flex:0 0 auto;padding:5.2% 7% 2.4%;color:#533f6b;text-align:center;text-shadow:0 1px #fff6e6;z-index:3}
+.cover-title{flex:0 0 auto;min-height:calc((var(--tall) - 1) * 100cqw);display:flex;flex-direction:column;justify-content:center;padding:2.4% 6% 2%;color:#533f6b;text-align:center;text-shadow:0 1px #fff6e6;z-index:3}
 .cover-title .tag{display:block;font-size:2.6cqw;letter-spacing:.14em;color:#526b54;font-weight:600}
-.cover-title h1{font-family:"Kaiti SC","STKaiti","KaiTi","Noto Serif CJK SC",serif;font-size:clamp(16px,7.2cqw,48px);line-height:1.18;letter-spacing:.03em;margin:2% 0 0;font-weight:900;color:#4a375c;word-break:break-word}
-.cover-title .by{font-size:2.8cqw;letter-spacing:.1em;margin:2% 0 0;color:#655141;font-weight:600}
-.cover-art-frame{flex:1 1 0;min-height:0;padding:1% 5.5% 5%;display:flex;align-items:center;justify-content:center}
-.cover-art-frame .art{border-radius:1.4cqw}
+.cover-title h1{font-family:"Kaiti SC","STKaiti","KaiTi","Noto Serif CJK SC",serif;font-size:clamp(16px,7.2cqw,48px);line-height:1.18;letter-spacing:.03em;margin:1.2% 0 0;font-weight:900;color:#4a375c;word-break:break-word}
+.cover-title .by{font-size:2.8cqw;letter-spacing:.1em;margin:1.4% 0 0;color:#655141;font-weight:600}
+.cover-art-frame{flex:1 1 0;min-height:0}
 .page.story{background:#f8eedf}
-.story-art-frame{flex:1 1 66%;min-height:0;padding:3% 3.5% 1.4%;display:flex;align-items:center;justify-content:center;background:#faefdb}
-.story-art-frame .art{border-radius:1.2cqw}
-.copy{flex:0 0 auto;max-height:33%;overflow-y:auto;padding:1.8% 6.5% 8.2%;background:#f8eedf;border-top:1px solid #e7d9c2;font-family:"Songti SC","Noto Serif CJK SC","STSong","SimSun",serif;font-size:clamp(11px,3.15cqw,20px);line-height:1.48;letter-spacing:.015em;font-weight:500;color:#48392f;line-break:strict;overflow-wrap:anywhere}
+.story-art-frame{flex:0 1 100cqw;min-height:0}
+.copy{flex:1 0 auto;max-height:60cqw;overflow-y:auto;display:flex;flex-direction:column;padding:2% 6.5% .4%;background:#f8eedf;font-family:"Songti SC","Noto Serif CJK SC","STSong","SimSun",serif;font-size:clamp(11px,3.15cqw,20px);line-height:1.48;letter-spacing:.015em;font-weight:500;color:#48392f;line-break:strict;overflow-wrap:anywhere}
 .copy p{margin:0 0 .3em;text-wrap:pretty}
-.copy p:last-child{margin-bottom:0}
-.folio{position:absolute;bottom:1.8%;right:3.4%;z-index:4;font-size:2.2cqw;line-height:1.25;font-weight:600;letter-spacing:.07em;color:#695b49;background:#fff8e5e6;border:1px solid #e2d4bc;padding:.24em .6em;border-radius:1em;pointer-events:none}
-.left .folio{left:3.4%;right:auto}
+.copy p:first-child{margin-top:auto}.copy p:last-child{margin-bottom:auto}
+.folio{flex:none;align-self:flex-end;margin:0 3.4% 1.4%;font-size:max(8px,2.2cqw);line-height:1.25;font-weight:600;letter-spacing:.07em;color:#695b49;background:#fff8e5e6;border:1px solid #e2d4bc;padding:.24em .6em;border-radius:1em;pointer-events:none}
+.left .folio{align-self:flex-start}
 .page.is-back{background:linear-gradient(180deg,#faf1e2 0%,#f4e8d3 100%)}
-.back-art-frame{flex:1 1 56%;min-height:0;padding:5.5% 9% 2%;display:flex;align-items:center;justify-content:center}
-.back-art-frame .art{border-radius:1.4cqw}
-.back-title{flex:0 0 auto;padding:2% 9% 6%;text-align:center;font-family:"Kaiti SC","STKaiti","KaiTi","Songti SC","Noto Serif CJK SC",serif;color:#5a4668}
-.back-title p{font-size:clamp(13px,4.2cqw,26px);line-height:1.45;font-weight:700;margin:0;text-shadow:0 1px #fff7e8;word-break:break-word;white-space:pre-wrap}
-.back-title small{display:block;font-family:"PingFang SC","Noto Sans CJK SC",sans-serif;color:#685c4d;font-size:2.6cqw;margin-top:3.5%;line-height:1.6;letter-spacing:.07em}
-.back-title .back-logo{display:block;margin:3.5% auto 0;width:24cqw;max-width:128px;height:auto;object-fit:contain;opacity:.92}
+.back-art-frame{flex:1 1 0;min-height:0}
+.back-title{flex:0 0 auto;min-height:calc((var(--tall) - 1) * 100cqw);display:flex;flex-wrap:wrap;align-items:center;align-content:center;justify-content:center;gap:1.4cqw 3.4cqw;padding:2.4% 7%;text-align:center;font-family:"Kaiti SC","STKaiti","KaiTi","Songti SC","Noto Serif CJK SC",serif;color:#5a4668}
+.back-title p{flex:0 0 100%;font-size:clamp(13px,4.2cqw,26px);line-height:1.4;font-weight:700;margin:0;text-shadow:0 1px #fff7e8;word-break:break-word;white-space:pre-wrap}
+.back-title small{display:block;font-family:"PingFang SC","Noto Sans CJK SC",sans-serif;color:#685c4d;font-size:2.6cqw;line-height:1.6;letter-spacing:.07em}
+.back-title .back-logo{display:block;width:22cqw;max-width:128px;height:auto;object-fit:contain;opacity:.92}
 .crease{position:absolute;z-index:5;top:0;bottom:0;left:50%;width:4%;transform:translateX(-50%);background:linear-gradient(90deg,transparent,#4d382513 24%,#36271d43 48%,#fff6df62 51%,#543e2512 74%,transparent);pointer-events:none}
 .crease:after{content:"";position:absolute;left:50%;height:100%;width:1px;background:#72604840}
 .static-half,.turn-sheet,.face{position:absolute;top:0;bottom:0;width:50%;overflow:hidden}
@@ -658,11 +656,11 @@ main{flex:1;display:grid;place-items:center;min-height:0;padding:15px 9px}
 .fade{animation:fade .24s ease-out}@keyframes fade{from{opacity:.55;transform:translateY(2px)}to{opacity:1;transform:translateY(0)}}
 footer{display:flex;justify-content:center;align-items:center;gap:9px;padding:9px 12px 14px;flex-wrap:wrap}
 .status{font-size:13px;color:#776754;min-width:96px;text-align:center;font-variant-numeric:tabular-nums;white-space:nowrap}
-.single .shelf{--page-size:min(94vw,650px,calc(100dvh - 157px));width:var(--page-size)}
-.single .viewport,.single .viewport.closed{width:100%;aspect-ratio:1 / 1}
+.single .shelf{--page-size:min(94vw,650px,calc((100dvh - 157px) / var(--tall)));width:var(--page-size)}
+.single .viewport,.single .viewport.closed{width:100%;aspect-ratio:var(--page)}
 .reading header{display:none}
-.reading .shelf{--page-size:min(47vw,770px,calc(100dvh - 78px))}
-.reading.single .shelf{--page-size:min(95vw,770px,calc(100dvh - 78px))}
+.reading .shelf{--page-size:min(47vw,770px,calc((100dvh - 78px) / var(--tall)))}
+.reading.single .shelf{--page-size:min(95vw,770px,calc((100dvh - 78px) / var(--tall)))}
 .toc-drawer{position:fixed;top:0;right:0;bottom:0;width:min(320px,88vw);z-index:40;background:#fffdf9;border-left:1px solid #d5cab8;box-shadow:-12px 0 32px rgba(52,44,34,.14);padding:18px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .toc-drawer[hidden]{display:none!important}
 .toc-head{display:flex;align-items:center;justify-content:space-between}
@@ -676,9 +674,9 @@ footer{display:flex;justify-content:center;align-items:center;gap:9px;padding:9p
 .toc-backdrop{position:fixed;inset:0;background:rgba(43,34,22,.28);z-index:30}
 .toc-backdrop[hidden]{display:none!important}
 .notice{position:fixed;z-index:20;bottom:74px;left:50%;transform:translateX(-50%);padding:10px 16px;border-radius:18px;background:#5e5143;color:white;box-shadow:0 5px 20px #0002;font-size:13px;max-width:90vw;display:none}.notice.show{display:block}
-@media(max-width:760px){header{padding:10px 12px}.tools{gap:4px}button{min-height:40px;padding:8px 12px;font-size:12px}main{padding:8px 6px}.shelf{--page-size:min(47vw,calc(100dvh - 145px))}.single .shelf{--page-size:min(96vw,calc(100dvh - 145px))}.status{min-width:76px;font-size:12px}footer{padding:7px 8px 14px;gap:6px}.reading .shelf{--page-size:min(47vw,calc(100dvh - 80px))}.reading.single .shelf{--page-size:min(97vw,calc(100dvh - 80px))}}
+@media(max-width:760px){header{padding:10px 12px}.tools{gap:4px}button{min-height:40px;padding:8px 12px;font-size:12px}main{padding:8px 6px}.shelf{--page-size:min(47vw,calc((100dvh - 145px) / var(--tall)))}.single .shelf{--page-size:min(96vw,calc((100dvh - 145px) / var(--tall)))}.status{min-width:76px;font-size:12px}footer{padding:7px 8px 14px;gap:6px}.reading .shelf{--page-size:min(47vw,calc((100dvh - 80px) / var(--tall)))}.reading.single .shelf{--page-size:min(97vw,calc((100dvh - 80px) / var(--tall)))}}
 @media(max-width:480px){.tools button{padding:7px 9px;font-size:11px}.copy{font-weight:550}}
-@media(max-height:490px) and (orientation:landscape){header{padding:5px 8px}footer{padding:3px 7px}button{min-height:29px;padding:4px 9px}main{padding:5px}.shelf{--page-size:min(46vw,calc(100dvh - 90px))}.single .shelf{--page-size:min(94vw,calc(100dvh - 90px))}}
+@media(max-height:490px) and (orientation:landscape){header{padding:5px 8px}footer{padding:3px 7px}button{min-height:29px;padding:4px 9px}main{padding:5px}.shelf{--page-size:min(46vw,calc((100dvh - 90px) / var(--tall)))}.single .shelf{--page-size:min(94vw,calc((100dvh - 90px) / var(--tall)))}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01s!important;transition-duration:.01s!important}}
 @media print{header,footer,.toc-drawer,.toc-backdrop{display:none!important}body{background:white}main{display:block}.shelf{width:100%}.viewport{filter:none}.crease{display:none}}
 `.trim();
@@ -812,10 +810,10 @@ const V24_READER_JS = `
       turnSheet.className = 'turn-sheet ' + (forward ? 'forward' : 'backward');
       turnSheet.setAttribute('aria-hidden', 'true');
       var faceFront = document.createElement('div');
-      faceFront.className = 'face';
+      faceFront.className = 'face ' + (forward ? 'right' : 'left');
       faceFront.appendChild(clonePage(frontIdx));
       var faceBack = document.createElement('div');
-      faceBack.className = 'face reverse';
+      faceBack.className = 'face reverse ' + (forward ? 'left' : 'right');
       faceBack.appendChild(clonePage(backIdx));
       turnSheet.appendChild(faceFront);
       turnSheet.appendChild(faceBack);
@@ -954,13 +952,30 @@ function isCompleteRealImageBook(draft: PicturebookDraft): boolean {
   return draft.pages.every((page) => Boolean(page && sanitizeImageDataUri(page.imageDataUri)));
 }
 
-function formatStoryParagraphs(text: string): string {
-  const lines = String(text ?? '')
+function storyParagraphs(text: string): string[] {
+  return String(text ?? '')
     .split(/\r?\n+/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
-  if (lines.length === 0) return '';
-  return lines.map((line) => `<p>${escapeHtml(line)}</p>`).join('');
+}
+
+function formatStoryParagraphs(text: string): string {
+  return storyParagraphs(text)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join('');
+}
+
+/**
+ * 插画下面印字的那一条要多高，单位是书页宽的百分之一。
+ * 按字最多的那一页来定，整本书一样高：字放得下，插画也不用裁。一行按 24 个字算。
+ */
+function copyStrip(pages: readonly PicturebookPage[]): number {
+  const need = pages.map((page) => {
+    const lines = storyParagraphs(page.text ?? '');
+    const rows = lines.reduce((sum, line) => sum + Math.ceil(line.length / 24), 0);
+    return 8.5 + rows * 5 + Math.max(0, lines.length - 1);
+  });
+  return Math.round(Math.min(46, Math.max(25, ...need)));
 }
 
 function formatAuthorByline(nickname: string, age: string): string {
@@ -985,6 +1000,7 @@ function renderV24PicturebookHtml(draft: PicturebookDraft): string {
   const backUri = sanitizeImageDataUri(draft.backCoverImage?.dataUri) as string;
   const pages = Array.isArray(draft.pages) ? draft.pages : [];
   const lastIndex = pages.length + 1;
+  const tall = 100 + copyStrip(pages);
 
   const coverArticle = [
     `<article class="page is-cover" data-kind="cover" aria-label="封面">`,
@@ -1054,7 +1070,8 @@ function renderV24PicturebookHtml(draft: PicturebookDraft): string {
     '<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">',
     '<meta name="theme-color" content="#f8f7f4">',
     `<title>${escapeHtml(title)} · 星启 Starry</title>`,
-    `<style>${V24_READER_CSS}
+    `<style>:root{--tall:${tall / 100};--page:100 / ${tall};--spread:200 / ${tall}}
+${V24_READER_CSS}
 ${V24_BRAND_CSS}
 ${V24_STAGE_CSS}</style>`,
     '</head>',

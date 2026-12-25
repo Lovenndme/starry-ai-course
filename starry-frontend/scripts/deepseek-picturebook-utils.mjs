@@ -8,7 +8,7 @@
  *  - 从模型原始回答中剥离  thinking、提取代码块或裸 JSON，并校验、安全规范化各字段；
  *  - 组装完整 PicturebookDraft 与目录条目所需字段；
  *  - applyScopedRevision：严格只允许修改 scope 指定的标题 / 封底寄语 / 指定页码字段，
- *    其余页面、角色与元数据逐字段保持原样不变。
+ *    其余页面、角色与元数据逐字段保持原样不变；新画面里来了新的人，只往角色表后面添。
  *
  * 本文件不读取环境变量、不发网络请求、不读写磁盘，便于单测。
  */
@@ -53,7 +53,8 @@ export const PICTUREBOOK_FIELD_LIMITS = Object.freeze({
   visualDescription: 280,
   mood: 24,
   camera: 32,
-  maxCharacters: 6,
+  maxCharacters: 6, // 写书的时候
+  maxCast: 8, // 学生改书时再添人，最多到几个；第 3 课一部片子也最多认八个
   referenceBookId: 80,
   referenceBookTitle: 80,
 });
@@ -188,6 +189,38 @@ export function normalizeFormInput(input) {
   return normalized;
 }
 
+/** 单子里的动物。只出来一下的小动物，也照这个认 */
+export const ANIMAL_SHAPES = {
+  猫: 'cat', 狗: 'dog', 兔子: 'rabbit', 熊: 'bear', 熊猫: 'panda', 狐狸: 'fox', 狼: 'wolf', 老虎: 'tiger', 狮子: 'lion', 老鼠: 'mouse', 松鼠: 'squirrel', 刺猬: 'hedgehog', 猪: 'pig', 牛: 'cow', 羊: 'sheep', 马: 'horse', 骆驼: 'camel', 鹿: 'deer', 大象: 'elephant', 猴子: 'monkey', 河马: 'hippo', 水獭: 'otter', 恐龙: 'dino', 龙: 'dragon',
+  鸟: 'bird', 鸡: 'bird', 鸭子: 'duck', 企鹅: 'penguin', 猫头鹰: 'owl', 青蛙: 'frog', 乌龟: 'turtle', 海豹: 'seal', 鱼: 'fish', 鲸鱼: 'whale', 章鱼: 'octopus', 螃蟹: 'crab', 蝎子: 'crab', 海马: 'seahorse',
+  蝴蝶: 'butterfly', 蝙蝠: 'butterfly', 蜜蜂: 'bee', 萤火虫: 'bee', 蚂蚁: 'bug', 甲虫: 'bug', 蜘蛛: 'bug', 毛毛虫: 'worm', 蛇: 'worm', 蜗牛: 'snail',
+};
+
+/**
+ * 角色剪成纸偶是什么样子。小蓝写书的时候就挑好，第 3 课照它剪，不用再从「外形特征」里猜。
+ * 左边的词给小蓝挑，右边是纸偶剧场（starry-puppets.js）认得的样子。几样共用一个样子的，一样写一个词：小蓝另外照实写他本来是什么（being），剧场先听那个词：给蝙蝠剪蝙蝠的翅膀、给萤火虫点灯；单子上没有的，挑中的词记在 alike。
+ */
+export const PUPPET_SHAPES = {
+  男: 'boy', 女: 'girl', 仙子: 'fairy', 天使: 'fairy', 机器人: 'robot', 怪物: 'monster', 外星人: 'monster', 幽灵: 'ghost', 雪人: 'snowman', 稻草人: 'scarecrow',
+  ...ANIMAL_SHAPES,
+  花: 'flower', 树: 'tree', 叶子: 'leaf', 种子: 'seed', 蘑菇: 'mushroom', 仙人掌: 'cactus',
+  星星: 'star', 星球: 'planet', 月亮: 'moon', 太阳: 'sun', 云: 'cloud', 水滴: 'drop', 雪花: 'snow', 彩虹: 'rainbow', 闪电: 'bolt', 火苗: 'flame', 泡泡: 'bubble', 蒲公英种子: 'fluff', 山: 'hill', 贝壳: 'shell',
+  汽车: 'car', 火车: 'train', 飞机: 'plane', 火箭: 'rocket', 船: 'boat', 潜水艇: 'sub', 雪橇: 'sled', 房子: 'house', 高塔: 'tower', 红绿灯: 'signal',
+  苹果: 'apple', 水果: 'fruit', 萝卜: 'radish', 蛋糕: 'cake', 冰淇淋: 'icecream', 糖果: 'lolly',
+  书: 'book', 笔: 'pencil', 雨伞: 'umbrella', 灯: 'lantern', 气球: 'balloon', 风筝: 'kite', 皮球: 'ball', 礼物: 'gift', 宝箱: 'chest', 钥匙: 'key', 信: 'letter', 钟表: 'clock', 杯子: 'cup', 瓶子: 'cup', 铃铛: 'bell', 提琴: 'fiddle', 音符: 'note', 数字: 'sign', 符号: 'sign', 爱心: 'heart', 牙齿: 'tooth', 鞋子: 'boot', 袜子: 'boot', 手套: 'mitten', 帽子: 'cap', 眼镜: 'specs', 扫帚: 'broom', 沙发: 'sofa', 椅子: 'chair', 凳子: 'chair',
+  长条的东西: 'long', 方形的东西: 'box', 圆形的东西: 'lump', 三角形的东西: 'wedge',
+};
+
+/**
+ * 每一页谁在画面里、在哪儿、什么时候。也是小蓝写书的时候交代清楚，第 3 课照着请演员、搭布景。
+ * 左边的词给小蓝挑，右边是纸偶剧场认得的地方和时辰。
+ */
+export const SCENE_PLACES = {
+  屋里: 'room', 车厢或船舱里: 'cabin', 舞台或剧场里: 'stage', 山洞或地洞里: 'cave', 泥土下或管道里: 'cave', 街上或院子里: 'city', 草地或花园: 'meadow', 树林: 'forest', 山上: 'mountain', 雪地: 'snow',
+  海边: 'sea', 河边或池塘边: 'pond', 水里或海底: 'deep', 沙漠: 'desert', 天上: 'sky', 太空: 'space',
+};
+export const SCENE_TIMES = { 白天: 'day', 傍晚: 'dusk', 夜里: 'night' };
+
 const GENERATE_SYSTEM_PROMPT = [
   '你是一位擅长为小学生创作原创绘本的儿童文学作家与分镜设计师。',
   '请根据学生的创作信息，构思完整、温暖、充满想象力的原创故事，并整理为结构化 JSON。',
@@ -200,7 +233,7 @@ const GENERATE_SYSTEM_PROMPT = [
   '  "synopsis": "故事简介，2 到 3 句",',
   '  "backCoverNote": "封底寄语，温暖的一句话或两句话",',
   '  "characters": [',
-  '    { "name": "角色名", "role": "主角或配角", "appearance": "外形特征", "outfit": "服饰", "traits": "性格特点" }',
+  '    { "name": "角色名", "role": "主角或配角", "appearance": "外形特征", "outfit": "服饰", "traits": "性格特点", "being": "他本来是什么，照实写两三个字，比如 长颈鹿、沙漏、男孩", "puppet": "剪成什么样，只能照抄【剪成什么样】里的一个词，比如 鹿、钟表、男" }',
   '  ],',
   '  "pages": [',
   '    {',
@@ -208,12 +241,22 @@ const GENERATE_SYSTEM_PROMPT = [
   '      "sceneTitle": "场景小标题",',
   '      "text": "本页正文，适合小学生朗读，1 到 3 句",',
   '      "visualDescription": "本页插画画面描述：角色动作、表情、场景、光线与配色",',
+  '      "who": ["这幅画里看得见的人和动物，一个不漏：characters 里有的照抄 name，只出来一下、characters 里没有的，照正文里的叫法写（比如 小兔子）；一个也没有就空着"],',
+  '      "place": "这幅画在哪儿，照抄【在哪儿】里的一个词",',
+  '      "time": "白天、傍晚或夜里",',
   '      "mood": "画面氛围",',
   '      "camera": "镜头景别或视角",',
   '      "placeholderColor": "#FBEEDB，六位十六进制浅色"',
   '    }',
+  '  ],',
+  '  "newCharacters": [',
+  '    { "name": "写完正文回头看一遍：露了面、说了话，characters 里却漏了的人和动物，补在这里；没有漏就空着", "role": "配角", "appearance": "外形特征", "outfit": "服饰", "traits": "性格特点", "being": "他本来是什么", "puppet": "剪成什么样" }',
   '  ]',
   '}',
+  `【剪成什么样】${Object.keys(PUPPET_SHAPES).join('、')}`,
+  '动物和会说话的东西，都挑它本来是什么，不挑男、女；没有正好的词，就挑样子最像的那个（长颈鹿挑 鹿，沙漏挑 钟表），再没有就按形状挑。',
+  `【在哪儿】${Object.keys(SCENE_PLACES).join('、')}`,
+  '教室、医院、商店里都算屋里，电影院算剧场；没有正好的词，挑最像的那个。只是说到、想到的角色和地方不算，变成角色的东西露了面就算。',
 ].join('\n');
 
 const REVISE_SYSTEM_PROMPT = [
@@ -241,10 +284,10 @@ export function buildPicturebookGenerateMessages(input) {
     `1. 请严格按上述创作信息完成 ${normalized.pageCount} 页正文，封面与封底独立计数，不增页也不减页。`,
     `2. 美术风格为「${styleRule ? styleRule.label : '温暖手绘童话风'}」，画面描述要写清当前页具体看得见的角色、动作、场景、光线与配色。`,
     '3. 正文每页用 1 到 3 句适合小学生朗读的短句，前后剧情连贯，有开头、经过与温暖结尾。',
-    '4. 角色设定保持全书一致，至少给出 1 个角色，最多 6 个角色。',
+    '4. 角色设定保持全书一致，至少给出 1 个角色，最多 6 个角色。正文里露了面、说了话、做了事的人和动物，哪怕只出场一页，也要写进 characters，写着写着才想到的，补在最后的 newCharacters 里；放不下的，就别让他出场。',
     '5. placeholderColor 请给出与本页氛围相符的六位十六进制浅色。',
-    '6. 只输出一个 json 代码块，字段包含：title、subtitle（可省略）、synopsis、backCoverNote、characters、pages。',
-    '7. pages 数组长度必须正好等于正文页数，每页包含 pageNumber、sceneTitle、text、visualDescription、mood、camera、placeholderColor。',
+    '6. 只输出一个 json 代码块，字段包含：title、subtitle（可省略）、synopsis、backCoverNote、characters、pages、newCharacters。',
+    '7. pages 数组长度必须正好等于正文页数，每页包含 pageNumber、sceneTitle、text、visualDescription、who、place、time、mood、camera、placeholderColor。',
   ].join('\n');
 
   return {
@@ -304,7 +347,13 @@ export function normalizeReviseScope(draft, scope) {
   return normalized;
 }
 
-function describeAllowedPatch(targets, pageNumbers) {
+/**
+ * 还没有插画的页，画面描述只是个打算：文字改了，它要跟着改，不然书上的场景描述、第 3 课的布景和演员都还是旧故事的。
+ * 画好的页不动，描述要对得上画。
+ */
+const isUndrawn = (page) => !page.imageDataUri;
+
+function describeAllowedPatch(targets, pageNumbers, undrawn = []) {
   const allowText = targets.includes('text');
   const allowInterior = targets.includes('interior');
   const allowTitle = targets.includes('title');
@@ -327,10 +376,21 @@ function describeAllowedPatch(targets, pageNumbers) {
   } else {
     lines.push('本次没有指定可修改的正文页码，pages 字段不要返回。');
   }
+  if (allowText && undrawn.length > 0) {
+    lines.push(
+      `第 ${undrawn.join('、')} 页还没有插画：这几页改了 text 的，visualDescription 也要一起返回，写成和新文字相符的画面（谁在画面里、在做什么、在哪里），长短和写法照原来的。`,
+    );
+  }
+  if (undrawn.length > 0 || (allowInterior && pageNumbers.length > 0)) {
+    lines.push(
+      `返回了 visualDescription 的页，who、place、time 也照新画面一起返回：who 是画面里看得见的人和动物，角色设定里有的照抄 name，没有的照正文里的叫法写；place 从这些词里挑：${Object.keys(SCENE_PLACES).join('、')}；time 是${Object.keys(SCENE_TIMES).join('、')}里的一个。`,
+      `新画面里来了角色设定里没有的人或动物，就在 newCharacters 里把他写上，who 里也写上他的 name；being 是他本来是什么，照实写两三个字；puppet 是把他剪成什么样，只能从这些词里挑一个最像的：${Object.keys(PUPPET_SHAPES).join('、')}。没有新来的，就不返回 newCharacters。`,
+    );
+  }
   if (targets.includes('cover')) {
     lines.push('封面调整请结合现有书名与故事氛围保持原样，不要修改未授权字段。');
   }
-  lines.push('不得修改角色设定、故事简介、其它页面、其它字段。');
+  lines.push('不得修改原有的角色设定、故事简介、其它页面、其它字段。');
   return lines;
 }
 
@@ -380,12 +440,15 @@ export function buildPicturebookReviseMessages(draft, scope) {
     subtitle: draft.subtitle,
     synopsis: draft.synopsis,
     backCoverNote: draft.backCoverNote,
-    characters: draft.characters?.map(({ name, role, appearance, outfit, traits }) =>
-      ({ name, role, appearance, outfit, traits })),
+    characters: draft.characters?.map(({ name, role, appearance, outfit, traits, being }) =>
+      ({ name, role, appearance, outfit, traits, being })),
     // Keep illustration data in the local draft, out of text requests and logs.
-    pages: draft.pages.map(({ pageNumber, sceneTitle, text, visualDescription, mood, camera, placeholderColor }) =>
-      ({ pageNumber, sceneTitle, text, visualDescription, mood, camera, placeholderColor })),
+    pages: draft.pages.map(({ pageNumber, sceneTitle, text, visualDescription, stage, mood, camera, placeholderColor }) =>
+      ({ pageNumber, sceneTitle, text, visualDescription, ...stageInWords(stage), mood, camera, placeholderColor })),
   };
+  const undrawn = draft.pages
+    .filter((page) => isUndrawn(page) && (normalizedScope.pageNumbers.length === 0 || normalizedScope.pageNumbers.includes(page.pageNumber)))
+    .map(({ pageNumber }) => pageNumber);
   const userContent = [
     basePrompt,
     '',
@@ -395,7 +458,7 @@ export function buildPicturebookReviseMessages(draft, scope) {
     '```',
     '',
     '【本次允许修改的范围】',
-    ...describeAllowedPatch(normalizedScope.targets, normalizedScope.pageNumbers).map(
+    ...describeAllowedPatch(normalizedScope.targets, normalizedScope.pageNumbers, undrawn).map(
       (line, i) => `${i + 1}. ${line}`,
     ),
     '',
@@ -408,7 +471,10 @@ export function buildPicturebookReviseMessages(draft, scope) {
     '  "title": "仅修改书名时提供",',
     '  "backCoverNote": "仅修改封底寄语时提供",',
     '  "pages": [',
-    '    { "pageNumber": 2, "text": "仅修改第 2 页文字时提供", "visualDescription": "仅修改第 2 页画面描述时提供" }',
+    '    { "pageNumber": 2, "text": "仅修改第 2 页文字时提供", "visualDescription": "仅修改第 2 页画面描述时提供", "who": ["跟着画面描述一起提供"], "place": "跟着画面描述一起提供", "time": "跟着画面描述一起提供" }',
+    '  ],',
+    '  "newCharacters": [',
+    '    { "name": "有新来的人或动物时才提供", "role": "配角", "appearance": "外形特征", "outfit": "服饰", "traits": "性格特点", "being": "他本来是什么", "puppet": "剪成什么样" }',
     '  ]',
     '}',
     '只返回需要修改的字段，不要返回未授权字段。',
@@ -548,6 +614,76 @@ export function parsePicturebookJson(rawContent) {
   return { ok: false, data: null, error: FRIENDLY_PARSE_ERROR };
 }
 
+/** 「一只小猫咪」说的就是猫：量词、大小、颜色和词尾不算 */
+const bareWord = (said) =>
+  said
+    .replace(/^(?:一?[只条个头匹朵棵位颗座本把辆艘架张]|[小大老胖瘦白黑红黄蓝绿花灰棕])+(?=.)/, '')
+    .replace(/(?:孩子|[儿子咪孩人性生])$/, '')
+    .replace(/^(.)\1$/, '$1');
+
+/**
+ * 小蓝从一张词表里挑的词 → [单子上的词, 剧场认得的那个]。多写、少写了一两个字（「小猫」「院子里」）也认；认不出就是空的，拍的时候再从字里猜。
+ * 一个字的词要整个对上才算：「爆米花」「老花镜」里都有「花」，它们可不是花。
+ */
+function pickFrom(list, raw) {
+  const said = cleanLine(raw, 16);
+  if (!said) return [];
+  const words = Object.keys(list).flatMap((key) => [...new Set([key, ...key.split('或')])].map((word) => [word, list[key]]));
+  const same = (word) => words.find(([one]) => one === word);
+  return same(said) ?? same(bareWord(said)) ??
+    words.filter(([one]) => one.length > 1 && said.includes(one)).sort((a, b) => b[0].length - a[0].length)[0] ??
+    words.find(([one]) => said.length > 1 && one.includes(said)) ?? [];
+}
+const pickedFrom = (list, raw) => pickFrom(list, raw)[1];
+
+/** 单子上没有的词（长颈鹿、沙漏）也照样记下来；「动物」「东西」这样的大类等于没说 */
+const ownWord = (said) => cleanLine(said, 8).match(/^(?!没有|其[他它]|未知|小?动物$|植物$|东西$)[一-龥]{2,8}$/)?.[0];
+
+/** 角色是什么：[小蓝说的词, 剪成什么样, 照单子上哪个词剪]。单子上有的照单子；没有的（热水袋），记下它自己的词和它挑的最像的那个（瓶子），剧场两样都看。它说的是「马」，名字里明明是「海马」，就听名字的 */
+function beingOf(raw) {
+  const said = cleanLine(raw.being, 8);
+  const listed = [said, bareWord(said)].find((word) => Object.hasOwn(PUPPET_SHAPES, word));
+  const [word, id] = listed ? [listed, PUPPET_SHAPES[listed]] : pickFrom(PUPPET_SHAPES, raw.puppet);
+  const own = !listed && ownWord(raw.being);
+  if (own) return [own, id, word];
+  if (!word) return [ownWord(raw.puppet)];
+  if (word.length > 1) return [word, id];
+  const who = `${cleanLine(raw.name, 40)}，${cleanLine(raw.appearance, 80).split(/[，。；,;]/)[0]}`;
+  const fuller = Object.keys(PUPPET_SHAPES).find((one) => one.length > 1 && one.includes(word) && who.includes(one) && !who.replaceAll(one, '').includes(word));
+  return fuller ? [fuller, PUPPET_SHAPES[fuller]] : [word, id];
+}
+
+/** 说的是不是同一种动物。蝴蝶和蝙蝠剪法记成一种，可不是一种 */
+const sameKind = (a, b) => a.puppet === b.puppet && (!a.being || !b.being || a.being === b.being);
+
+const namesIn = (who) => (Array.isArray(who) ? who : typeof who === 'string' ? who.split(/[、，,\s]+/) : undefined);
+
+/** 一页里小蓝交代的：谁在画面里、在哪儿、什么时候。名字对着角色表认，少写了几个字也算；什么都没交代就不记 */
+function stageOf(raw, characters) {
+  const said = namesIn(raw.who);
+  const names = characters.map(({ name }) => name);
+  const only = (list) => (list.length === 1 ? list[0] : undefined);
+  const alike = (word) => {
+    if (word.endsWith('们')) return [];
+    const [being, puppet] = pickFrom(ANIMAL_SHAPES, word);
+    const same = characters.filter((one) => one.being?.length > 1 && word.includes(one.being)); // 「小犀牛」：单子上没有犀牛，对着他自己的那个词认
+    return (same.length > 0 || !puppet ? same : characters.filter((one) => sameKind(one, { being, puppet }))).map(({ name }) => name);
+  };
+  const called = (word) => names.find((name) => name === word) ??
+    only(names.filter((name) => word.length > 1 && (name.includes(word) || word.includes(name)))) ?? only(alike(word));
+  const who = said && uniqueStrings(said.map((word) => called(cleanLine(word, PICTUREBOOK_FIELD_LIMITS.characterName))).filter(Boolean));
+  const place = pickedFrom(SCENE_PLACES, raw.place);
+  const time = pickedFrom(SCENE_TIMES, raw.time);
+  return who || place || time ? { ...(who ? { who } : {}), ...(place ? { place } : {}), ...(time ? { time } : {}) } : undefined;
+}
+
+/** 改书的时候，把记下来的换回小蓝用的词 */
+function stageInWords(stage) {
+  if (!stage) return {};
+  const wordFor = (list, id) => Object.keys(list).find((word) => list[word] === id);
+  return { who: stage.who, place: wordFor(SCENE_PLACES, stage.place), time: wordFor(SCENE_TIMES, stage.time) };
+}
+
 function normalizeCharacter(raw) {
   if (!isPlainObject(raw)) return null;
   const name = cleanLine(raw.name, PICTUREBOOK_FIELD_LIMITS.characterName);
@@ -560,8 +696,44 @@ function normalizeCharacter(raw) {
   };
   const traits = cleanLine(raw.traits, PICTUREBOOK_FIELD_LIMITS.characterTraits);
   if (traits) character.traits = traits;
+  const [being, puppet, alike] = beingOf(raw);
+  if (puppet) character.puppet = puppet;
+  if (being && !/^[男女]$|东西$/.test(being) && !/^(?:boy|girl)$/.test(puppet)) character.being = being;
+  if (character.being && alike && !/东西$/.test(alike)) character.alike = alike;
   return character;
 }
+
+/** 角色表写好以后才来的人：写书时漏了、最后补上的，或者改书时新添的。名字和原来谁一样，或者只是叫得长一点、短一点（「阿豆」和「小老鼠阿豆」），就不是新来的。most：加上他们，一共最多几个 */
+function newcomersIn(patch, characters, most) {
+  const isKnown = ({ name }, list) => list.some((one) => one.name.includes(name) || name.endsWith(one.name));
+  const newcomers = [];
+  for (const one of (Array.isArray(patch.newCharacters) ? patch.newCharacters : []).map(normalizeCharacter)) {
+    if (one && !isKnown(one, [...characters, ...newcomers])) newcomers.push(one);
+  }
+  for (const one of passersBy(patch.pages)) {
+    const known = [...characters, ...newcomers];
+    if (!isKnown(one, known) && !known.some((other) => sameKind(other, one))) newcomers.push(one);
+  }
+  return newcomers.slice(0, Math.max(0, most - characters.length));
+}
+
+/** 只出来一下的小动物（「小兔子赶紧躲进洞里」），小蓝不当他是角色，只写在那一页的 who 里。正文里真有他、听名字就知道是什么的才算；一群的、是人的、说不清的不算 */
+const passersBy = (pages) => (Array.isArray(pages) ? pages : []).filter(isPlainObject).flatMap(({ who, text }) =>
+  (namesIn(who) ?? []).flatMap((raw) => {
+    const said = cleanLine(raw, PICTUREBOOK_FIELD_LIMITS.characterName);
+    const name = [said, `小${said}`].find((word) => word.length > 1 && outsideQuotes(text).includes(word));
+    const [being, puppet] = name && !/[们群]$/.test(said) ? pickFrom(ANIMAL_SHAPES, said) : [];
+    return puppet ? [{ name, role: '配角', appearance: `路过的${name}`, outfit: '', puppet, being }] : [];
+  }));
+
+const outsideQuotes = (text) => cleanLine(text, PICTUREBOOK_FIELD_LIMITS.pageText).replace(/[“「][^”」]*[”」]/g, '');
+
+/** 这一页有没有他：小蓝说他在画面里，或者正文里（不算嘴里说的）叫了他 */
+const comesIn = ({ name }, stage, text) => Boolean(stage?.who?.includes(name)) || outsideQuotes(text).includes(name);
+
+/** 新来的人，小蓝常常忘了写进 who：正文里叫了他，就补上 */
+const withNewcomers = (stage, text, newcomers) =>
+  stage?.who ? { ...stage, who: [...stage.who, ...newcomers.filter((one) => !stage.who.includes(one.name) && comesIn(one, stage, text)).map(({ name }) => name)] } : stage;
 
 /**
  * 校验并规范化模型返回的新建绘本 JSON 字段。
@@ -596,6 +768,7 @@ export function normalizeGeneratedFields(payload, input) {
     return { ok: false, error: '这次角色设定还没有写好，请再试一次。' };
   }
 
+  const newcomers = newcomersIn(payload, characters, PICTUREBOOK_FIELD_LIMITS.maxCharacters);
   const style = input && input.style;
   const pages = [];
   for (let i = 0; i < payload.pages.length; i += 1) {
@@ -622,8 +795,11 @@ export function normalizeGeneratedFields(payload, input) {
     const page = { pageNumber, sceneTitle, text, visualDescription, mood: mood || undefined, camera: camera || undefined, placeholderColor };
     if (!page.mood) delete page.mood;
     if (!page.camera) delete page.camera;
+    const stage = withNewcomers(stageOf(raw, [...characters, ...newcomers]), text, newcomers);
+    if (stage) page.stage = stage;
     pages.push(page);
   }
+  characters.push(...newcomers.filter((one) => pages.some(({ stage, text }) => comesIn(one, stage, text))));
 
   const nickname = safeText(input && input.nickname, PROMPT_LIMITS.nickname) || '小作者';
   const synopsis =
@@ -712,6 +888,9 @@ export function buildPicturebookDraft(fields, normalizedInput, options = {}) {
  *  - 仅当 scope.targets 含 'backcover' 时允许改 backCoverNote；
  *  - 仅当 scope.pageNumbers 明确包含该页，且 targets 含 'text' 或 'interior' 时，
  *    才允许改动该页对应字段（text：sceneTitle / text；interior：visualDescription / mood / camera / placeholderColor）；
+ *  - 还没有插画的页，text 真的改了，visualDescription 也可以跟着改；
+ *  - visualDescription 改了，stage（谁在画面里、在哪儿、什么时候）跟着它换；
+ *  - 换过的画面里真的来了新的人，添在 characters 最后面；第 3 课按位置认人，原来的不能挪；
  *  - 其余所有页面、角色、简介、封面信息、输入、提示词、创建时间等字段逐字段保持原样；
  *  - 不修改传入的 baseDraft；若没有任何字段实际变化，返回深拷贝且版本号与更新时间不变。
  *
@@ -773,6 +952,8 @@ export function applyScopedRevision(baseDraft, patchJson, scope) {
   const allowText = targets.includes('text');
   const allowInterior = targets.includes('interior');
   const patchPages = Array.isArray(patch.pages) ? patch.pages : [];
+  const newcomers = newcomersIn(patch, next.characters ?? [], PICTUREBOOK_FIELD_LIMITS.maxCast);
+  const arrived = new Set();
   if (allowText || allowInterior) {
     for (const rawPage of patchPages) {
       if (!isPlainObject(rawPage)) continue;
@@ -802,14 +983,20 @@ export function applyScopedRevision(baseDraft, patchJson, scope) {
           }
         }
       }
-      if (canInterior) {
-        if (hasOwn(rawPage, 'visualDescription')) {
-          const value = cleanLine(rawPage.visualDescription, PICTUREBOOK_FIELD_LIMITS.visualDescription);
-          if (value && value !== targetPage.visualDescription) {
-            targetPage.visualDescription = value;
-            mark(`pages[${pageNumber}].visualDescription`);
-          }
+      const isNewText = targetPage.text !== baseDraft.pages[index].text;
+      if ((canInterior || (isNewText && isUndrawn(targetPage))) && hasOwn(rawPage, 'visualDescription')) {
+        const value = cleanLine(rawPage.visualDescription, PICTUREBOOK_FIELD_LIMITS.visualDescription);
+        if (value && value !== targetPage.visualDescription) {
+          targetPage.visualDescription = value;
+          mark(`pages[${pageNumber}].visualDescription`);
+          // 谁在画面里、在哪儿，说的是旧画面：跟着换，没说就不留
+          const stage = withNewcomers(stageOf(rawPage, [...(next.characters ?? []), ...newcomers]), targetPage.text, newcomers);
+          if (stage) targetPage.stage = stage;
+          else delete targetPage.stage;
+          for (const one of newcomers) if (comesIn(one, stage, targetPage.text)) arrived.add(one);
         }
+      }
+      if (canInterior) {
         if (hasOwn(rawPage, 'mood')) {
           const value = cleanLine(rawPage.mood, PICTUREBOOK_FIELD_LIMITS.mood);
           if (value && value !== (targetPage.mood ?? '')) {
@@ -834,6 +1021,11 @@ export function applyScopedRevision(baseDraft, patchJson, scope) {
         }
       }
     }
+  }
+
+  if (arrived.size > 0) {
+    next.characters = [...(next.characters ?? []), ...arrived];
+    for (const { name } of arrived) mark(`characters[${name}]`);
   }
 
   if (changedParts.length > 0) {
@@ -861,6 +1053,7 @@ export function describeChangedParts(changedParts) {
     let label = '';
     if (part === 'title') label = '书名';
     else if (part === 'backCoverNote') label = '封底寄语';
+    else if (/^characters\[.+\]$/.test(part)) label = `角色表（添了${part.slice(11, -1)}）`;
     else {
       const match = /^pages\[(\d+)\]\.([A-Za-z]+)$/.exec(String(part));
       if (match) {

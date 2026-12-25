@@ -1852,6 +1852,19 @@ test('normalizeFilmScript：小提示写成怪东西时只丢小提示，同一�
   }
 });
 
+test('normalizeFilmScript：坐轮椅、踩滑板的往前冲是滑过去，不在地上打滚；故事里、孩子的话里真说了翻跟头，才翻', () => {
+  const act = (sourceText, idea) => {
+    const job = makeJob(idea, { cast: [{ id: 'orange', name: '橘橘', kind: 'character' }] }), raw = { segments: [{ segmentId: 'seg1', beats: [{ actor: 'orange', action: 'roll', start: 0.4, seconds: 2, to: 'right' }] }] };
+    job.segments[0].sourceText = sourceText;
+    return normalizeFilmScript(raw, job).script.segments[0].beats[0].action;
+  };
+  assert.equal(act('橘橘用力推起轮椅向前冲。', '橘橘往前冲'), 'slide');
+  assert.equal(act('橘橘踩着滑板冲出去。', '橘橘冲出去'), 'slide');
+  assert.equal(act('橘橘滑着雪摔了一跤，在雪地里打了个滚。', '橘橘摔倒'), 'roll');
+  assert.equal(act('橘橘坐在轮椅上。', '橘橘翻个跟头'), 'roll', '孩子说了翻跟头，就翻');
+  assert.equal(act('橘橘在草地上玩。', '橘橘玩得开心'), 'roll', '没有轮子的事，小蓝说滚就滚');
+});
+
 test('normalizeFilmScript：一段里只有东西和地方时，「大家」也不会跑起来', () => {
   const cast = [{ id: 'hill', name: '山坡', kind: 'place' }];
   const raw = { segments: [{ segmentId: 'seg1', beats: [{ actor: 'all', action: 'run', start: 0.4, seconds: 2 }] }] };

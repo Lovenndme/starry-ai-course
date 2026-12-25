@@ -4,14 +4,11 @@
  * 一句话切成几小句，每一小句先看它是哪一类要求（换掉、去掉、停顿、早晚、镜头、快慢、幅度、次数、换场、气氛），
  * 都不是才当成加动作。一句都没听懂时原样返回，调用方据此告诉孩子没听懂。
  */
-import { ACTIONS, clamp, cloneJsonSafe, resolveAction, round2 } from './film-vocabulary.mjs';
+import { ACTIONS, clamp, cloneJsonSafe, familyOf, goesOff, keepInSight, resolveAction, round2 } from './film-vocabulary.mjs';
 import { HANGING, SENTENCE_END, addTail, castOf, hear, timeCamera } from './film-director.mjs';
 
 const PAUSE = 0.8;
 const GAP = 0.15;
-const TRAVEL = Object.keys(ACTIONS).filter((id) => ACTIONS[id].group === 'travel');
-/** 孩子说「跳」时，蹦也算；说「跑快点」时，开、飞也算 */
-const FAMILIES = [['jump', 'hop', 'bounce'], ['spin', 'roll'], TRAVEL];
 
 const NOT = /不要|别(?!人|的)|不用|不许|不让|不想(?:要|让|看)?|不喜欢|去掉|删掉|删去|拿掉|取消/;
 const FREEZE = /(?:不要|别)(?:让|叫)?[^，。]{0,8}?(?:乱)?动(?!作)/;
@@ -29,7 +26,6 @@ const LAST = ['最后', '结尾', '结束'];
 const THEN = ['再', '然后', '接着', '随后', '又'];
 
 const endOf = (item) => item.start + item.seconds;
-const familyOf = (action) => FAMILIES.find((family) => family.includes(action)) ?? [action];
 const byStart = (list) => list.slice().sort((a, b) => a.start - b.start);
 const lastEnd = (beats) => beats.reduce((end, beat) => Math.max(end, endOf(beat)), 0);
 
@@ -133,7 +129,7 @@ function blockOf(heardBeats) {
 /** 加进一串动作。先说清放在哪，再决定别人要不要让位置。 */
 function insert(draft, heardBeats, piece, talk) {
   const block = blockOf(heardBeats);
-  const own = draft.beats.filter((beat) => beat.actor === block.beats[0].actor);
+  const own = byStart(draft.beats.filter((beat) => beat.actor === block.beats[0].actor));
   let at;
   let room = false;
   if (talk.anchor && !(talk.anchor.gap && [...FIRST, ...LAST].includes(piece.lead))) at = talk.anchor.at;
@@ -144,7 +140,10 @@ function insert(draft, heardBeats, piece, talk) {
     at = talk.cursor + GAP;
     room = talk.room;
   } else if (LAST.includes(piece.lead) || block.beats[0].actor === 'all') at = lastEnd(draft.beats) + GAP;
-  else if (own.length > 0) at = lastEnd(own) + GAP;
+  else if (own.length > 0 && goesOff(own.at(-1))) {
+    at = own.at(-1).start; // 他最后走出了画面：先演完再走，不然看不见
+    room = true;
+  } else if (own.length > 0) at = lastEnd(own) + GAP;
   else if (THEN.includes(piece.lead)) at = lastEnd(draft.beats) + GAP;
   else at = Math.min(...draft.beats.map((beat) => beat.start), 0.4) + 0.4;
   if (room) makeRoom(draft, at, block.seconds + GAP);
@@ -449,12 +448,68 @@ function finish(draft, base, cast, before) {
     const start = round2(Math.min(item.start * scale, draft.seconds - 0.3));
     return { ...item, start, seconds: round2(clamp(item.seconds * scale, 0.3, draft.seconds - start)) };
   };
-  draft.beats = byStart(draft.beats.map(tidy));
+  draft.beats = keepInSight(byStart(draft.beats.map(tidy)), cast);
   // 上一版演满了，改完空出一截，才补收尾动作
   if (lastEnd(base.beats) > base.seconds * 0.75 && draft.beats.length < 9 && draft.beats.at(-1).action !== 'hold') draft.beats = addTail(draft.beats, draft.seconds, cast);
   draft.camera = byStart(draft.camera.map(tidy));
   draft.effects = byStart(draft.effects.map(tidy));
   return { ...draft, by: 'local', note: '' };
+}
+
+/** 小蓝常把听到的动作写成相近的另一个：「高兴地跳」只写跳，「鞠躬」写成凑近。这样也算照做了 */
+const ALSO = { cheer: ['jump', 'hop', 'bounce', 'dance', 'laugh', 'spin', 'wave'], nod: ['lean'], fly: ['float'], startle: ['shake', 'jump'], jump: ['fall'] };
+const does = (asked, beat) =>
+  (asked.actor === 'all' || beat.actor === 'all' || beat.actor === asked.actor) && [...familyOf(asked.action), ...(ALSO[asked.action] ?? [])].includes(beat.action);
+
+const actOf = ({ actor, action, say }) => [actor, action, say].join('|');
+const lookOf = ({ actor, action, say, to, times, amount, pace }) => [actor, action, say, to, times, amount, pace].join('|');
+const showOf = ({ seconds, beats, camera, effects, mood, transition }) => JSON.stringify([seconds, beats.filter((beat) => !beat.extra), camera, effects, mood, transition]);
+
+/** list 里比 old 多出来的；一样的有几个就抵掉几个 */
+function beyond(list, old, keyOf) {
+  const rest = old.map(keyOf);
+  return list.filter((beat) => {
+    const at = rest.indexOf(keyOf(beat));
+    if (at >= 0) rest.splice(at, 1);
+    return at < 0;
+  });
+}
+
+/**
+ * 小蓝改完了，再对一遍：孩子点了名的动作，一个都不能少。
+ * 一点没改的，换成照这句话直接改的；改了，可漏了一两个动作的，补进去，别的不动。
+ * @param {object} segment 任务里的一段（用到 cast）
+ * @param {object} base 上一版的这一段
+ * @param {string} note 孩子说的话
+ * @param {object} answer 小蓝写回来的这一段
+ */
+export function keepPromise(segment, base, note, answer) {
+  const heard = reviseSegmentLocally(segment, base, note);
+  if (showOf(answer) === showOf(base)) return heard;
+
+  const cast = castOf(segment);
+  // 「还有星星飘下来」：小蓝常用效果来演，不用再叫布景里的星星动一遍
+  const painted = answer.effects.some(({ type }) => !base.effects.some((effect) => effect.type === type));
+  const isThing = (id) => ['thing', 'place'].includes(cast.find((item) => item.id === id)?.kind);
+  const named = hear(note, cast).named.filter((id) => !painted || !isThing(id));
+  const asked = beyond(heard.beats, base.beats, actOf).filter((beat) => !beat.extra && beat.action !== 'hold' && named.includes(beat.actor));
+
+  const draft = cloneJsonSafe(answer);
+  draft.beats = draft.beats.filter((beat) => !beat.extra);
+  const before = new Set(draft.beats);
+  const done = beyond(draft.beats, base.beats, lookOf);
+  const find = (act) => act && done.find((beat) => does(act, beat));
+  asked.forEach((act, index) => {
+    if (find(act)) return;
+    // 「先跳三下，再转个圈」漏了转圈，就接在跳的后面；漏了跳，就放在转圈前面
+    const last = find(asked[index - 1]);
+    const next = last ? undefined : asked.slice(index + 1).map(find).find(Boolean);
+    const at = next?.start;
+    if (next) makeRoom(draft, at, act.seconds + GAP);
+    insert(draft, [act], { lead: '' }, { anchor: next ? { at } : null, cursor: last ? endOf(last) : null, room: true });
+    done.push(draft.beats.at(-1));
+  });
+  return draft.beats.length === before.size ? answer : { ...finish(draft, base, cast, before), by: answer.by, note: answer.note };
 }
 
 /**
