@@ -5,13 +5,20 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "xiaolan:local": "node scripts/xiaolan-codex-server.mjs --local",
+    "xiaolan:server": "node scripts/xiaolan-codex-server.mjs",
+    "test:xiaolan": "node --test tests/xiaolan*.test.mjs",
+    "verify:xiaolan": "node scripts/verify-xiaolan-provider.mjs",
     "build:legacy": "node scripts/build-legacy-01-06.cjs",
     "build": "node scripts/build-legacy-01-06.cjs && vite build",
-    "bundle:single": "npm run build && node scripts/bundle-single-html.cjs",
+    "bundle:single": "npm run build -- --mode single && node scripts/bundle-single-html.cjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@napi-rs/canvas": "^1.2.1",
+    "image-size": "^2.4.0",
+    "marked": "^18.4.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

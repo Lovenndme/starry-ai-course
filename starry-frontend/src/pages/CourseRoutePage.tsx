@@ -1,11 +1,14 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { Icon, Sparkle } from '../assets/icons';
+import type ChatWindow from './XiaolanHomeChat';
+import type { XiaolanDraft } from './XiaolanHomeChat';
+import { foxUrl, Icon, Sparkle } from '../assets/icons';
 import { CourseSidebar } from '../components/CourseSidebar';
 import { ModalDialog } from '../components/ModalDialog';
 import { TopHeader } from '../components/TopHeader';
 import { COURSES, type CourseGlyphKind, type CourseItem } from '../domain/courses';
 import { readProgress } from '../store/freeCreateStore';
 import '../styles/onboarding.css';
+import '../styles/xiaolan-entry.css';
 
 const HELP = [
   '点亮蓝色「灵感启航」进入第 1 课详情，随时重温和小蓝做太空画廊的课堂。',
@@ -101,6 +104,20 @@ export function CourseRoutePage({ onNotice }: { onNotice: (msg: string) => void 
   const [progress, setProgress] = useState(readProgress);
   const [shaking, setShaking] = useState<number | null>(null);
   const [modalCourse, setModalCourse] = useState<CourseItem | null>(null);
+  const [XiaolanHomeChat, setChatWindow] = useState<typeof ChatWindow | null>(null);
+  const [openingChat, setOpeningChat] = useState(false);
+  const [drafts] = useState(() => new Map<string, XiaolanDraft>());
+
+  async function openChat() {
+    if (openingChat) return;
+    setOpeningChat(true);
+    try {
+      const chat = await import('./XiaolanHomeChat');
+      setChatWindow(() => chat.default);
+    } catch {
+      onNotice('小蓝没有加载成功，请检查网络后刷新页面。');
+    } finally { setOpeningChat(false); }
+  }
 
   useEffect(() => {
     const sync = () => setProgress(readProgress());
@@ -193,8 +210,8 @@ export function CourseRoutePage({ onNotice }: { onNotice: (msg: string) => void 
           <Sparkle className="cr-sp s6" size={18} color="#9ACDF6" />
         </div>
 
-        <div className="cr-inner">
-          <header className="cr-head">
+        <div className="cr-inner xl-home">
+          <header className="cr-head xl-head">
             <h1>AI 创想航线</h1>
             <div className="cr-progress-row">
               <div className="cr-bar" role="progressbar" aria-valuenow={completed} aria-valuemin={0} aria-valuemax={5} aria-label="课程完成进度">
@@ -202,6 +219,14 @@ export function CourseRoutePage({ onNotice }: { onNotice: (msg: string) => void 
               </div>
               <span className="cr-bar-text">已完成 {completed} / 5</span>
             </div>
+            <button type="button" className="xl-launch" aria-haspopup="dialog" aria-busy={openingChat} onClick={openChat}>
+              <img src={foxUrl} alt=""/>
+              {openingChat ? '正在打开…' : '和小蓝聊聊'}
+              <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 4v-4H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="currentColor" />
+                <path d="M7 11h.1m4.9 0h.1m4.9 0h.1" stroke="white" strokeWidth="2.5" strokeLinecap="round"/>
+              </svg>
+            </button>
           </header>
 
           <section className="cr-track-wrap" aria-label="五门课程航线">
@@ -276,6 +301,8 @@ export function CourseRoutePage({ onNotice }: { onNotice: (msg: string) => void 
           </section>
         </div>
       </main>
+
+      {XiaolanHomeChat && <XiaolanHomeChat drafts={drafts} onClose={() => setChatWindow(null)} />}
 
       <ModalDialog
         open={modalCourse !== null}
