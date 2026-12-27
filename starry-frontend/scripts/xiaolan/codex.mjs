@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
+import { loginRejected } from './local-login.mjs';
 
 const allowedEnvironment = /^(userprofile|localappdata|appdata|home|homedrive|homepath|path|pathext|systemroot|windir|comspec|temp|tmp|https?_proxy|no_proxy|all_proxy|programfiles|programdata|username|lang|lc_all|ssl_cert_file)$/i;
 const config = [
@@ -14,6 +15,15 @@ const permissionModes = {
   approve: { sandbox: 'workspace-write', approvalPolicy: 'on-request', reviewer: 'auto_review' },
   full: { sandbox: 'danger-full-access', approvalPolicy: 'never', reviewer: 'user' },
 };
+// Persistent mode depends on a separate desktop scheduling lifecycle. Only
+// advertise efforts which a single ordinary App Server turn can finish.
+const efforts = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export function modelChoices(models) {
+  return models.filter(m => !m.hidden && /^gpt-\d[\w.-]*$/.test(m.model)).map(m => ({
+    model: m.model,
+    efforts: [...new Set((m.supportedReasoningEfforts || []).map(e => e.reasoningEffort).filter(e => efforts.has(e)))],
+  })).filter(m => m.efforts.length);
+}
 export function permissionConfig(value) {
   if (!Object.hasOwn(permissionModes, value)) throw Error('invalid_permission');
   return permissionModes[value];
@@ -51,7 +61,7 @@ function approvalResponse(method, params, choice) {
 }
 
 // Never load the developer's environment into the web agent. No personal auth in project mode.
-export async function launchOptions({ cli, dir, mode, key, reasoning = 'max', workspace, permission = 'full' }) {
+export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace, permission = 'full' }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
   env.RUST_LOG = 'error';
   const cwd = path.resolve(workspace || path.join(dir, 'work'));
@@ -61,17 +71,18 @@ export async function launchOptions({ cli, dir, mode, key, reasoning = 'max', wo
   const flags = [...config, 'model_reasoning_effort="' + reasoning + '"',
     'sandbox_mode="' + access.sandbox + '"', 'approval_policy="' + access.approvalPolicy + '"',
     'approvals_reviewer="' + access.reviewer + '"'];
-  if (mode === 'api') {
+  if (mode === 'api' || mode === 'deepseek') {
     if (!key) throw Error('missing_project_key');
     env.CODEX_HOME = path.join(dir, 'codex-home');
     await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
-    env.OPENAI_API_KEY = key;
-    // An environment-backed Responses provider. No desktop sign-in or copy of auth.json.
-    flags.push('model_provider="starry_openai"', 'model_providers.starry_openai.name="OpenAI"',
-      'model_providers.starry_openai.base_url="https://api.openai.com/v1"',
-      'model_providers.starry_openai.env_key="OPENAI_API_KEY"', 'model_providers.starry_openai.wire_api="responses"',
-      'model_providers.starry_openai.supports_websockets=false',
-      'shell_environment_policy.exclude=["OPENAI_API_KEY","XIAOLAN_*"]');
+    const name = mode === 'deepseek' ? 'starry_deepseek' : 'starry_openai';
+    const secretName = mode === 'deepseek' ? 'STARRY_API_KEY' : 'OPENAI_API_KEY';
+    env[secretName] = key;
+    flags.push('model_provider="' + name + '"', 'model_providers.' + name + '.name="' + (mode === 'deepseek' ? 'DeepSeek' : 'OpenAI') + '"',
+      'model_providers.' + name + '.base_url="' + (baseUrl || 'https://api.openai.com/v1') + '"',
+      'model_providers.' + name + '.env_key="' + secretName + '"', 'model_providers.' + name + '.wire_api="responses"',
+      'model_providers.' + name + '.supports_websockets=false',
+      'shell_environment_policy.exclude=["OPENAI_API_KEY","STARRY_API_KEY","XIAOLAN_*"]');
   } else {
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
@@ -90,10 +101,11 @@ export class CodexClient {
 
   async ready() {
     if (!this.starting) {
+      this.connecting = true;
       this.starting = this.connect().catch(error => {
         this.close();
         throw error;
-      });
+      }).finally(() => { this.connecting = false; });
     }
     return this.starting;
   }
@@ -127,6 +139,7 @@ export class CodexClient {
 
   close() {
     const child = this.child;
+    this.choices = null;
     this.child = null;
     this.starting = null;
     if (child) {
@@ -159,10 +172,18 @@ export class CodexClient {
     });
   }
 
+  failure(error, fallback) {
+    if (this.options.mode === 'chatgpt' && loginRejected(error)) {
+      this.loginRejected = true;
+      return Error('local_login_changed');
+    }
+    return Object.assign(Error(error?.message || fallback), { code: error?.code });
+  }
+
   receive({ id, method, params, result, error }) {
     if (!method) {
       const request = this.pending.get(id);
-      if (error) request?.reject(Error(error.message || 'rpc_error'));
+      if (error) request?.reject(this.failure(error, 'rpc_error'));
       else request?.resolve(result);
       return;
     }
@@ -198,36 +219,103 @@ export class CodexClient {
     else if (method === 'turn/completed') {
       const turn = params.turn;
       if (turn.status === 'completed') active.finish();
-      else active.finish(Error(turn.status === 'interrupted' ? 'interrupted' : (turn.error?.message || 'turn_failed')));
+      else active.finish(turn.status === 'interrupted' ? Error('interrupted') : this.failure(turn.error, 'turn_failed'));
     } else if (method === 'error' && !params.willRetry) {
-      active.finish(Error(params.error?.message || 'turn_failed'));
+      active.finish(this.failure(params.error, 'turn_failed'));
     } else if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta' ||
+        method === 'item/commandExecution/outputDelta' || method === 'item/fileChange/patchUpdated' ||
+        method === 'item/mcpToolCall/progress' ||
+        method === 'turn/plan/updated' || method === 'item/plan/delta' || method === 'thread/tokenUsage/updated' ||
         method === 'model/rerouted' || method === 'serverRequest/resolved' ||
         method === 'item/autoApprovalReview/started' || method === 'item/autoApprovalReview/completed') {
       try { active.onEvent(method, params); } catch (e) { active.finish(e); }
     }
   }
 
-  async startThread({ instructions, tools, nativeImage = false, permission = this.options.permission || 'full', cwd = this.cwd, onReady }) {
+  async models() {
+    if (this.options.mode !== 'chatgpt') return [];
+    await this.ready();
+    if (!this.choices || this.choices.expires < Date.now()) {
+      const data = this.rpc('model/list', { limit: 100 }, 4000).then(result => modelChoices(result.data));
+      this.choices = { data, expires: Date.now() + 300000 };
+      data.catch(() => { if (this.choices?.data === data) this.choices = null; });
+    }
+    return this.choices.data;
+  }
+
+  async savedThreads(ids, archived) {
+    if (!ids.length) return [];
+    await this.ready();
+    // Never request a user's entire desktop history. Codex uses its index for
+    // this explicit allowlist, even when other projects have huge rollouts.
+    const allowed = new Set(ids);
+    const { data } = await this.rpc('thread/list', { includedThreadIds: ids, limit: ids.length,
+      modelProviders: [], useStateDbOnly: true, archived });
+    return data.filter(t => allowed.has(t.id) && !t.ephemeral);
+  }
+
+  async *savedTurns(threadId, limit = 20) {
+    await this.ready();
+    let cursor;
+    do {
+      const page = await this.rpc('thread/turns/list', {
+        threadId, cursor, sortDirection: 'desc', itemsView: 'summary', deferImages: true, limit,
+      });
+      yield* page.data;
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+
+  async matches(threadId, searchTerm) {
+    await this.ready();
+    const page = await this.rpc('thread/searchOccurrences', { threadId, searchTerm, limit: 1 });
+    return page.data.length > 0;
+  }
+
+  async organize(threadId, key, value) {
+    await this.ready();
+    if (key === 'title') return this.rpc('thread/name/set', { threadId, name: value });
+    if (key === 'archived') return this.rpc(value ? 'thread/archive' : 'thread/unarchive', { threadId });
+    if (key === 'delete') return this.rpc('thread/delete', { threadId });
+    throw Error('invalid_operation');
+  }
+
+  async startThread({ instructions, tools, threadId, nativeImage = false, permission = this.options.permission || 'full',
+    cwd = this.cwd, onReady, profile = { model: this.options.model, effort: this.options.reasoning || 'max' } }) {
     await this.ready();
     if (nativeImage && this.options.mode !== 'chatgpt') throw Error('local_only');
     const access = permissionConfig(permission);
     // Keep Codex's built-in instructions, execution environment and tool set.
     // Code Mode exposes the additional tools inside functions.exec.
-    const result = await this.rpc('thread/start', {
-      model: this.options.model, modelProvider: this.options.mode === 'api' ? 'starry_openai' : 'openai',
-      ephemeral: true, cwd: cwd || this.cwd, approvalPolicy: access.approvalPolicy, approvalsReviewer: access.reviewer,
+    const settings = {
+      model: profile.model, config: { model_reasoning_effort: profile.effort }, allowProviderModelFallback: false,
+      modelProvider: this.options.mode === 'api' ? 'starry_openai' :
+        this.options.mode === 'deepseek' ? 'starry_deepseek' : 'openai',
+      cwd: cwd || this.cwd, approvalPolicy: access.approvalPolicy, approvalsReviewer: access.reviewer,
       sandbox: access.sandbox,
       developerInstructions: instructions,
-      ...(tools?.length ? { dynamicTools: tools } : {}),
-    });
+    };
+    // Codex owns the rollout, dynamic tool definitions and compaction. Resume
+    // only a server-bound ID, never a rollout path or browser-supplied history.
+    const result = threadId
+      ? await this.rpc('thread/resume', { ...settings, threadId, excludeTurns: true })
+      : await this.rpc('thread/start', { ...settings, ephemeral: nativeImage,
+          ...(!nativeImage && { historyMode: 'paginated' }), ...(tools?.length && { dynamicTools: tools }) });
     const { thread, model, reasoningEffort, sandbox, approvalPolicy, approvalsReviewer } = result;
     if (!thread?.id) throw Error('thread_unavailable');
-    if (model !== this.options.model || (reasoningEffort && reasoningEffort !== (this.options.reasoning || 'max'))) {
+    if ((threadId && thread.id !== threadId) || (!nativeImage && thread.ephemeral) ||
+        (result.modelProvider && result.modelProvider !== settings.modelProvider)) {
+      this.release(thread.id);
+      throw Error('thread_unavailable');
+    }
+    if (model !== profile.model || (reasoningEffort && reasoningEffort !== profile.effort)) {
       this.release(thread.id);
       throw Error('model_mismatch');
     }
-    if (sandbox?.type !== (permission === 'full' ? 'dangerFullAccess' : 'workspaceWrite') ||
+    const sandboxOk = this.options.mode === 'deepseek'
+      ? (permission === 'full' ? sandbox?.type === 'dangerFullAccess' : ['readOnly', 'workspaceWrite'].includes(sandbox?.type))
+      : sandbox?.type === (permission === 'full' ? 'dangerFullAccess' : 'workspaceWrite');
+    if (!sandboxOk ||
         approvalPolicy !== access.approvalPolicy || approvalsReviewer !== access.reviewer) {
       this.release(thread.id);
       throw Error('permission_mismatch');
@@ -237,7 +325,20 @@ export class CodexClient {
   }
 
   release(threadId) {
-    if (threadId && this.child) this.rpc('thread/unsubscribe', { threadId }, 8000).catch(() => {});
+    if (threadId && this.child) return this.rpc('thread/unsubscribe', { threadId }, 8000).catch(() => {});
+  }
+
+  async injectHistory(threadId, items) {
+    if (!items.length) return true;
+    try {
+      await this.rpc('thread/inject_items', { threadId, items });
+      return true;
+    } catch (error) {
+      // Older builds without this experimental method use the bounded text
+      // fallback. A timeout is ambiguous and must not inject history twice.
+      if (error.code === -32601) return false;
+      throw error;
+    }
   }
 
   async steer(threadId, messageId, text) {
@@ -249,7 +350,8 @@ export class CodexClient {
     if (turnId !== active.turnId) throw Error('too_late');
   }
 
-  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, effort = this.options.reasoning || 'max', permission = this.options.permission || 'full', cwd = this.cwd }) {
+  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, effort = this.options.reasoning || 'max',
+    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd }) {
     signal.throwIfAborted();
     const access = permissionConfig(permission);
     if (this.threads.has(threadId)) throw Error('busy');
@@ -271,7 +373,9 @@ export class CodexClient {
         const first = !active.turnId;
         active.turnId = id;
         if (signal.aborted) interrupt();
-        else if (first && this.threads.get(threadId) === active) onStart?.();
+        else if (first && this.threads.get(threadId) === active) {
+          try { onStart?.(id); } catch (error) { interrupt(); active.finish(error); }
+        }
       },
       finish: error => {
         if (this.threads.get(threadId) !== active) return;
@@ -286,7 +390,10 @@ export class CodexClient {
     const sandboxPolicy = access.sandbox === 'workspace-write'
       ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false }
       : { type: 'dangerFullAccess' };
-    this.rpc('turn/start', { threadId, input, effort, approvalPolicy: access.approvalPolicy,
+    this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
+      ...(collaboration ? { collaborationMode: { mode: collaboration, settings: {
+        model, reasoning_effort: effort, developer_instructions: null,
+      } } } : {}),
       approvalsReviewer: access.reviewer, sandboxPolicy })
       .then(({ turn }) => active.started(turn.id)).catch(active.finish);
     return promise;

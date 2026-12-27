@@ -16,6 +16,20 @@ export class Problem extends Error {
 const missing = () => new Problem(404, '找不到这段对话或作品。');
 const invalidImage = () => new Problem(400, '请上传有效的 PNG、JPG 或 WebP 图片，文件不超过 8 MB。');
 
+// Also used for an interrupted turn recovered after a gateway restart.
+export function finishActivity(message) {
+  if (message.preview) {
+    (message.progress ??= []).push({ kind: 'update', text: message.preview.slice(0, 4096) });
+    delete message.preview;
+  }
+  for (const item of message.progress || []) {
+    if (item.kind === 'tool' && item.running) {
+      item.running = false;
+      item.failed = true;
+    }
+  }
+}
+
 function identify(bytes) {
   let data;
   try { data = imageSize(bytes); } catch { throw invalidImage(); }
@@ -41,7 +55,25 @@ export async function normalizeUpload(data) {
   } catch { throw invalidImage(); }
 }
 
-// One local gateway process owns this directory. SQLite holds only text and metadata.
+// Codex owns the conversation. Keep the web-only metadata and a recovery copy
+// of unfinished/legacy messages. Omit text only after an exact native readback.
+function webMessages(chat) {
+  const refs = Object.values(chat.native || {});
+  if (!refs.length) return chat.messages;
+  return chat.messages.map((message, i) => {
+    const request = message.role === 'user' ? message : chat.messages[i - 1];
+    if (!refs.some(ref => Object.hasOwn(ref.turns, request?.id))) return message;
+    const { text, ...metadata } = message;
+    return metadata;
+  });
+}
+
+function decode(row) {
+  return { ...row, messages: JSON.parse(row.messages), profile: JSON.parse(row.profile),
+    queue: JSON.parse(row.queue), native: JSON.parse(row.native) };
+}
+
+// One local gateway process owns this directory.
 // Media is streamed from files outside the Vite web root, including byte ranges for video.
 export class Chats {
   constructor(dir) {
@@ -52,29 +84,76 @@ export class Chats {
       'CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,' +
       ' messages TEXT NOT NULL, updated INTEGER NOT NULL, running INTEGER NOT NULL,' +
       " permission TEXT NOT NULL DEFAULT 'full');" +
+      'CREATE TABLE IF NOT EXISTS empty_workspaces (id TEXT PRIMARY KEY, identity TEXT NOT NULL);' +
       'CREATE INDEX IF NOT EXISTS chat_history ON chats (owner, updated DESC);');
     const columns = this.db.prepare('PRAGMA table_info(chats)').all().map(row => row.name);
     if (!columns.includes('permission')) this.db.exec("ALTER TABLE chats ADD COLUMN permission TEXT NOT NULL DEFAULT 'full'");
-    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission) VALUES (?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
-      'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission WHERE owner=excluded.owner');
+    for (const [key, schema] of Object.entries({
+      pinned: 'INTEGER NOT NULL DEFAULT 0', archived: 'INTEGER NOT NULL DEFAULT 0',
+      profile: 'TEXT', queue: "TEXT NOT NULL DEFAULT '[]'", native: "TEXT NOT NULL DEFAULT '{}'",
+    })) {
+      if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
+    }
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+      'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
+      'profile=excluded.profile,queue=excluded.queue,native=excluded.native WHERE owner=excluded.owner');
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
-      const messages = JSON.parse(row.messages);
-      const last = messages.at(-1);
+      const chat = decode(row);
+      const last = chat.messages.at(-1);
       last.status = 'interrupted';
+      finishActivity(last);
       last.note = '服务重启，已保留收到的内容。';
-      this.put({ ...row, messages });
+      this.put(chat);
     }
   }
 
-  list(owner) {
-    return this.db.prepare("SELECT id,title,updated,running FROM chats WHERE owner=? AND messages<>'[]' ORDER BY updated DESC LIMIT 100").all(owner);
+  list(owner, query = '') {
+    // Only inspect message bodies for a user-initiated search. Never send the
+    // transcript or serialized media metadata to the sidebar.
+    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
+      "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
+      "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
+      "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
+    return this.db.prepare("SELECT id,title,updated,running,pinned,archived FROM chats WHERE owner=? AND messages<>'[]'" +
+      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
+  }
+
+  bindings(owner) {
+    return this.db.prepare("SELECT id, native, archived, permission, title FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
+      .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));
+  }
+
+  refreshTitle(owner, row, name) {
+    if (!name || row.title === name) return;
+    this.db.prepare('UPDATE chats SET title=? WHERE owner=? AND id=? AND title=? AND running=0')
+      .run(name.slice(0, 80), owner, row.id, row.title);
+  }
+
+  async organize(chat, change, sync) {
+    const keys = Object.keys(change || {});
+    const key = keys[0];
+    if (keys.length !== 1 || !['title', 'pinned', 'archived'].includes(key) || !chat.messages.length) {
+      throw new Problem(400, '对话操作无效。');
+    }
+    let value = change[key];
+    if (key === 'title') {
+      if (typeof value !== 'string' || !value.trim() || value.length > 80) throw new Problem(400, '标题需为 1 到 80 个字。');
+      value = value.trim().replace(/\s+/g, ' ');
+    } else {
+      if (typeof value !== 'boolean') throw new Problem(400, '对话操作无效。');
+      if (key === 'archived' && value && chat.running) throw new Problem(409, '请先停止生成再归档。');
+      value = Number(value);
+    }
+    if (sync && key !== 'pinned') await sync(key, value);
+    this.db.prepare('UPDATE chats SET ' + key + '=? WHERE owner=? AND id=?').run(value, chat.owner, chat.id);
+    chat[key] = value;
   }
 
   get(owner, sessionId) {
     if (!validId(sessionId)) throw missing();
     const row = this.db.prepare('SELECT * FROM chats WHERE owner=? AND id=?').get(owner, sessionId);
     if (!row) throw missing();
-    return { ...row, messages: JSON.parse(row.messages) };
+    return decode(row);
   }
 
   create(owner) {
@@ -82,7 +161,7 @@ export class Chats {
     const existing = this.db.prepare("SELECT id FROM chats WHERE owner=? AND messages='[]' LIMIT 1").get(owner);
     if (existing) return this.get(owner, existing.id);
     if (this.list(owner).length >= 100) throw new Problem(409, '对话已满，请先删除一段旧对话。');
-    const chat = { id: id(), owner, title: '新对话', messages: [], permission: 'full' };
+    const chat = { id: id(), owner, title: '新对话', messages: [], permission: 'full', queue: [], native: {} };
     this.put(chat);
     return chat;
   }
@@ -90,14 +169,33 @@ export class Chats {
   put(chat) {
     chat.updated = Date.now();
     chat.running = Number(chat.messages.at(-1)?.status === 'running');
-    this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(chat.messages), chat.updated, chat.running, chat.permission || 'full');
+    this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}));
   }
 
-  remove(owner, sessionId) {
+  emptyWorkspaces() {
+    return this.db.prepare('SELECT id, identity FROM empty_workspaces').all();
+  }
+
+  forgetEmptyWorkspace(id) {
+    this.db.prepare('DELETE FROM empty_workspaces WHERE id=?').run(id);
+  }
+
+  remove(owner, sessionId, emptyDirectory) {
     const chat = this.get(owner, sessionId);
     if (chat.running) throw new Problem(409, '请先停止生成再删除。');
-    this.db.prepare('DELETE FROM chats WHERE owner=? AND id=?').run(owner, sessionId);
     rmSync(path.join(this.root, sessionId), { recursive: true, force: true });
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (emptyDirectory) {
+        this.db.prepare('INSERT INTO empty_workspaces (id,identity) VALUES (?,?)').run(sessionId, emptyDirectory);
+      }
+      this.db.prepare('DELETE FROM chats WHERE owner=? AND id=?').run(owner, sessionId);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   file(sessionId, name) {
@@ -117,8 +215,8 @@ export class Chats {
     const filename = this.file(sessionId, name);
     mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
     await writeFile(filename, bytes, { mode: 0o600, flag: 'wx' });
-    return { name, mime, kind, title, width, height, url: '/api/xiaolan/media/' + sessionId + '/' + name,
-      ...(document ? { size: bytes.length, relativePath: dimensions.relativePath } : {}) };
+    return { name, mime, kind, title, width, height, size: bytes.length, url: '/api/xiaolan/media/' + sessionId + '/' + name,
+      ...(dimensions.relativePath ? { relativePath: dimensions.relativePath } : {}) };
   }
 
   async load(sessionId, file) {

@@ -1,0 +1,204 @@
+.xlf-pane {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 0 0 var(--xlf-width);
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--xl-line);
+  background: var(--xl-bg);
+  color: var(--xl-ink);
+  container: xl-files / inline-size;
+  animation: xlf-appear 150ms ease-out;
+}
+@keyframes xlf-appear { from { opacity: 0; transform: translateX(6px); } }
+.xlf-pane.is-wide { position: absolute; inset: 0; z-index: 12; border: 0; }
+.xl-chat:has(> .xlf-pane.is-wide) > .xl-main { visibility: hidden; }
+.xlf-pane .xl-tool, .xlf-pane .xl-action { flex: none; text-decoration: none; }
+.xlf-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: 2;
+  width: 9px;
+  touch-action: none;
+  cursor: col-resize;
+}
+.xlf-handle::after {
+  position: absolute;
+  content: "";
+  inset: 0 3px;
+  opacity: 0;
+  background: var(--xl-blue);
+  transition: opacity 140ms;
+}
+.xlf-handle:is(:hover,:focus-visible,:active)::after { opacity: .55; }
+.xlf-pane.is-wide .xlf-handle { display: none; }
+.xlf-head, .xlf-tabs, .xlf-row, .xlf-open, .xlf-text-actions {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 3px;
+}
+.xlf-head { padding: 10px 12px; min-height: 54px; border-bottom: 1px solid var(--xl-line); }
+.xlf-head h3, .xlf-open strong, .xlf-open small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+  margin: 0;
+  font-weight: 550;
+  font-size: 14px;
+  line-height: 1.55;
+}
+.xlf-head h3 { flex: 1 1 0; margin: 0 5px; }
+.xlf-list {
+  padding: 0 12px 20px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.xlf-list section > h3 {
+  color: var(--xl-dim);
+  margin: 22px 10px 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.xlf-row { padding: 0 6px 0 10px; border-radius: 11px; }
+.xlf-row:is(:focus-within,:hover) { background: var(--xl-soft); }
+.xlf-open { flex: 1; padding: 10px 0; gap: 11px; color: inherit; }
+.xlf-open > span:last-child { min-width: 0; }
+.xlf-open small { font-size: 12px; font-weight: 400; color: var(--xl-dim); margin-top: 2px; }
+.xlf-open:disabled { opacity: 1; cursor: default; }
+.xlf-open img, .xlf-badge {
+  width: 38px;
+  height: 40px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--xl-panel);
+  border: 1px solid var(--xl-line);
+  object-fit: cover;
+  color: var(--xl-dim);
+}
+.xlf-tabs {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--xl-line);
+  min-height: 44px;
+}
+.xlf-tabs > span { flex: 1; }
+.xlf-tabs > button:not(.xl-tool), .xlf-tabs select {
+  font: inherit;
+  color: var(--xl-dim);
+  font-size: 12px;
+  border: none;
+  padding: 6px 10px;
+  background: transparent;
+  border-radius: 7px;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+.xlf-tabs > button[aria-pressed=true] { background: var(--xl-hover); color: var(--xl-ink); font-weight: 550; }
+.xlf-tabs > button:hover, .xlf-tabs select:hover { background: var(--xl-soft); color: var(--xl-ink); }
+.xlf-tabs select { background: var(--xl-bg); min-width: 0; width: max-content; max-width: 128px; padding: 6px 3px; }
+.xlf-tabs > button.xlf-latest { color: var(--xl-blue); }
+.xlf-body, .xlf-text { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
+.xlf-body iframe { display: block; width: 100%; height: 100%; flex: 1; min-height: 0; border: 0; background: white; }
+.xlf-visual {
+  display: grid;
+  flex: 1;
+  min-height: 0;
+  place-items: center;
+  grid-template-rows: minmax(0,1fr);
+  grid-template-columns: minmax(0,1fr);
+  margin: 0;
+  padding: 16px;
+  background: var(--xl-panel);
+}
+.xlf-visual :is(img,video,audio) { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+.xlf-visual img { width: 100%; height: 100%; }
+.xlf-notice {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1;
+  gap: 10px;
+  padding: 24px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--xl-dim);
+}
+.xlf-text-actions {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  padding: 4px 14px 4px 20px;
+  color: var(--xl-dim);
+}
+.xlf-text-actions > span:first-child { margin-right: auto; }
+.xlf-counts b { font-weight: 500; color: light-dark(#107542,#56d596); }
+.xlf-counts b+b { margin-left: 6px; color: var(--xl-danger); }
+.xlf-text pre, .xlf-table, .xlf-markdown {
+  flex: 1;
+  position: relative;
+  margin: 0;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.xlf-text pre {
+  padding: 4px 0 22px;
+  font: 12px/1.72 "Cascadia Code", Consolas, monospace;
+  text-align: left;
+  tab-size: 2;
+  white-space: pre;
+  background: var(--xl-bg);
+  font-variant-ligatures: none;
+}
+.xlf-line { display: flex; align-items: baseline; width: max-content; min-width: 100%; padding-right: 12px; }
+.xlf-line :is(b,i) {
+  font: inherit;
+  flex-shrink: 0;
+  color: var(--xl-dim);
+  text-align: right;
+  width: 4ch;
+  margin-right: 1.4ch;
+  user-select: none;
+  opacity: .8;
+}
+.xlf-line b { width: 1.2ch; }
+.xlf-line code { font: inherit; font-variant-ligatures: inherit; }
+.xlf-line.is-add { background: color-mix(in srgb, #32c77e 14%, transparent); }
+.xlf-line.is-remove { background: color-mix(in srgb, #ed6161 13%, transparent); }
+.xlf-line.is-add b { color: light-dark(#107542,#56d596); }
+.xlf-line.is-remove b { color: var(--xl-danger); }
+.xlf-text pre.is-wrap, .xlf-text .is-wrap code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.xlf-text .is-wrap .xlf-line { width: 100%; }
+.xlf-table, .xlf-markdown { padding: 18px; font-size: 14px; }
+.xlf-markdown .xl-markdown { max-width: 780px; margin: 0 auto; }
+.xlf-markdown .xl-markdown > h3:first-child { font-size: 19px; margin: 4px 0 18px; }
+.xlf-markdown .xl-table th { background: var(--xl-soft); }
+.xlf-markdown .xl-table :is(td,th) { padding: 10px; font-size: 13px; }
+.xlf-markdown .xl-table td:empty { height: 48px; }
+.xlf-table td:empty { height: 36px; }
+.xlf-table table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
+.xlf-table :is(th,td) { white-space: pre-wrap; min-width: 72px; max-width: 320px; padding: 9px 12px; overflow-wrap: anywhere; text-align: left; border-bottom: 1px solid var(--xl-line); }
+.xlf-table th { position: sticky; top: -18px; background: var(--xl-soft); font-weight: 550; }
+@container xl-chat (max-width: 900px) {
+  .xlf-pane { position: absolute; inset: 0; z-index: 12; border: 0; }
+  .xlf-pane .xlf-expand, .xlf-handle { display: none; }
+}
+@container xl-files (max-width: 385px) {
+  .xlf-head, .xlf-tabs { padding-inline: 6px; gap: 1px; }
+  .xlf-tabs > button:not(.xl-tool) { padding-inline: 7px; }
+  .xlf-list { padding-inline: 6px; }
+  .xlf-tabs > .xlf-latest { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xlf-pane { animation: none; }
+}

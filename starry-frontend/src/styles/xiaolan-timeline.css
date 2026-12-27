@@ -1,0 +1,132 @@
+/* A run reads in the same column as the final reply. Only a group has a rail. */
+.xl-chat .xl-execution.xl-run {
+  padding-left: 0;
+  border-left: 0;
+  font-size: 14px;
+  color: var(--xl-quiet);
+}
+.xl-chat .xl-execution.xl-run .xl-process {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+  border-radius: 5px;
+  background: none;
+}
+.xl-run .xl-log {
+  border-left: 0;
+  padding: 0;
+  margin: 7px 0 12px;
+  font-size: 12px;
+}
+.xl-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+.xl-run .xl-process + div > .xl-timeline { margin-top: 8px; }
+.xl-timeline .xl-update {
+  color: var(--xl-ink);
+  font-size: 15px;
+  line-height: 1.7;
+  padding-block: 3px;
+}
+.xl-timeline :is(.xl-run-group,.xl-run-item) {
+  display: flex;
+  max-width: 100%;
+  min-height: 30px;
+  gap: 7px;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 5px;
+}
+.xl-timeline .xl-run-group { color: var(--xl-quiet); }
+.xl-run-label {
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  min-width: 0;
+}
+.xl-run-group .xl-run-label { white-space: normal; }
+.xl-timeline :is(.xl-run-group,.xl-run-item) > svg { flex: none; }
+.xl-timeline button[aria-expanded] > svg:last-child { margin-left: -3px; transition: transform .15s, opacity .15s; }
+.xl-timeline button[aria-expanded=true] > svg:last-child { transform: rotate(90deg); }
+.xl-chat .xl-run button:is(.xl-process,.xl-run-group,.xl-run-item):is(:hover,:focus-visible,[aria-expanded=true]) {
+  color: var(--xl-ink);
+}
+.xl-run-list {
+  margin: 3px 0 2px 7px;
+  border-left: 1px solid var(--xl-line);
+  padding-left: 15px;
+}
+.xl-run-list .xl-run-item { min-height: 33px; }
+.xl-run-item + .xl-run-item { margin-top: 0; }
+.xl-run-error { color: var(--xl-danger); flex: none; font-size: 13px; }
+.xl-tool-result {
+  background: var(--xl-soft);
+  border: 1px solid var(--xl-stroke);
+  border-radius: 10px;
+  margin: 5px 0;
+  padding: 0 8px;
+  color: var(--xl-dim);
+  font-size: 13px;
+  overflow: hidden;
+}
+.xl-tool-result :is(header,footer) {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.xl-tool-result header > span { margin-right: auto; }
+.xl-tool-result footer > span:last-child { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+.xl-chat .xl-tool-result .xl-action { margin-inline: -4px; padding: 5px 6px; }
+.xl-chat .xl-tool-result .xl-action:hover { background: var(--xl-active); }
+.xl-tool-result pre {
+  font: 12px/1.7 var(--xl-mono);
+  color: var(--xl-dim);
+  direction: ltr;
+  text-align: left;
+  overflow: auto;
+  tab-size: 4;
+  padding: 4px 0;
+  border-radius: 3px;
+}
+.xl-tool-result .xl-run-command {
+  max-height: min(calc(6lh + 8px), 24dvh);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.xl-tool-result .xl-run-output { max-height: min(calc(8lh + 8px), 30dvh); white-space: pre; }
+.xl-tool-result .xl-run-command + .xl-run-output { padding-top: 6px; margin-top: 2px; }
+.xl-run-images { display: flex; gap: 5px; flex-wrap: wrap; padding-block: 3px; }
+.xl-timeline .xl-run-image {
+  display: grid;
+  align-items: center;
+  width: min(144px, calc(50% - 3px));
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--xl-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--xl-soft);
+  font-size: 12px;
+}
+.xl-timeline button.xl-run-image { cursor: zoom-in; }
+.xl-run-image img { width: 100%; height: 100%; min-height: 0; min-width: 0; object-fit: contain; }
+.xl-run-image span { padding: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  .xl-timeline button[aria-expanded=false]:not(:hover,:focus-visible) > svg:last-child { opacity: 0; }
+}
+@media (pointer: coarse) {
+  .xl-chat .xl-run button:is(.xl-process,.xl-run-group,.xl-run-item) { min-height: 39px; }
+}
+@container xl-main (max-width: 475px) {
+  .xl-run-list { margin-left: 5px; padding-left: 10px; }
+  .xl-timeline .xl-run-item { font-size: 13px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xl-timeline > *, .xl-run-list > *, .xl-tool-result { animation: xl-up .16s var(--xl-ease); }
+}

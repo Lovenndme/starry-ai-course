@@ -1,0 +1,19 @@
+.xl-photo-viewport {
+  width: min(95vw, 1120px);
+  overflow: hidden;
+  user-select: none;
+  cursor: grab;
+}
+.xl-photo-viewport:active { cursor: grabbing; }
+.xl-photo-track {
+  display: flex;
+  touch-action: pan-y pinch-zoom;
+}
+.xl-photo-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+.xl-photo-dialog .xl-photo-slide img { max-width: 100%; }

@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { lstat, mkdir, open, opendir, realpath, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, open, opendir, readdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
 
 // Chat file transfers are narrower than Codex's filesystem permissions. Never
@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 const types = new Set(('html htm svg css js ts jsx tsx mjs cjs py java c cpp h go rs json xml yaml yml ' +
   'md txt csv tsv sql log pdf docx xlsx pptx zip png webp jpg jpeg gif mp4 wav mp3').split(' '));
 const maxTransfer = 24 * 1024 * 1024;
-const validName = name => typeof name === 'string' && name.length > 0 && name.length <= 160 &&
+export const validName = name => typeof name === 'string' && name.length > 0 && name.length <= 160 &&
   !/^[. ]|[. ]$|[<>:"/\\|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name) &&
   !/^(?:con|prn|aux|nul|com\d|lpt\d)\./i.test(name) && types.has(path.extname(name).slice(1).toLowerCase());
 
@@ -19,12 +19,12 @@ export function workspaceFor(config, sessionId) {
 
 // Only remove a gateway-owned, direct child of the default work folder.
 // An explicit project folder can contain unrelated files. Never remove it.
-export async function removeWorkspace(config, sessionId) {
+async function ownedDirectory(config, sessionId) {
   if (config.sharedWorkspace) return;
   const target = path.resolve(workspaceFor(config, sessionId));
   const owned = path.resolve(config.dir, 'work', sessionId);
   if (path.relative(owned, target)) return;
-  const info = await lstat(target).catch(error => {
+  const info = await lstat(target, { bigint: true }).catch(error => {
     if (error.code !== 'ENOENT') throw error;
   });
   if (!info) return;
@@ -32,7 +32,37 @@ export async function removeWorkspace(config, sessionId) {
   const canonical = await realpath(target);
   if (info.isSymbolicLink() || !info.isDirectory() ||
       path.relative(path.join(base, 'work', sessionId), canonical)) throw Error('workspace');
-  await rm(canonical, { recursive: true, force: true, maxRetries: 2 });
+  return { canonical, identity: [info.dev, info.ino, info.birthtimeNs].join(':') };
+}
+
+export async function removeWorkspace(config, sessionId) {
+  const owned = await ownedDirectory(config, sessionId);
+  if (!owned) return;
+  const { canonical, identity } = owned;
+  const options = { recursive: true, force: true, maxRetries: 2 };
+  try {
+    await rm(canonical, options);
+  } catch (error) {
+    // On Windows a stdio MCP can keep its cwd open for a minute after
+    // thread/unsubscribe. Node may fail before removing even the first file.
+    if (error.code !== 'EBUSY' || error.syscall !== 'rmdir' || error.path !== canonical ||
+        (await ownedDirectory(config, sessionId))?.identity !== identity) throw error;
+    for await (const entry of await opendir(canonical)) {
+      await rm(path.join(canonical, entry.name), options);
+    }
+    if ((await readdir(canonical)).length) throw error;
+    return identity;
+  }
+}
+
+// Retry only the final non-recursive rmdir, including after a gateway restart.
+// Never delete new content or a different directory that replaced the old one.
+export async function finishEmptyDirectory(config, sessionId, identity) {
+  const owned = await ownedDirectory(config, sessionId);
+  if (!owned || owned.identity !== identity) return;
+  await rmdir(owned.canonical).catch(error => {
+    if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error;
+  });
 }
 
 async function ensureFolder(root, ...segments) {
@@ -65,6 +95,15 @@ export async function placeUpload(cwd, name, bytes) {
   return ['inputs', key, name].join('/');
 }
 
+export async function undoUpload(cwd, relativePath) {
+  const parts = relativePath.split('/');
+  if (parts.length !== 3 || parts[0] !== 'inputs' || !/^[a-f0-9]{20}$/.test(parts[1]) || !validName(parts[2])) return;
+  const target = path.resolve(cwd, ...parts);
+  if (path.relative(target, await realpath(target))) return;
+  await unlink(target);
+  await rmdir(path.dirname(target));
+}
+
 async function inventory(cwd, shared) {
   const files = new Map();
   for (const sub of (shared ? ['outputs'] : ['outputs', ''])) {
@@ -84,15 +123,38 @@ async function inventory(cwd, shared) {
   return files;
 }
 
+// Only an explicit continuation can redeliver an unchanged file. Resolve
+// local links against the previous draft records, never against a user path.
+export async function linkedDrafts(text, source, load) {
+  const verified = new Map();
+  if (!source || !text.includes(']')) return verified;
+  const { marked } = await import('marked');
+  const drafts = source.media.filter(f => f.kind === 'file' && f.draft && f.relativePath);
+  marked.walkTokens(marked.lexer(text, { silent: true }), token => {
+    if (token.type !== 'link') return;
+    let target;
+    try { target = decodeURIComponent(token.href).replaceAll('\\','/'); } catch { return; }
+    if (/^(?:[a-z][\w+.-]+:|\/\/)/i.test(target) && !/^(?:[a-z]:\/|sandbox:\/|file:\/\/\/)/i.test(target)) return;
+    target = target.replace(/#L\d+.*$|:\d+(?::\d+)?$/i, '').replace(/^\.\//, '');
+    const file = drafts.find(f => target === f.relativePath) ||
+      drafts.filter(f => target.endsWith('/' + f.relativePath)).sort((a,b) => b.relativePath.length - a.relativePath.length)[0];
+    if (file) verified.set(file.relativePath, () => load(file));
+  });
+  return verified;
+}
+
 export async function trackWorkspace(root, shared = false) {
   await ensureFolder(root, 'outputs');
   const cwd = await realpath(root);
   const before = await inventory(cwd, shared);
-  return async (save, signal) => {
+  return async (save, signal, linked) => {
     const after = await inventory(cwd, shared);
     let count = 0, total = 0, omitted = 0;
     for (const [key, info] of after) {
-      if (JSON.stringify(before.get(key)) === JSON.stringify(info)) continue;
+      const relativePath = key.split(path.sep).join('/');
+      const unchanged = JSON.stringify(before.get(key)) === JSON.stringify(info);
+      const original = unchanged && linked?.get(relativePath);
+      if (unchanged && !original) continue;
       signal.throwIfAborted();
       if (count >= 12 || total + info.size > maxTransfer) { omitted++; continue; }
       const file = path.join(cwd, key);
@@ -108,7 +170,11 @@ export async function trackWorkspace(root, shared = false) {
         } finally { await handle.close(); }
       })().catch(() => null);
       if (!bytes) { omitted++; continue; }
-      await save(bytes, 'file', path.basename(key), { relativePath: key.split(path.sep).join('/') });
+      if (original) {
+        const draft = await original().catch(() => null);
+        if (!draft || !bytes.equals(draft.bytes)) { omitted++; continue; }
+      }
+      await save(bytes, 'file', path.basename(key), { relativePath });
       count++;
       total += bytes.length;
     }

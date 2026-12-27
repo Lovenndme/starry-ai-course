@@ -11,6 +11,17 @@ export interface Media {
   height: number;
 }
 
+export type Profile = { model: string; effort: string; provider?: 'openai' | 'deepseek' };
+export type ModelChoice = { model: string; efforts: string[]; provider?: 'openai' | 'deepseek' };
+export type Change = { title?: string; pinned?: boolean; archived?: boolean };
+export type Queued = { id: string; text: string };
+export type Progress = string | { kind: 'update'; id?: string; text: string } |
+  { kind: 'tool'; id?: string; label: string; detail: string; failed: boolean; duration: number;
+    running?: boolean; command?: string; output?: string; exitCode?: number; truncated?: boolean; image?: Media; count?: number };
+export type PlanStep = { step: string; status: 'pending' | 'inProgress' | 'completed' };
+export type Usage = { used: number; window: number };
+export type Followup = { title: string; options: string[] };
+
 export interface Message {
   id: string;
   role: 'user' | 'assistant';
@@ -18,10 +29,17 @@ export interface Message {
   media: Media[];
   status?: 'running' | 'interrupted' | 'completed' | 'failed';
   note?: string;
-  progress?: string[];
+  /** Live text from providers that don't classify commentary until their next action. */
+  preview?: string;
+  progress?: Progress[];
+  steps?: PlanStep[];
+  proposal?: string;
+  draftFrom?: string;
+  usage?: Usage;
+  questions?: Followup[];
   startedAt?: number;
   durationMs?: number;
-  runtime?: { model: string; effort?: string; sandbox: string; reviewer: string; rerouted?: boolean };
+  runtime?: { model: string; effort?: string; sandbox: string; reviewer: string; rerouted?: boolean; plan?: boolean };
   additions?: { id: string; text: string }[];
 }
 
@@ -34,6 +52,10 @@ export interface Chat {
   status?: string;
   permission?: PermissionMode;
   approvals?: Approval[];
+  profile?: Profile;
+  pinned?: number;
+  archived?: number;
+  queue?: Queued[];
 }
 
 export interface Approval {
@@ -50,20 +72,29 @@ export interface HistoryItem {
   title: string;
   updated: number;
   running: number;
+  pinned?: number;
+  archived?: number;
 }
 
 export interface Session extends Chat {
   history: HistoryItem[];
   video: boolean;
+  models: ModelChoice[];
 }
 
-export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean };
-type Attachment = { dataUrl: string; filename?: string } | { mediaName: string };
-export type Turn = { sessionId: string; requestId: string; text?: string; attachments?: Attachment[] };
+export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
+type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
+export type Turn = { sessionId: string; requestId: string; text?: string; attachments?: Attachment[]; plan?: boolean;
+  profile?: Profile; permission?: PermissionMode; resume?: boolean; continueDraft?: string };
 export type ChatEvent =
   | { type: 'snapshot' | 'done'; data: Chat }
-  | { type: 'status' | 'delta' | 'approvalClosed'; data: string }
-  | { type: 'progress'; data: string }
+  | { type: 'status' | 'delta' | 'previewDelta' | 'approvalClosed' | 'proposalDelta' | 'proposal'; data: string }
+  | { type: 'progress'; data: Progress }
+  | { type: 'usage'; data: Usage }
+  | { type: 'questions'; data: Followup[] }
+  | { type: 'steps'; data: PlanStep[] }
+  | { type: 'queue'; data: Queued[] }
+  | { type: 'metadata'; data: HistoryItem }
   | { type: 'runtime'; data: NonNullable<Message['runtime']> }
   | { type: 'canSteer'; data: boolean }
   | { type: 'media'; data: Media }
@@ -97,14 +128,20 @@ async function post(route: string, data: unknown, signal?: AbortSignal) {
   return result;
 }
 
-export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode): Promise<Session> {
-  const response = await post('sessions', { sessionId, new: fresh, ...(permission ? { permission } : {}) });
+export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode, profile?: Profile): Promise<Session> {
+  const response = await post('sessions', { sessionId, new: fresh, permission, profile });
   const session = await response.json().catch(() => null);
   if (!session?.sessionId) throw new ChatError('首页小蓝服务尚未连接。');
   return session;
 }
 
 export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
+export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>
+  (await post('organize', { sessionId, change })).json();
+export const findSessions = async (query: string, signal: AbortSignal): Promise<HistoryItem[]> =>
+  (await post('history', { query: query.trim().slice(0, 100) }, signal)).json();
+export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
+  (await post('queue', { sessionId, id, requestId, text })).json();
 export const interrupt = async (turn: Turn) => { await post('interrupt', { sessionId: turn.sessionId, requestId: turn.requestId }); };
 export const steerTurn = async (turn: Turn, text: string) => { await post('steer', { ...turn, text, id: requestId() }); };
 export const approve = async (sessionId: string, approvalId: string, decision: 'accept' | 'decline', answers?: string[]) =>

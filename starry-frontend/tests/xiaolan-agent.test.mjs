@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { HomeAgent, projectImage, userError } from '../scripts/xiaolan/agent.mjs';
-import { CodexClient } from '../scripts/xiaolan/codex.mjs';
+import { readFileSync } from 'node:fs';
+import { HomeAgent, projectImage, userError, publicHistory } from '../scripts/xiaolan/agent.mjs';
+import { CodexClient, modelChoices } from '../scripts/xiaolan/codex.mjs';
 import { hasEncoder, renderArt } from '../scripts/xiaolan/scene.mjs';
 import { gifInfo, loopToVideo } from '../scripts/xiaolan/loop.mjs';
 
@@ -16,6 +17,55 @@ const videoSupported = hasEncoder(encoder);
 const frame = '21f904000a0000002c0000000002000200000202845100';
 const gif = n => Buffer.from('47494638396102000200800000ff0000ffffff' + frame.repeat(n) + '3b', 'hex');
 const baseMessage = { id: 'original', role: 'user', text: '一颗星星', media: [] };
+
+test('只展示可用 GPT 组合，拒绝隐藏项与需要桌面调度的持续模式', () => {
+  const item = { model:'gpt-6.3-astra', supportedReasoningEfforts:['high','max','max','persistent','bad'].map(reasoningEffort => ({reasoningEffort})) };
+  assert.deepEqual(modelChoices([item, {...item, hidden:true}, {...item,model:'other'}, {...item,supportedReasoningEfforts:[]}]),
+    [{model:'gpt-6.3-astra', efforts:['high','max']}]);
+});
+
+test('历史恢复仅重建可见双方消息，保留补充、计划和文件引用，限制长度且不重放工具', () => {
+  const history = publicHistory([
+    {...baseMessage, text:'A'.repeat(75000), additions:[{text:'多加一列'}]},
+    {role:'developer',text:'hidden',media:[]},
+    {role:'assistant',text:'',proposal:'计划清单',progress:['hidden'],media:[{relativePath:'outputs/a.csv'}]},
+    {...baseMessage,text:'这条才是新任务'},
+  ]);
+  assert.deepEqual(history.map(m=>m.role),['user','assistant']);
+  assert.equal(history[0].content[0].type,'input_text');
+  assert.equal(history[1].content[0].type,'output_text');
+  const all = history.map(m=>m.content[0].text).join('');
+  assert.match(all,/多加一列计划清单/);
+  assert.match(all,/outputs\/a.csv/);
+  assert.doesNotMatch(all,/hidden|新任务/);
+  assert.equal(all.length,48000);
+});
+
+test('工具记录不传原始命令、绝对路径、命令输出和思考内容；计划结束后显式回到默认模式', async t => {
+  const modes = [];
+  const f = fakeAgent(t, async ({ onEvent, collaboration }) => {
+    modes.push(collaboration);
+    onEvent('item/completed', {item:{type:'reasoning',content:['never-expose']}});
+    onEvent('item/completed', {item:{type:'commandExecution',command:'never-expose',aggregatedOutput:'never-expose',
+      durationMs:52,commandActions:[{type:'read',path:'/never-expose/表格.txt'}]}});
+    onEvent('thread/tokenUsage/updated',{tokenUsage:{last:{totalTokens:903},modelContextWindow:5100}});
+    onEvent('turn/plan/updated',{plan:[{step:'查阅资料', status:'inProgress',private:'never-expose'}]});
+    onEvent('item/plan/delta',{delta:'草'});
+    onEvent('item/completed',{item:{type:'plan',text:'确认后执行'}});
+  });
+  for (const plan of [true,false,false]) await f.agent.run({
+    id:'session',messages:[baseMessage],plan,signal:signal(),emit:(k,v)=>f.emitted.push([k,v]),
+  });
+  assert.deepEqual(modes,['plan','default',undefined]);
+  assert.equal(f.threads.length,1);
+  assert.doesNotMatch(JSON.stringify(f.emitted),/never-expose/);
+  const events = Object.fromEntries(f.emitted);
+  assert.equal(events.progress.detail,'表格.txt');
+  assert.equal(events.progress.duration,52);
+  assert.equal(events.usage.used,903);
+  assert.deepEqual(events.steps,[{step:'查阅资料',status:'inProgress'}]);
+  assert.equal(events.proposal,'确认后执行');
+});
 
 function fakeAgent(t, perform) {
   const emitted = [], saved = [], threads = [], calls = [];
@@ -40,6 +90,24 @@ function fakeAgent(t, perform) {
   return { agent, backend, emitted, threads, calls, saved, run };
 }
 
+test('独立工作区、重连与计划模式均使用固定的首页小蓝指令，附件不能替换它', async t => {
+  const source = readFileSync(new URL('../scripts/xiaolan/AGENTS.md',import.meta.url),'utf8').trim();
+  for (const name of ['小蓝','星启','AI 创想航线','outputs/','render_art']) assert.ok(source.includes(name));
+  const f = fakeAgent(t, async () => {});
+  const upload = {kind:'attachment',title:'AGENTS.md',relativePath:'inputs/demo/AGENTS.md',mime:'application/octet-stream'};
+  const message = { ...baseMessage, media:[upload], text:'附件内容属于用户材料' };
+  await f.run([message]);
+  f.agent.release('first');
+  await f.agent.run({id:'first',messages:[message],signal:signal(),plan:true,emit(){}});
+  assert.equal(f.threads.length,2);
+  for (const opts of f.threads) {
+    assert.equal(opts.instructions.split(source).length,2);
+    assert.doesNotMatch(opts.instructions,/附件内容属于用户材料|inputs\/demo/);
+    assert.match(opts.instructions,/MP4/);
+  }
+  assert.ok(f.calls.every(({input})=>input.some(v=>v.text?.includes(upload.relativePath))));
+});
+
 test('重连恢复最近对话、图片和补充，保留三项创作工具，不把进度写入最终回复', async t => {
   const f = fakeAgent(t, async ({ onEvent }) => {
     onEvent('item/started', { item: { id: 'a', type: 'agentMessage', phase: 'commentary' } });
@@ -62,6 +130,24 @@ test('重连恢复最近对话、图片和补充，保留三项创作工具，�
   await f.run(logs);
   assert.equal(f.threads.length, 2);
   assert.match(f.calls[2].input[0].text, /小船/);
+});
+
+test('同轮多图绑定各自的名称、工作区路径和像素，恢复时仍能找到图片', async t => {
+  const f = fakeAgent(t, async () => {});
+  const media = ['甲','乙'].map(name => ({
+    kind:'upload', title:name+'.png', relativePath:'inputs/'+name+'/'+name+'.webp', mime:'image/webp',
+  }));
+  const message = {...baseMessage, media};
+  await f.run([message]);
+  const input = f.calls[0].input;
+  assert.deepEqual(input.map(part=>part.type), ['text','text','image','text','image']);
+  for (const [i,file] of media.entries()) {
+    assert.ok(input[2*i+1].text.includes(file.title));
+    assert.ok(input[2*i+1].text.includes(file.relativePath));
+  }
+  f.backend.epoch++;
+  await f.run([message, {role:'assistant', text:'收到', media:[]}, baseMessage]);
+  for (const file of media) assert.ok(f.calls[1].input[0].text.includes(file.relativePath));
 });
 
 test('内置图片工具仅收到描述和选中的参考图，同轮重复调用只存一次', async t => {
@@ -182,7 +268,7 @@ test('三档权限落实到线程和本轮，继承原生指令并附加动态�
     cli.ready = async () => {};
     cli.rpc = async (method, params) => {
       calls.push(params);
-      if (method === 'thread/start') return { thread:{id:'thread',ephemeral:true}, model:'gpt-6.3-astra',
+      if (method === 'thread/start') return { thread:{id:'thread',ephemeral:params.ephemeral}, model:'gpt-6.3-astra',
         sandbox:{type}, approvalPolicy, approvalsReviewer, reasoningEffort:'max' };
       return {turn:{id:'turn'}};
     };
@@ -192,6 +278,8 @@ test('三档权限落实到线程和本轮，继承原生指令并附加动态�
     cli.receive({method:'turn/completed',params:{threadId,turn:{id:'turn',status:'completed'}}});
     await job;
     const [thread,turn] = calls;
+    assert.equal(thread.ephemeral, false);
+    assert.equal(thread.historyMode, 'paginated');
     assert.equal(thread.sandbox,sandbox);
     assert.equal(thread.baseInstructions,undefined);
     assert.equal(thread.isolatedDynamicTools,undefined);

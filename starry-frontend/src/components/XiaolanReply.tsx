@@ -1,9 +1,32 @@
-import { Fragment, memo, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { toast } from 'sonner';
 import { marked, type Token, type Tokens } from 'marked';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media } from '../lib/xiaolan';
+import { canInspect } from './XiaolanFiles';
 
 const marks = {
+  panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,
+  files: <><path d="M7 5a2 2 0 0 1 2-2h5l5 5v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM14 3v5h5"/><path d="M3 7v11a4 4 0 0 0 4 4h8"/></>,
+  plus: <path d="M5 12h14M12 5v14"/>,
+  search: <><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></>,
+  archive: <><rect x="3" y="4" width="18" height="4.5" rx="1.5"/><path d="M4.5 9v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9M10 13h4"/></>,
+  restore: <><path d="M20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5M12 15V3m-5 5 5-5 5 5"/></>,
+  more: <path d="M5.25 12h.1M11.95 12h.1M18.65 12h.1" strokeWidth="3.2"/>,
+  pin: <path d="M15 3l6 6-3.5.8-4.2 4.1-.3 4.4-7.4-7.4 4.4-.3L14.2 6zM9.3 14.7 3.5 20.5"/>,
+  unpin: <path d="M3 3l18 18M11.8 8.3 14.2 6l.8-3 6 6-3.5.8-2.5 2.5m-2 2-.2 4-7.2-7.4 4.4-.3M9.3 14.7 3.5 20.5"/>,
+  edit: <path d="m15 5 4 4M4 20l4.6-1L20.2 7.5a2.6 2.6 0 0 0-3.7-3.7L5 15.4z"/>,
+  plan: <><path d="M10 6h10M10 12h10M10 18h10M3 6l1.5 1.4L7 4.7M3 12l1.5 1.4L7 10.7"/><circle cx="5" cy="18" r="1.5"/></>,
+  terminal: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m5 0h4"/></>,
+  globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5.2 5.5 5.2 12.5 0 18-5.2-5.5-5.2-12.5 0-18Z"/></>,
+  arrowDown: <path d="M12 4v16m-7-7 7 7 7-7"/>,
+  queue: <path d="M4 6h13M4 12h9M4 18h6M18 11v9m-4.5-4.5L18 20l4.5-4.5"/>,
+  steer: <path d="M5 19v-3a7 7 0 0 1 7-7h7m-5-5 5 5-5 5"/>,
+  code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>,
+  settings: <path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0m5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/>,
+  warning: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></>,
+  wrap: <path d="M4 6h16M4 11h12a3 3 0 0 1 0 6h-4m2-2-2 2 2 2M4 17h3"/>,
+  slash: <><rect x="3" y="3" width="18" height="18" rx="5"/><path d="m14 7-4 10"/></>,
   shield: <><path d="M12 3 3.8 6v5c0 5.4 4.3 8.8 8.2 10.5 3.9-1.7 8.2-5.1 8.2-10.5V6Z"/><path d="m8.5 12 2.2 2.2 4.9-5"/></>,
   file: <><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Z"/><path d="M13 3v6h6m-10 4h6m-6 4h4"/></>,
   attach: <path d="m21 11-9.6 9.5a6 6 0 0 1-8.5-8.4l9.8-9.6A4 4 0 1 1 18.4 8l-9.8 9.7A2 2 0 0 1 5.8 15l9.1-9"/>,
@@ -20,7 +43,7 @@ const marks = {
 };
 
 export function ChatIcon({ name, size = 19 }: { name: keyof typeof marks; size?: number }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>;
+  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>;
 }
 
 export function CopyButton({ value, label = '复制回复' }: { value: string; label?: string }) {
@@ -31,14 +54,68 @@ export function CopyButton({ value, label = '复制回复' }: { value: string; l
     return () => window.clearTimeout(timer);
   }, [notice]);
   async function copy() {
-    try { await navigator.clipboard.writeText(value); setNotice('已复制'); }
-    catch { setNotice('请选中文字复制'); }
+    try {
+      await navigator.clipboard.writeText(value);
+      setNotice('已复制');
+      toast.success('已复制到剪贴板', { id: 'xiaolan-copy' });
+    } catch {
+      setNotice('请选中文字复制');
+      toast.error('复制失败，请选中文字复制', { id: 'xiaolan-copy' });
+    }
   }
-  return <button className="xl-action" onClick={copy} aria-label={label} title={label}>
+  return <button type="button" className="xl-action" onClick={copy} aria-label={label} title={label}>
     {notice === '已复制' ? <Icon name="tick" size={15}/> : <ChatIcon name="copy" size={15}/>}
     {notice && <span role="status">{notice}</span>}
   </button>;
 }
+
+// Token colouring is decorative only. Emit plain React text between spans,
+// keep the exact source for copy, and bound the cost during streaming.
+const keywords = new Set(('as async await break case catch class const continue def default delete do elif else export extends finally ' +
+  'for from function if import in instanceof interface is lambda let new of pass raise return static struct switch throw try type var while with yield').split(' '));
+const literals = new Set(['true','false','null','undefined','True','False','None']);
+function codeText(value: string, language: string) {
+  if (value.length > 24000 || !/^(?:[mc]?js|jsx?|tsx?|javascript|typescript|json|py(?:thon)?|html?|xml|svg|css|c|cpp|java|go|rs|rust)$/.test(language)) return value;
+  const html = /^(?:html?|xml|svg)$/.test(language);
+  const python = /^py/.test(language);
+  // Avoid a literal HTML comment opener in the course's inline script bundle.
+  const pattern = html
+    ? /<!-{2}[\s\S]*?-->|<\/?[\w:-]+|"[^"]*"|'[^']*'|\b[\w:-]{1,80}(?==)/g
+    : python
+      ? /#[^\n]*|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\b(?:\d+(?:\.\d+)?|[a-z_]\w*)\b/gi
+      : /\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|\x60(?:[^\x60\\]|\\.)*\x60|\b(?:\d+(?:\.\d+)?|[a-z_]\w*)\b/gi;
+  const parts: ReactNode[] = [];
+  let start = 0;
+  for (const match of value.matchAll(pattern)) {
+    const token = match[0];
+    const kind = /^(?:<!-{2}|\/\/|\/\*|#)/.test(token) ? 'comment'
+      : /^["'\x60]/.test(token) ? 'string'
+      : html ? token.startsWith('<') ? 'keyword' : 'name'
+      : keywords.has(token) ? 'keyword'
+      : literals.has(token) || /^\d/.test(token) ? 'literal'
+      : value[match.index + token.length] === '(' ? 'name' : '';
+    if (!kind) continue;
+    if (parts.length > 1400) return value;
+    if (start < match.index) parts.push(value.slice(start, match.index));
+    parts.push(<span key={match.index} className={'xl-token-' + kind}>{token}</span>);
+    start = match.index + token.length;
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+const Code = memo(function Code({ value, language }: { value: string; language?: string }) {
+  const [wrap, setWrap] = useState(false);
+  const name = language?.trim().split(/\s+/)[0]?.slice(0, 32) || '代码';
+  const colored = useMemo(() => codeText(value, name.toLowerCase()), [value, name]);
+  return <div className={'xl-code' + (wrap ? ' is-wrapped' : '')}>
+    <div><span>{name}</span>
+      <button type="button" className="xl-action" title="自动换行" aria-label="自动换行" aria-pressed={wrap}
+        onClick={() => setWrap(!wrap)}><ChatIcon name="wrap" size={16}/></button>
+      <CopyButton value={value} label="复制代码"/></div>
+    <pre tabIndex={0} aria-label={name + ' 代码'}><code>{colored}</code></pre>
+  </div>;
+});
 
 // The model supplies text only. Never inject raw HTML or load arbitrary Markdown images.
 function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, depth = 0): ReactNode {
@@ -47,6 +124,14 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
   return tokens.map((t, i) => {
     switch (t.type) {
       case 'space': case 'def': return null;
+      case 'html': {
+        // Keep literal tags as text. Standalone style/script blocks and comments
+        // are document metadata, including incomplete blocks during streaming.
+        if (/^\s*<!-{2}/.test(t.raw)) return t.raw.replace(/^\s*<!-{2}[\s\S]*?(?:-->|$)/, '') || null;
+        if (t.block && /^\s*<(?:style|script)(?=[\s>])/i.test(t.raw))
+          return t.raw.replace(/^\s*<(style|script)\b[\s\S]*?(?:<\/\1\s*>|$)/i, '') || null;
+        return t.raw;
+      }
       case 'br': return <br key={i}/>;
       case 'hr': return <hr key={i}/>;
       case 'heading': return <h3 key={i}>{parts(t.tokens)}</h3>;
@@ -62,25 +147,26 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
           <li key={k}>{li.task ? li.checked ? '☑ ' : '☐ ' : ''}{parts(li.tokens)}</li>)}</List>;
       }
       case 'table': return <div key={i} className="xl-table"><table>
-        <thead><tr>{t.header.map((c: Tokens.TableCell, k: number) => <th key={k}>{parts(c.tokens)}</th>)}</tr></thead>
-        <tbody>{t.rows.map((r: Tokens.TableCell[], j: number) => <tr key={j}>{r.map((c, k) => <td key={k}>{parts(c.tokens)}</td>)}</tr>)}</tbody>
+        <thead><tr>{t.header.map((c: Tokens.TableCell, k: number) => <th key={k} scope="col" style={{ textAlign: c.align || undefined }}>{parts(c.tokens)}</th>)}</tr></thead>
+        <tbody>{t.rows.map((r: Tokens.TableCell[], j: number) => <tr key={j}>{r.map((c, k) =>
+          <td key={k} style={{ textAlign: c.align || undefined }}>{parts(c.tokens)}</td>)}</tr>)}</tbody>
       </table></div>;
       case 'link': {
         if (/^https?:\/\//i.test(t.href)) return <a key={i} href={t.href} target="_blank" rel="noopener noreferrer nofollow">{parts(t.tokens)}</a>;
         // Resolve local links exclusively against this message's saved files.
         let target = t.href;
         try { target = decodeURIComponent(target); } catch { /* display malformed links as text */ }
-        const file = files.find(f => f.kind === 'file' && f.title === target.replaceAll('\\','/').split('/').pop());
+        target = target.replaceAll('\\','/').replace(/#L\d+.*$|:\d+(?::\d+)?$/i, '');
+        const file = files.find(f => f.kind === 'file' && f.relativePath && (target === f.relativePath || target.endsWith('/' + f.relativePath))) ||
+          files.find(f => f.kind === 'file' && f.title === target.split('/').pop());
         if (!file) return <Fragment key={i}>{parts(t.tokens)}</Fragment>;
-        if (!file.draft && /\.html?$/i.test(file.title)) return <button key={i} className="xl-file-link" onClick={() => open(file)}>{parts(t.tokens)}</button>;
+        const download = /^[\s*_~\x60]*(?:下载|download\b)/i.test(t.text);
+        if (canInspect(file) && !download) return <button type="button" key={i} className="xl-file-link" onClick={() => open(file)}>{parts(t.tokens)}</button>;
         return <a key={i} href={mediaUrl(file) + '?download'} download={file.title}>{parts(t.tokens)}</a>;
       }
       case 'image': return t.text;
       case 'codespan': return <code key={i}>{t.text}</code>;
-      case 'code': return <div key={i} className="xl-code">
-        <div><span>{t.lang?.slice(0, 32) || '代码'}</span><CopyButton value={t.text} label="复制代码"/></div>
-        <pre><code>{t.text}</code></pre>
-      </div>;
+      case 'code': return <Code key={i} value={t.text} language={t.lang}/>;
       default: return t.raw;
     }
   });

@@ -1,56 +1,112 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import NumberFlow from '@number-flow/react';
 import { Icon } from '../assets/icons';
-import { mediaUrl, type Approval, type Media, type Message, type PermissionMode } from '../lib/xiaolan';
+import { mediaUrl, type Approval, type Media, type Message, type PermissionMode, type Profile, type ModelChoice } from '../lib/xiaolan';
 import { ChatIcon } from './XiaolanReply';
+import { XiaolanMenu } from './XiaolanMenu';
+import { XiaolanTimeline } from './XiaolanTimeline';
+import { WorkingStar } from './XiaolanStar';
+import { canInspect } from './XiaolanFiles';
 
+export type Selector = 'permission' | 'model' | 'effort';
+type SelectorProps = {
+  disabled: boolean; active: Selector | 'add' | undefined; toggle: (menu?: Selector) => void;
+};
 const modes = [
   { id: 'ask', label: '请求批准', hint: '编辑工作区外的文件或联网时询问我' },
   { id: 'approve', label: '帮我批准', hint: '由 Codex 先审查，需要时再询问我' },
   { id: 'full', label: '完全访问权限', hint: '可访问互联网和运行小蓝的电脑上的文件' },
 ] as const;
-
-export function PermissionMenu({ value, disabled, onSelect }: {
-  value: PermissionMode; disabled: boolean; onSelect: (mode: PermissionMode) => void;
+const effortNames: Record<string, string> = { low: '低', medium: '中', high: '高', xhigh: '极高', max: 'Max', ultra: 'Ultra' };
+const pretty = (model: string) => {
+  if (/^gpt-/i.test(model)) return model.replace(/^gpt-/i, 'GPT-').replace(/-([a-z])([a-z]+)$/i, (_, head, tail) => ' ' + head.toUpperCase() + tail);
+  if (/^deepseek-/i.test(model)) return 'DeepSeek ' + model.slice(9).split('-').map(part => /^[a-z]/i.test(part) ? part[0].toUpperCase() + part.slice(1) : part).join(' ');
+  return model;
+};
+export function PermissionMenu({ value, disabled, onSelect, active, toggle }: SelectorProps & {
+  value: PermissionMode; onSelect: (mode: PermissionMode) => void;
 }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const menuId = useId();
   const current = modes.find(m => m.id === value)!;
-  function close() { setOpen(false); trigger.current?.focus(); }
-  useEffect(() => {
-    if (!open) return;
-    if (disabled) { setOpen(false); return; }
-    const click = (e: Event) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener('pointerdown', click);
-    ref.current?.querySelector<HTMLButtonElement>('[aria-checked=true]')?.focus({ preventScroll: true });
-    return () => document.removeEventListener('pointerdown', click);
-  }, [open, disabled]);
-  return <div ref={ref} className="xl-modes" onBlur={e => {
-    if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false);
-  }} onKeyDown={e => {
-    if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); close(); }
-    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-    e.preventDefault();
-    if (!open) { setOpen(true); return; }
-    const items = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[role=menuitemradio]'));
-    const index = items.indexOf(document.activeElement as HTMLButtonElement);
-    items[e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 :
-      (index + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
-  }}>
+  const open = active === 'permission' && !disabled;
+  return <>
     <button type="button" className="xl-permission" ref={trigger} data-mode={value}
-      aria-label={'权限模式，' + current.label} aria-haspopup="menu" aria-expanded={open}
-      aria-controls={open ? menuId : undefined} disabled={disabled} onClick={() => setOpen(v => !v)}>
-      <ChatIcon name="shield" size={16}/>{current.label}<Icon name="down" size={14}/>
+      aria-label={'权限模式，' + current.label} data-xl-tip={current.hint} aria-haspopup="menu" aria-expanded={open}
+      disabled={disabled} onClick={() => toggle(open ? undefined : 'permission')}
+      onKeyDown={e => { if (e.key.startsWith('Arrow')) { e.preventDefault(); toggle('permission'); } }}>
+      <ChatIcon name="shield" size={16}/><span>{current.label}</span><Icon name="down" size={13}/>
     </button>
-    {open && <div className="xl-mode-list" id={menuId} role="menu" aria-label="权限模式">
-      <div>如何批准小蓝的操作？<a href="https://learn.chatgpt.com/docs/permission-modes" target="_blank" rel="noopener noreferrer">了解更多</a></div>
+    {open && <XiaolanMenu anchor={trigger} label="权限模式" close={() => toggle()} className="xl-mode-list">
+      <div className="xl-menu-head">如何批准小蓝的操作？<a href="https://learn.chatgpt.com/docs/permission-modes" target="_blank" rel="noopener noreferrer">了解更多</a></div>
       {modes.map(m => <button key={m.id} type="button" data-mode={m.id} role="menuitemradio" aria-checked={m.id === value}
-        onClick={() => { close(); if (m.id !== value) onSelect(m.id); }}>
+        onClick={() => { toggle(); if (m.id !== value) onSelect(m.id); else trigger.current?.focus(); }}>
         <span>{m.label}<small>{m.hint}</small></span>
-        {m.id === value && <Icon name="tick" size={18}/>}
+        {m.id === value && <Icon name="tick" size={17}/>}
       </button>)}
-    </div>}
+    </XiaolanMenu>}
+  </>;
+}
+
+export function ProfileMenu({ value, models, disabled, active, toggle, onSelect }: SelectorProps & {
+  value: Profile; models: ModelChoice[]; onSelect: (profile: Profile) => void;
+}) {
+  const modelTrigger = useRef<HTMLButtonElement>(null);
+  const effortTrigger = useRef<HTMLButtonElement>(null);
+  const modelMenuId = useId();
+  const effortMenuId = useId();
+  const model = models.find(m => m.model === value.model && (m.provider || 'openai') === (value.provider || 'openai'));
+  const available = model?.efforts || [];
+  const label = pretty(value.model);
+  const effortLabel = effortNames[value.effort] || value.effort;
+  const modelOpen = !disabled && models.length > 0 && active === 'model';
+  const effortOpen = !disabled && available.length > 0 && active === 'effort';
+  const select = (profile: Profile, trigger: RefObject<HTMLButtonElement | null>) => {
+    toggle();
+    if (profile.model !== value.model || profile.effort !== value.effort ||
+        (profile.provider || 'openai') !== (value.provider || 'openai')) onSelect(profile);
+    else trigger.current?.focus();
+  };
+  const openWithArrow = (kind: 'model' | 'effort') => (e: React.KeyboardEvent) => {
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    toggle(kind);
+  };
+  return <div className="xl-profile-pair" role="group" aria-label="模型和思考强度">
+    <button type="button" className="xl-model" ref={modelTrigger} disabled={disabled || !models.length}
+      aria-label={'模型，' + label} aria-haspopup="menu" aria-expanded={modelOpen}
+      aria-controls={modelOpen ? modelMenuId : undefined} aria-keyshortcuts="Control+Shift+M" data-xl-tip={label + ' (Ctrl+Shift+M)'}
+      onKeyDown={openWithArrow('model')} onClick={() => toggle(modelOpen ? undefined : 'model')}>
+      <span>{label}</span><Icon name="down" size={13}/>
+    </button>
+    {modelOpen && <XiaolanMenu id={modelMenuId} anchor={modelTrigger} label="模型" className="xl-model-list"
+      close={() => toggle()}>
+      <div className="xl-menu-head">模型</div>
+      {models.map(m => {
+        const current = m.model === value.model && (m.provider || 'openai') === (value.provider || 'openai');
+        return <button key={(m.provider || 'openai') + ':' + m.model} className="xl-profile-option" role="menuitemradio"
+          aria-checked={current} title={m.model} type="button" onClick={() => select({
+            model: m.model, provider: m.provider,
+            effort: m.efforts.includes(value.effort) ? value.effort : m.efforts.at(-1)!,
+          }, modelTrigger)}>
+          <span>{pretty(m.model)}</span>
+          {current && <Icon name="tick" size={16}/>}
+        </button>;
+      })}
+    </XiaolanMenu>}
+    <button type="button" className="xl-effort" ref={effortTrigger} disabled={disabled || !available.length}
+      aria-label={'思考强度，' + effortLabel} aria-haspopup="menu" aria-expanded={effortOpen}
+      aria-controls={effortOpen ? effortMenuId : undefined} data-xl-tip="思考强度"
+      onKeyDown={openWithArrow('effort')} onClick={() => toggle(effortOpen ? undefined : 'effort')}>
+      <span>{effortLabel}</span><Icon name="down" size={13}/>
+    </button>
+    {effortOpen && <XiaolanMenu id={effortMenuId} anchor={effortTrigger} label="思考强度" className="xl-effort-list" align="end"
+      close={() => toggle()}>
+      <div className="xl-menu-head">思考强度</div>
+      {available.map(effort => <button key={effort} type="button" role="menuitemradio" aria-checked={effort === value.effort}
+        className={effort === value.effort ? 'is-current' : ''} onClick={() => select({ ...value, effort }, effortTrigger)}>
+        <span>{effortNames[effort] || effort}</span>{effort === value.effort && <Icon name="tick" size={16}/>}
+      </button>)}
+    </XiaolanMenu>}
   </div>;
 }
 
@@ -90,39 +146,102 @@ export function ApprovalBar({ item, decide }: {
   </form>;
 }
 
-export function ExecutionDetails({ message }: { message: Message }) {
-  const { runtime, progress = [], durationMs } = message;
-  if (!runtime && !progress.length) return null;
-  const running = message.status === 'running';
-  const seconds = Math.max(1, Math.round((durationMs || 0) / 1000));
-  const receipt = ['Codex', runtime?.model, runtime?.effort].filter(Boolean).join(' · ');
-  const steps: { label: string; count: number }[] = [];
-  for (const label of progress) {
-    const last = steps.at(-1);
-    if (last?.label === label) last.count++;
-    else steps.push({ label, count: 1 });
-  }
-  return <details className="xl-execution">
-    <summary>{running && progress.length ? progress.at(-1) : receipt + (durationMs ? ' · ' +
-      (seconds < 60 ? seconds + ' 秒' : Math.floor(seconds / 60) + ' 分 ' + seconds % 60 + ' 秒') : '')}</summary>
-    {runtime && <p>{running && progress.length > 0 && receipt + ' · '}{runtime.sandbox === 'dangerFullAccess'
-      ? '完全访问权限' : runtime.reviewer === 'auto_review' ? '帮我批准' : '请求批准'}{runtime.rerouted ? '（已切换模型）' : ''}</p>}
-    {steps.length > 0 && <ol>{steps.map(({ label, count }, i) => <li key={i}>{label}{count > 1 && ' × ' + count}</li>)}</ol>}
-  </details>;
+function elapsed(ms: number) {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  return (seconds >= 60 ? Math.floor(seconds / 60) + ' 分 ' : '') + seconds % 60 + ' 秒';
 }
 
-export const canPreview = (file: Media) => file.kind === 'file' && !file.draft && /\.html?$/i.test(file.title);
+function Timer({ startedAt }: { startedAt: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, []);
+  const seconds = Math.floor((now - startedAt) / 1000);
+  return seconds >= 1 ? <time aria-label={elapsed(now - startedAt)} dateTime={'PT' + seconds + 'S'}>
+    {seconds >= 60 && <><NumberFlow value={Math.floor(seconds / 60)} aria-hidden="true"/> 分 </>}
+    <NumberFlow value={seconds % 60} digits={{ 1: { max: 5 } }} trend={1} aria-hidden="true"/> 秒
+  </time> : null;
+}
+
+export function ExecutionDetails({ message, status, onPreview }: {
+  message: Message; status?: string; onPreview?: (file: Media) => void;
+}) {
+  const { runtime, progress = [], durationMs, steps, usage } = message;
+  const running = message.status === 'running';
+  // The first final-answer token closes the live view, even if the receipt was open.
+  // Reopening it while the answer streams must survive subsequent tokens and completion.
+  const live = running && !message.text;
+  const panel = live ? 'receipt' : 'history';
+  const [expanded, setExpanded] = useState<typeof panel>();
+  const open = expanded === panel;
+  const detailsId = useId();
+  const toggle = useRef<HTMLButtonElement>(null);
+  const reader = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (live) return;
+    // A final answer removes the live rows. Keep keyboard users on the
+    // disclosure, but never take focus from someone editing the next prompt.
+    if (reader.current && !reader.current.isConnected && document.activeElement === document.body) {
+      toggle.current?.focus({ preventScroll: true });
+    }
+    reader.current = null;
+  }, [live]);
+  if (!runtime && !progress.length && !running && !steps?.length && !usage) return null;
+  const receipt = ['Codex', runtime?.model, runtime?.effort].filter(Boolean).join(' · ');
+  const time = durationMs ? elapsed(durationMs) : '';
+  const timeline = <>
+    {(progress.length > 0 || (live && message.preview)) &&
+      <XiaolanTimeline progress={progress} running={running} preview={live ? message.preview : undefined} onPreview={onPreview}/>}
+    {!!steps?.length && <ol className="xl-steps" aria-label="执行计划">
+      {steps.map((step, i) => <li key={i} data-status={step.status}>
+        {step.status === 'completed' ? <Icon name="tick" size={15}/> : <i className={step.status === 'inProgress' ? 'xl-spinner' : ''}/>}
+        {step.step}
+      </li>)}
+    </ol>}
+  </>;
+  const caption = running
+    ? <><WorkingStar/><span role="status">{status || '正在思考'}</span>{message.startedAt && <Timer startedAt={message.startedAt}/>}</>
+    : <span>{time ? '已用时 ' + time : '工作过程'}{runtime?.rerouted && ' · 已切换模型'}</span>;
+  return <div className="xl-execution xl-run" onFocus={e => { if (live) reader.current = e.target; }}
+    onBlur={e => { if (e.relatedTarget) reader.current = null; }} onKeyDown={e => {
+    if (!open || e.key !== 'Escape' || e.nativeEvent.isComposing) return;
+    e.preventDefault(); e.stopPropagation(); setExpanded(undefined); toggle.current?.focus();
+  }}>
+    {live && timeline}
+    {runtime || usage || (!live && (progress.length > 0 || !!steps?.length))
+      ? <button ref={toggle} type="button" className="xl-process" aria-expanded={open} aria-controls={open ? detailsId : undefined}
+        title={live ? '查看运行信息' : '查看工作过程'} onClick={() => setExpanded(open ? undefined : panel)}>
+        {caption}<Icon name="next" size={13}/>
+      </button>
+      : <div className="xl-process">{caption}</div>}
+    {open && <div id={detailsId}>
+      {!live && timeline}
+      {(runtime || usage) && <div className="xl-log">
+        {runtime && <p>{receipt} · {runtime.sandbox === 'dangerFullAccess' ? '完全访问权限' :
+          runtime.reviewer === 'auto_review' ? '帮我批准' : '请求批准'}{runtime.plan && ' · 计划模式'}{runtime.rerouted && '（已切换模型）'}</p>}
+        {usage && <p>上下文 {usage.used.toLocaleString('zh-CN')}{usage.window > 0 ? ' / ' + usage.window.toLocaleString('zh-CN') : ''} tokens</p>}
+      </div>}
+    </div>}
+  </div>;
+}
 
 export function FileResult({ file, preview }: { file: Media; preview: () => void }) {
   const size = file.size || 0;
-  return <div className="xl-file">
-    <ChatIcon name="file" size={22}/>
-    <div><b title={file.relativePath}>{file.title}</b>
+  const canOpen = canInspect(file);
+  const action = file.draft ? '查看源码' : '预览';
+  const body = <>
+    <ChatIcon name={/\.(?:html?|svg|js|css|py|ts)$/i.test(file.title) ? 'code' : 'file'} size={21}/>
+    <span><b>{file.title}</b>
       <small>{file.draft && '未完成草稿 · '}{size < 1024 ? size + ' B' : size < 1048576 ? (size / 1024).toFixed(1) + ' KB' : (size / 1048576).toFixed(1) + ' MB'}</small>
-    </div>
-    {canPreview(file) && <button type="button" className="xl-action" onClick={preview}>预览</button>}
-    <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title}>
-      <ChatIcon name="download" size={16}/>下载
+    </span>
+  </>;
+  return <div className="xl-file">
+    {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={action + ' ' + file.title} title={file.relativePath || file.title}>
+      {body}<span className="xl-file-open">{action}</span>
+    </button> : <div className="xl-file-name" title={file.title}>{body}</div>}
+    <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} title="下载">
+      <ChatIcon name="download" size={17}/>
     </a>
   </div>;
 }

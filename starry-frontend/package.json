@@ -16,11 +16,18 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@floating-ui/react-dom": "^2.1.10",
     "@napi-rs/canvas": "^1.2.1",
+    "@number-flow/react": "^0.6.2",
+    "@tanstack/react-table": "^8.21.3",
+    "cmdk": "^1.1.1",
+    "embla-carousel-react": "^8.6.0",
     "image-size": "^2.4.0",
     "marked": "^18.4.4",
     "react": "^19.0.0",
-    "react-dom": "^19.0.0"
+    "react-dom": "^19.0.0",
+    "react-dropzone": "^14.4.1",
+    "sonner": "^2.0.7"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
