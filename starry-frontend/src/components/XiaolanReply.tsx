@@ -7,6 +7,8 @@ import { canInspect } from '../lib/xiaolanFiles';
 
 const marks = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,
+  panelRight: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></>,
+  widen: <path d="M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/>,
   files: <><path d="M7 5a2 2 0 0 1 2-2h5l5 5v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM14 3v5h5"/><path d="M3 7v11a4 4 0 0 0 4 4h8"/></>,
   plus: <path d="M5 12h14M12 5v14"/>,
   search: <><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></>,

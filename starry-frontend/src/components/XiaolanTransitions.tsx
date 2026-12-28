@@ -13,7 +13,7 @@ export function Linger({ children }: { children: ReactNode }) {
   else moved.current = true;
   useEffect(() => {
     if (open) return;
-    const timer = window.setTimeout(() => { last.current = null; redraw(); }, still() ? 0 : 240);
+    const timer = window.setTimeout(() => { last.current = null; redraw(); }, still() ? 0 : 320);
     return () => clearTimeout(timer);
   }, [open]);
   return last.current && <div inert={!open}

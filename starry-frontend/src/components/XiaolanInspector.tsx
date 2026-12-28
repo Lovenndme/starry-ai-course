@@ -4,13 +4,15 @@ import { Icon } from '../assets/icons';
 import { mediaUrl, type Media, type Message } from '../lib/xiaolan';
 import { canInspect, canRender, compareText, fileSize, groupFiles, isHtml, isText, tablePreview, versionName } from '../lib/xiaolanFiles';
 import { FileCover } from './XiaolanCover';
+import { XiaolanMenu } from './XiaolanMenu';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
 
 interface InspectorProps {
   messages: Message[];
   selection: Media | 'list';
   select: (item: Media | 'list') => void;
-  close: () => void;
+  /** Only where the panel covers the whole window. Beside the chat, the window's own button puts it away. */
+  close?: () => void;
   reuse: (file: Media) => void;
 }
 type Tab = 'preview' | 'source' | 'diff';
@@ -26,6 +28,21 @@ function Download({ file }: { file: Media }) {
   return <a className="xl-tool" download={file.title} href={mediaUrl(file) + '?download'} data-xl-tip="下载" aria-label={'下载 ' + file.title}>
     <ChatIcon name="download"/>
   </a>;
+}
+
+type Action = undefined | false | { icon: 'plus' | 'retry' | 'widen'; label: string; run: () => void };
+
+function MoreActions({ actions }: { actions: Action[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLButtonElement>(null);
+  return <>
+    <button type="button" className="xl-tool" ref={ref} aria-haspopup="menu" aria-expanded={open} aria-label="作品操作" data-xl-tip="作品操作"
+      onClick={() => setOpen(!open)}><ChatIcon name="more"/></button>
+    {open && <XiaolanMenu anchor={ref} label="作品操作" align="end" prefer="down" className="xl-topic-menu" close={() => setOpen(false)}>
+      {actions.map(action => action && <button key={action.label} role="menuitem" type="button"
+        onClick={() => { setOpen(false); ref.current?.focus({ preventScroll: true }); action.run(); }}><ChatIcon name={action.icon}/>{action.label}</button>)}
+    </XiaolanMenu>}
+  </>;
 }
 
 function FileList({ groups, select, reuse }: Pick<InspectorProps, 'select' | 'reuse'> & { groups: Media[][] }) {
@@ -188,11 +205,11 @@ function Viewer({ file, previous, tab, files, select }: {
 
 export function XiaolanInspector({ messages, selection, select, close, reuse }: InspectorProps) {
   const [expanded, setExpanded] = useState(false);
-  const [width, setWidth] = useState(46);
+  // In percent of the window. Until the student drags the edge, the style sheet decides.
+  const [width, setWidth] = useState<number>();
   const [view, setView] = useState<{ name: string; tab: Tab }>();
   const [refresh, setRefresh] = useState(0);
   const pane = useRef<HTMLElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const groups = useMemo(() => groupFiles(messages), [messages]);
   const file = selection === 'list' ? undefined : selection;
   const allVersions = file ? groups.find(g => g.some(f => f.name === file.name)) || [file] : [];
@@ -201,63 +218,67 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
   const previous = versions[version - 1];
   const latest = versions.at(-1);
   const attach = (item: Media) => { setExpanded(false); reuse(item); };
+  const add: Action = file && canReuse(file) && { icon: 'plus', label: '添加到输入框', run: () => attach(file) };
   const tab = file && view?.name === file.name ? view.tab : file && canRender(file) ? 'preview' : 'source';
   const tabs: [Tab,string][] = [];
   if (file && canRender(file)) tabs.push(['preview','预览']);
   if (file && isText(file)) tabs.push(['source','源文件']);
   if (previous && isText(previous)) tabs.push(['diff','改动']);
-  useLayoutEffect(() => { closeButton.current?.focus({ preventScroll: true }); }, [file?.name]);
-  return <aside className={'xlf-pane' + (expanded ? ' is-wide' : '')} aria-label="对话文件"
-    style={{ '--xlf-width': width + '%' } as CSSProperties} ref={pane}>
+  const reload: Action = file && isHtml(file) && tab === 'preview' && { icon: 'retry', label: '重新加载网页', run: () => setRefresh(n => n + 1) };
+  /** What a panel from here to the window's right edge takes, in percent. */
+  const share = (left: number) => {
+    const { right, width } = pane.current!.closest('dialog')!.getBoundingClientRect();
+    return 100 * (right - left) / width;
+  };
+  useLayoutEffect(() => { pane.current!.focus({ preventScroll: true }); }, [file?.name]);
+  return <aside className={'xlf-pane' + (expanded && file ? ' is-wide' : '')} aria-label="对话文件" tabIndex={-1}
+    style={width ? { '--xlf-width': width + 'cqw' } as CSSProperties : undefined} ref={pane}>
     <div className="xlf-handle" role="separator" tabIndex={0} aria-label="拖动调整预览宽度" aria-orientation="vertical"
-      aria-valuemin={32} aria-valuemax={62} aria-valuenow={Math.round(width)}
-      onDoubleClick={() => setWidth(46)}
+      aria-valuemin={32} aria-valuemax={62} aria-valuenow={Math.round(width || 50)}
+      onDoubleClick={() => setWidth(undefined)}
       onKeyDown={e => {
         if (!['ArrowLeft','ArrowRight','Home','End'].includes(e.key)) return;
         e.preventDefault();
-        setWidth(e.key === 'Home' ? 32 : e.key === 'End' ? 62 : clamp(width + (e.key === 'ArrowLeft' ? 3 : -3)));
+        setWidth(e.key === 'Home' ? 32 : e.key === 'End' ? 62 : clamp(share(pane.current!.getBoundingClientRect().left) + (e.key === 'ArrowLeft' ? 3 : -3)));
       }}
       onPointerDown={e => { e.currentTarget.setPointerCapture(e.pointerId); e.preventDefault(); }}
       onPointerMove={e => {
-        if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
-        const rect = pane.current?.parentElement?.getBoundingClientRect();
-        if (rect) setWidth(clamp(100 * (rect.right - e.clientX) / rect.width));
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) setWidth(clamp(share(e.clientX)));
       }}/>
-    <div className="xlf-head">
-      {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
-        <ChatIcon name="files"/>
-      </button>}
-      <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
-      {file && canReuse(file) && <button className="xl-tool" type="button" aria-label="添加到输入框" data-xl-tip="添加到输入框" onClick={() => attach(file)}>
-        <ChatIcon name="plus"/>
-      </button>}
-      {file && <Download file={file}/>}
-      <button type="button" className="xl-tool xlf-expand" aria-label={expanded ? '恢复并排' : '展开预览'}
-        data-xl-tip={expanded ? '恢复并排' : '展开预览'} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
-      <button type="button" className="xl-tool" ref={closeButton} onClick={close} aria-label="关闭文件面板" data-xl-tip="关闭文件面板">
-        <Icon name="close"/>
-      </button>
-    </div>
-    {file ? <>
-      {(tabs.length > 1 || versions.length > 1) && <div className="xlf-tabs">
-        {tabs.map(([key,label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setView({ name: file.name, tab: key })}>
-          {label}
-        </button>)}
-        <span/>
-        {isHtml(file) && tab === 'preview' && <button type="button" className="xl-tool" aria-label="重新加载网页" data-xl-tip="重新加载网页"
-          onClick={() => setRefresh(n => n + 1)}><ChatIcon name="retry"/></button>}
-        {latest && latest.name !== file.name && <button type="button" className="xlf-latest" onClick={() => select(latest)}>{latest.draft ? '查看草稿' : '查看新版'}</button>}
-        {versions.length > 1 && <select aria-label="文件版本" value={file.name} onChange={e => {
-          const item = versions.find(f => f.name === e.target.value);
-          if (item) {
-            setView(!file.draft && tab === 'source' ? { name: item.name, tab } : undefined);
-            select(item);
-          }
-        }}>{versions.map((v, i) => <option key={v.name} value={v.name}>{versionName(versions, i)}</option>).reverse()}</select>}
-      </div>}
-      <div className="xlf-body">
-        <Viewer key={file.name + tab + refresh} file={file} previous={previous} files={groups.flat().reverse()} tab={tab} select={select}/>
+    <div className="xlf-bar">
+      <div className="xlf-head">
+        {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
+          <ChatIcon name="files"/>
+        </button>}
+        <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
       </div>
-    </> : <FileList groups={groups} select={select} reuse={attach}/>}
+      {file && (tabs.length > 1 || versions.length > 1) && <>
+        <div className="xlf-versions">
+          {close && reload && <button type="button" className="xl-tool" aria-label={reload.label} data-xl-tip={reload.label} onClick={reload.run}><ChatIcon name="retry"/></button>}
+          {latest && latest.name !== file.name && <button type="button" className="xlf-latest" onClick={() => select(latest)}>{latest.draft ? '查看草稿' : '查看新版'}</button>}
+          {versions.length > 1 && <select aria-label="文件版本" value={file.name} onChange={e => {
+            const item = versions.find(f => f.name === e.target.value);
+            if (item) {
+              setView(!file.draft && tab === 'source' ? { name: item.name, tab } : undefined);
+              select(item);
+            }
+          }}>{versions.map((v, i) => <option key={v.name} value={v.name}>{versionName(versions, i)}</option>).reverse()}</select>}
+        </div>
+        <div className="xlf-tabs">
+          {tabs.map(([key,label]) => <button type="button" key={key} aria-pressed={tab === key} onClick={() => setView({ name: file.name, tab: key })}>
+            {label}
+          </button>)}
+        </div>
+      </>}
+      <div className="xlf-tools">
+        {close && add && <button className="xl-tool" type="button" aria-label={add.label} data-xl-tip={add.label} onClick={add.run}><ChatIcon name="plus"/></button>}
+        {file && <Download file={file}/>}
+        {close ? <button type="button" className="xl-tool" onClick={close} aria-label="关闭文件面板" data-xl-tip="关闭文件面板"><Icon name="close"/></button>
+          : file && <MoreActions actions={[add, reload, { icon: 'widen', label: expanded ? '恢复并排' : '展开预览', run: () => setExpanded(!expanded) }]}/>}
+      </div>
+    </div>
+    {file ? <div className="xlf-body">
+      <Viewer key={file.name + tab + refresh} file={file} previous={previous} files={groups.flat().reverse()} tab={tab} select={select}/>
+    </div> : <FileList groups={groups} select={select} reuse={attach}/>}
   </aside>;
 }

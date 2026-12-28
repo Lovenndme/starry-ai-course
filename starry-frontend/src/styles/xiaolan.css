@@ -37,6 +37,9 @@
   --xl-r3: 12px;
   --xl-r4: 16px;
   --xl-column: 760px;
+  --xl-side: clamp(232px, 19cqw, 282px);
+  /* What the window's own buttons take in its top right corner. */
+  --xl-corner: 120px;
   --xl-mono: "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
   --xl-brand: var(--starry-brand, #2f80dd);
   --xl-sky: #68b6ee;
@@ -44,7 +47,8 @@
   --xl-film: #8362ca;
   --xl-story: #bc701d;
   --xl-ease: cubic-bezier(.2,.8,.2,1);
-  --xl-move: .22s var(--xl-ease);
+  /* For whole columns. Gentler at the start: the work is 800px wide, and would be a third of the way in after one frame. */
+  --xl-move: .30s cubic-bezier(.3,.5,.1,1);
   color-scheme: light;
   position: fixed;
   inset: 0;
@@ -207,7 +211,11 @@
   line-height: 1.55; border-radius: var(--xl-r1); animation: xl-menu-in .12s ease-out;
 }
 .xl-main { container: xl-main / inline-size; flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
-.xl-top, .xl-side-head { display: flex; align-items: center; gap: 4px; flex: none; height: 54px; padding: 0 12px; }
+.xl-top, .xl-side-head, .xl-corner { display: flex; align-items: center; gap: 4px; flex: none; height: 54px; padding: 0 12px; }
+/* The columns slide underneath. The one that reaches the corner keeps its own buttons clear of it. */
+.xl-corner { position: absolute; z-index: 3; top: 0; right: 0; padding-left: 4px; border-bottom: 1px solid transparent; background: var(--xl-bg) padding-box; }
+.xl-top { padding-right: var(--xl-corner); transition: padding-right var(--xl-move); }
+.xl-chat:has(> .xl-linger:not(.is-leaving) > .xlf-pane) .xl-top { padding-right: 12px; }
 /* Fold away in step with the sidebar that covers for them, so the title moves once. */
 .xl-top-tools { display: grid; flex: none; grid-template-columns: 1fr; transition: grid-template-columns var(--xl-move), margin var(--xl-move), opacity var(--xl-move); }
 .xl-top-tools[inert] { grid-template-columns: 0fr; margin-right: -4px; opacity: 0; }
@@ -216,7 +224,7 @@
 .xl-top-tools [data-wanted] { position: relative; }
 .xl-top-tools [data-wanted=true]::after { content: ''; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--xl-blue); animation: xl-menu-in .2s; }
 .xl-top h2 {
-  margin: 0 4px 0 8px; font-size: 14px; font-weight: 400; min-width: 0; max-width: 68%;
+  margin: 0 4px 0 8px; font-size: 14px; font-weight: 400; min-width: 0;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 /* A chat's name. While it changes, the old one lies on top. */
@@ -226,7 +234,6 @@
 /* Panels slide with transitions, not keyframes, so a second press turns them round where they are. */
 .xl-linger { display: contents; }
 .xl-sidebar {
-  --xl-side: clamp(232px, 19cqw, 282px);
   flex: none; width: var(--xl-side); display: flex; flex-direction: column;
   background: var(--xl-panel); border-right: 1px solid var(--xl-line); container-type: inline-size;
   transition: margin-left var(--xl-move);
@@ -728,16 +735,19 @@
 @media (max-width: 960px), (max-height: 600px) {
   .xl-chat[open] { width: 100vw; height: 100dvh; border-radius: 0; }
 }
-@container xl-main (max-width: 640px) {
+/* A narrow window. Not a narrow chat: that one passes these widths while a column slides, and would jump. */
+@container xl-chat (max-width: 640px) {
   .xl-sky-map { display: none; }
   .xl-content { width: calc(100cqw - 32px); }
-  .xl-top { height: 50px; padding: 0 8px; gap: 2px; }
+  .xl-top, .xl-corner { height: 50px; padding: 0 8px; gap: 2px; }
+  .xl-top { padding-right: 78px; }
+  .xl-corner { padding-left: 0; }
   .xl-user { max-width: 90%; }
   .xl-footer { width: calc(100% - 4px); padding-bottom: max(14px,env(safe-area-inset-bottom)); }
   .xl-controls :is(.xl-model,.xl-effort,.xl-permission) { gap: 2px; padding: 0 6px; }
   .xl-controls .xl-usage, .xl-limit { display: none; }
 }
-@container xl-main (max-width: 475px) {
+@container xl-chat (max-width: 475px) {
   .xl-ideas { display: grid; grid-template-columns: auto auto; }
   .xl-ideas button { justify-content: flex-start; }
   .xl-ideas button:nth-child(odd):last-child { grid-column: 1/-1; justify-self: center; }
@@ -752,13 +762,17 @@
   .xl-footer { width: 100%; padding-inline: 11px; }
   .xl-controls .xl-tool { width: 27px; }
 }
+@container xl-chat (width > 900px) {
+  .xl-main { min-width: 400px; }
+}
 @media (max-width: 960px), (max-height: 600px) {
-  .xl-top .xl-expand { display: none; }
-  .xl-top, .xl-side-head { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
+  .xl-chat { --xl-corner: 84px; }
+  .xl-corner .xl-expand { display: none; }
+  .xl-top, .xl-side-head, .xl-corner { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
   .xl-side-foot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
 }
 @media (max-height: 560px) {
-  .xl-top, .xl-side-head { height: 42px; }
+  .xl-top, .xl-side-head, .xl-corner { height: 42px; }
   .xl-main.is-welcome .xl-footer { padding-bottom: 20px; }
   .xl-greeting { font-size: 20px; margin-bottom: 12px; }
   .xl-chat .xl-orbit { width: 156px; }

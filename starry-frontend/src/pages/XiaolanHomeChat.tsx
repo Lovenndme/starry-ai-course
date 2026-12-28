@@ -11,6 +11,7 @@ import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
+import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { useXiaolan } from '../lib/useXiaolan';
@@ -60,13 +61,16 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
   const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
   const [expanded, setExpanded] = useState(false);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 960);
-  const [sidebar, setSidebar] = useState(() => window.innerWidth >= 960);
-  const desktopSidebar = useRef(sidebar);
+  const [columns, setColumns] = useState(() => window.innerWidth < 960 ? 1 : 2);
+  const narrow = columns === 1;
+  // Whether the student keeps the sidebar open. It outlasts a window with no room for it.
+  const [docked, setDocked] = useState(!narrow);
+  const [drawer, setDrawer] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
   const [inspector, setInspector] = useState<Media | 'list'>();
-  const restoreSidebar = useRef(false);
+  const lastWork = useRef<Media | 'list'>('list');
+  if (inspector) lastWork.current = inspector;
   const [reading, setReading] = useState(false);
   const [away, setAway] = useState(false);
   const [, redraw] = useReducer((v: number) => v + 1, 0);
@@ -75,6 +79,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
   const bottom = useRef(true);
   const lastTop = useRef(0);
   const readingStep = useRef<Element | null>(null);
+  const place = useRef<{ el: Element; top: number }>(undefined);
   const wasOutside = useRef(false);
   const { sessionId, messages } = chat;
   const welcome = !messages.length && chat.pending !== 'unknown';
@@ -92,9 +97,9 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
   const switchingDisabled = reading || chat.pending === 'saving' || (busy && !chat?.requestId);
   const blocked = connecting || lost || !sessionId || !!chat?.archived;
   const disabled = blocked || busy || reading || !!chat?.queue?.length;
-  const overlay = narrow || !!inspector;
+  const { overlay, sidebar, covered } = arrange({ columns, work: !!inspector, docked, drawer });
   const beside = sidebar && !overlay;
-  const covered = (overlay && sidebar) || (narrow && !!inspector);
+  const workButton = narrow ? '对话文件' : inspector ? '收起作品' : '显示作品';
   const canDrop = !reading && !blocked && !edit && !covered && !inspector;
   const { rootRef: dialog, getRootProps, getInputProps, isDragActive, open } = useDropzone({
     noClick: true, noKeyboard: true, noDragEventsBubbling: true,
@@ -128,16 +133,17 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     const form = field.current?.form;
     (form?.hidden ? form.parentElement!.querySelector<HTMLElement>('.xl-approval') : field.current)?.focus({ preventScroll: true });
   }), []);
-  const hideSidebar = useCallback(() => {
-    // Ctrl+K is a one-time action. Don't replay it when the drawer mounts again.
-    setSidebar(false);
-    setSearchTick(0);
-  }, []);
-  const inspect = useCallback((file: Media | 'list') => {
-    if (!inspector) restoreSidebar.current = sidebar && !narrow;
-    hideSidebar();
-    setInspector(file);
-  }, [inspector, sidebar, narrow, hideSidebar]);
+  // Ctrl+K is a one-time action. Don't replay it when the sidebar mounts again.
+  useLayoutEffect(() => { if (!sidebar) setSearchTick(0); }, [sidebar]);
+  // A drawer left open must not come back the next time room runs out.
+  useLayoutEffect(() => { if (!overlay) setDrawer(false); }, [overlay]);
+  const inspect = setInspector;
+  /** What is being read: the thing just pressed, or else the first block that starts on screen. */
+  function hold(node: Element, el?: Element) {
+    const { top } = node.getBoundingClientRect(), y = (el: Element) => el.getBoundingClientRect().top - top;
+    el ??= Array.from(node.querySelectorAll('.xl-content > *, .xl-markdown > *')).find(el => y(el) >= 0);
+    place.current = el && { el, top: y(el) };
+  }
   const jump = useCallback(() => {
     readingStep.current = null;
     bottom.current = true;
@@ -147,10 +153,6 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     node.scrollTop = node.scrollHeight;
     lastTop.current = node.scrollTop;
   }, []);
-  useLayoutEffect(() => {
-    // Shrinking into the drawer should not change the user's desktop preference.
-    if (!narrow || inspector) desktopSidebar.current = sidebar && !inspector;
-  }, [sidebar, narrow, inspector]);
   useLayoutEffect(() => {
     const el = dialog.current as HTMLDialogElement;
     const view = window.visualViewport;
@@ -163,16 +165,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       } else delete el.dataset.keyboard;
     };
     el.showModal();
-    // Switch to the drawer and close the desktop sidebar in the same render.
-    // A transient overlay makes the composer inert and loses keyboard focus.
-    let wasNarrow = false;
-    const observer = new ResizeObserver(() => {
-      const compact = el.clientWidth <= 900;
-      if (compact && !wasNarrow) hideSidebar();
-      if (!compact && wasNarrow && desktopSidebar.current) setSidebar(true);
-      wasNarrow = compact;
-      setNarrow(compact);
-    });
+    const observer = new ResizeObserver(() => setColumns(columnsIn(el.clientWidth)));
     observer.observe(el);
     fit();
     view?.addEventListener('resize', fit);
@@ -183,9 +176,10 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       view?.removeEventListener('scroll', fit);
       el.close();
     };
-  }, [dialog, hideSidebar]);
+  }, [dialog]);
   useLayoutEffect(() => {
     setInspector(undefined);
+    lastWork.current = 'list';
     jump();
     // Before the new composer is painted, so its focus ring never blinks.
     if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
@@ -205,6 +199,10 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     const observer = new ResizeObserver(() => {
       if (bottom.current) jump();
       else {
+        // A column that changes its width wraps the text above anew. What is being read stays where it is.
+        const { el, top } = place.current || {};
+        if (el?.isConnected) node.scrollTop += el.getBoundingClientRect().top - node.getBoundingClientRect().top - top!;
+        lastTop.current = node.scrollTop;
         const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 54;
         if (atEnd && !readingStep.current) bottom.current = true;
         setAway(!atEnd);
@@ -220,16 +218,14 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     saveDraft(drafts, sessionId, patch);
     redraw();
   }
-  function closeSidebar() { hideSidebar(); focus(); }
-  function dismissPreview() {
-    if (restoreSidebar.current && !narrow) setSidebar(true);
-    setInspector(undefined);
-    focus();
-  }
-  function search() { if (narrow) setInspector(undefined); setSidebar(true); setSearchTick(v => v + 1); }
+  const setSidebar = overlay ? setDrawer : setDocked;
+  function openSidebar() { if (narrow) setInspector(undefined); setSidebar(true); }
+  function closeSidebar() { setSidebar(false); focus(); }
+  function dismissPreview() { setInspector(undefined); focus(); }
+  function search() { openSidebar(); setSearchTick(v => v + 1); }
   function changeChat(id?: string) {
     if (switchingDisabled) return;
-    if (overlay) hideSidebar();
+    setDrawer(false);
     setInspector(undefined);
     // An empty chat already is a new one.
     if (id || !welcome || lost) void select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile);
@@ -345,8 +341,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       const key = e.key.toLowerCase();
       if (key === 'b') {
         e.preventDefault();
-        if (sidebar) closeSidebar();
-        else { if (narrow) setInspector(undefined); setSidebar(true); }
+        if (sidebar) closeSidebar(); else openSidebar();
       } else if (key === 'k') { e.preventDefault(); search(); }
       else if (key === 'o' && e.shiftKey) { e.preventDefault(); changeChat(); }
     }}>
@@ -360,7 +355,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       <header className="xl-top">
         <div className="xl-top-tools" inert={beside}><div>
           <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
-            onClick={() => setSidebar(true)}><ChatIcon name="panel"/></button>
+            onClick={openSidebar}><ChatIcon name="panel"/></button>
           <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
             onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
           {welcome && <img src={foxFaceUrl} alt=""/>}
@@ -368,15 +363,10 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
         <h2 data-xl-tip={welcome ? undefined : chat?.title}>
           <Renamed key={chat.sessionId}>{!welcome ? chat.title : beside ? '新对话' : '小蓝'}</Renamed></h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
-        <div className="xl-fill"/>
-        <button type="button" className="xl-tool" data-xl-tip="对话文件" aria-label="对话文件" aria-pressed={!!inspector}
-          onClick={() => inspector ? dismissPreview() : inspect('list')}><ChatIcon name="files"/></button>
-        <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
-          onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
-        <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
       </header>
       {!welcome && <div className="xl-body">
         {!messages.length ? !lost && <div className="xl-content"><Waiting label="正在打开对话" lines={6}/></div> : <div className="xl-scroll" ref={scroll} onClickCapture={event => {
+          if (event.target instanceof Element) hold(event.currentTarget, event.target);
           // Expanding history must not jump past the command the user just opened.
           const trigger = event.target instanceof Element && event.target.closest('.xl-execution button[aria-expanded]');
           if (!trigger) return;
@@ -391,6 +381,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
           });
         }} onScroll={event => {
           const node = event.currentTarget;
+          if (node.scrollTop !== lastTop.current) hold(node);
           // The box below can grow by more than this between two frames. Only going up leaves the end.
           const stays = bottom.current && node.scrollTop >= lastTop.current;
           lastTop.current = node.scrollTop;
@@ -456,7 +447,15 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
         submit={submit} newChat={() => changeChat()} search={search} inspect={() => inspect('list')} field={field} focus={focus}/>
     </Glide>
     <Linger>{inspector && <XiaolanInspector key={visit} messages={messages} selection={inspector} select={setInspector}
-      close={dismissPreview} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
+      close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
+    {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
+    <div className="xl-corner" inert={covered}>
+      <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
+        onClick={() => inspector ? dismissPreview() : inspect(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>
+      <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
+        onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
+      <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
+    </div>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
     <XiaolanResize/>

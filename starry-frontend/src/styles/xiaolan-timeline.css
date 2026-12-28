@@ -140,7 +140,7 @@
 @media (pointer: coarse) {
   .xl-chat .xl-run button:is(.xl-process,.xl-run-group,.xl-run-item) { min-height: 39px; }
 }
-@container xl-main (max-width: 475px) {
+@container xl-chat (max-width: 475px) {
   .xl-run-list { padding-left: 12px; }
   .xl-timeline .xl-run-item { font-size: 13px; }
 }
