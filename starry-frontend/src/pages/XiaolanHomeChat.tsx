@@ -14,7 +14,8 @@ import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } fro
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
-import { useXiaolan } from '../lib/useXiaolan';
+import { keepFull, marked } from '../lib/xiaolanStep';
+import { drafts, useXiaolan } from '../lib/useXiaolan';
 import type { News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
@@ -50,17 +51,17 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
 }
 
 export { FileCover } from '../components/XiaolanCover';
-export type XiaolanDraft = Draft;
 const fullText = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)].join('\n');
 
-export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
-  onClose: () => void; drafts: Map<string, XiaolanDraft>; /** The chat to open, otherwise the last one. */ first?: string;
+export default function XiaolanHomeChat({ onClose, first, still, tell }: {
+  onClose: () => void; /** The chat to open, otherwise the last one. */ first?: string;
+  /** It was open before a refresh, so nothing in it enters again. */ still?: boolean;
   /** Hears how the chat on screen is doing. */ tell: (chat?: News) => void;
 }) {
-  const api = useXiaolan(drafts, first);
+  const api = useXiaolan(first);
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
   const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(() => !!marked()?.full);
   const [columns, setColumns] = useState(() => window.innerWidth < 960 ? 1 : 2);
   const narrow = columns === 1;
   // Whether the student keeps the sidebar open. It outlasts a window with no room for it.
@@ -165,6 +166,8 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       } else delete el.dataset.keyboard;
     };
     el.showModal();
+    if (still) for (const entrance of el.getAnimations({ subtree: true }))
+      if (/^xl-(enter|up)$/.test((entrance as CSSAnimation).animationName)) entrance.finish();
     const observer = new ResizeObserver(() => setColumns(columnsIn(el.clientWidth)));
     observer.observe(el);
     fit();
@@ -182,7 +185,11 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     lastWork.current = 'list';
     jump();
     // Before the new composer is painted, so its focus ring never blinks.
-    if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
+    if (matchMedia('(pointer: fine)').matches) {
+      field.current?.focus({ preventScroll: true });
+      // Go on writing after the draft, not in front of it.
+      field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    }
   }, [visit, jump]);
   useLayoutEffect(() => {
     const step = readingStep.current;
@@ -215,7 +222,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     return () => { observer.disconnect(); delete node.dataset.open; };
   }, [sessionId, !!messages.length, jump]);
 
-  // The launcher keeps drafts in memory across closes, thread changes and page switches.
+  // Drafts outlive closing the window, changing the chat or the page, and a refresh.
   function update(patch: Partial<Draft>) {
     saveDraft(drafts, sessionId, patch);
     redraw();
@@ -455,7 +462,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
       <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
         onClick={() => inspector ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>
       <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
-        onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
+        onClick={() => { setExpanded(!expanded); keepFull(!expanded); }}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
       <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
     </div>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}

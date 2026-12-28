@@ -430,7 +430,8 @@ export function App() {
           setActive((prev) => (prev.kind === 'classroom' ? { kind: 'classroom', hash: d.hash } : prev));
           try {
             if (window.location.hash !== d.hash && active.kind === 'classroom') {
-              window.history.replaceState(null, '', d.hash);
+              // 课堂刚载入时会先报一次 #4，历史里开着小蓝的那一步要留着
+              window.history.replaceState(window.history.state, '', d.hash);
             }
           } catch {
             /* ignore */

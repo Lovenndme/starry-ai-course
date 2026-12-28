@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
+import { use, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { foxUrl } from '../assets/icons';
 import { newsKey, useTabTitle, useXiaolanNews } from '../lib/useXiaolanNews';
+import { enter, leave, marked } from '../lib/xiaolanStep';
 import type { News } from '../lib/xiaolanTopics';
-import type { XiaolanDraft } from '../pages/XiaolanHomeChat';
 import { headline, TimeRing, workOf, XiaolanNews } from './XiaolanNews';
 import '../styles/xiaolan-entry.css';
 
@@ -43,15 +43,17 @@ type Drag = {
   move: ReturnType<typeof movementFrom>;
 };
 type Page = typeof import('../pages/XiaolanHomeChat');
+const fetchPage = () => import('../pages/XiaolanHomeChat');
+/** A refresh finds the window open: it is there in the first picture of the page, which waits for its code, but not for long. */
+const early = marked() && Promise.race([fetchPage().catch(() => undefined), new Promise<undefined>(done => { setTimeout(done, 500); })]);
 
 export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => void }) {
   const [position, setPosition] = useState(readPosition);
   const drag = useRef<Drag | null>(null);
   /** The code of the window. Null when it could not be fetched ahead. */
-  const [page, setPage] = useState<Page | null>();
-  const [open, setOpen] = useState<{ id?: string }>();
-  const [opening, setOpening] = useState(false);
-  const [drafts] = useState(() => new Map<string, XiaolanDraft>());
+  const [page, setPage] = useState<Page | null | undefined>(early && use(early));
+  const [open, setOpen] = useState<{ id?: string; still?: boolean } | undefined>(() => marked() && { still: !!page });
+  const opening = !!open && !page;
   const [inside, setInside] = useState<News>();
   const news = useXiaolanNews(!!open, inside);
   const item: News | undefined = news[0];
@@ -59,11 +61,23 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
   const wanted = news.filter(chat => chat.state !== 'running').length;
   const label = opening ? '正在打开…' : item ? headline(item) : '和小蓝聊聊';
   const x = position?.x ?? 1;
-  const load = () => import('../pages/XiaolanHomeChat').then(module => { setPage(module); });
+  const load = () => fetchPage().then(module => { setPage(module); });
   useEffect(() => {
     // It has the picture of the work, and will be there when the student clicks.
     if (item && page === undefined) void load().catch(() => setPage(null));
   }, [item, page]);
+  useEffect(() => {
+    // Back and Forward, and whatever else changes the address.
+    const follow = () => setOpen(now => marked() && (now || {}));
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
+  useEffect(() => {
+    if (opening) void load().catch(() => {
+      onNotice('小蓝没有加载成功，请检查网络后刷新页面。');
+      closeChat();
+    });
+  }, [opening]);
 
   function save(next: Position | null) {
     setPosition(next);
@@ -92,7 +106,7 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
       drag.current = null;
       if (current.moved) save(current.move(dx, dy));
       // A touch tap just after dragging may not produce a compatibility click.
-      else void openChat(wanted ? item?.id : undefined);
+      else openChat(wanted ? item?.id : undefined);
     } else if (current.moved) setPosition(current.move(dx, dy));
   }
 
@@ -115,15 +129,14 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
     save(event.key === 'Home' ? null : movementFrom(event.currentTarget)(...delta[event.key]));
   }
 
-  async function openChat(id?: string) {
-    if (opening || open) return;
-    setOpening(true);
-    try {
-      if (!page) await load();
-      setOpen({ id });
-    } catch {
-      onNotice('小蓝没有加载成功，请检查网络后刷新页面。');
-    } finally { setOpening(false); }
+  function openChat(id?: string) {
+    if (open) return;
+    setOpen({ id });
+    enter();
+  }
+  function closeChat() {
+    setOpen(undefined);
+    leave();
   }
 
   return <>
@@ -135,7 +148,7 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
           aria-description="拖动或用方向键移动，按 Home 键复位" data-waiting={item?.state === 'answer' || item?.state === 'approval' || undefined}
           onPointerDown={start} onPointerMove={move} onPointerUp={move}
           onPointerCancel={cancel} onLostPointerCapture={cancel} onKeyDown={reposition}
-          onClick={event => { if (event.detail === 0) void openChat(wanted ? item?.id : undefined); }}>
+          onClick={event => { if (event.detail === 0) openChat(wanted ? item?.id : undefined); }}>
           <img src={foxUrl} alt="" draggable={false} />
           <svg className="xl-ring" viewBox="0 0 66 66" aria-hidden="true" data-on={news.some(chat => chat.state === 'running') && !item?.until || undefined}>
             <circle cx="33" cy="33" r="31.5" pathLength="100" />
@@ -148,11 +161,11 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
               : <path d="M8.5 13h.1m5.4 0h.1m5.4 0h.1" stroke="white" strokeWidth="3.2" strokeLinecap="round" />}
           </svg>
         </button>
-        {item && <XiaolanNews key={newsKey(item)} item={item} Cover={page?.FileCover} open={() => void openChat(item.id)}
+        {item && <XiaolanNews key={newsKey(item)} item={item} Cover={page?.FileCover} open={() => openChat(item.id)}
           ready={!hidden && (page !== undefined || !workOf(item))} />}
         <span className="xl-said" role="status">{item && headline(item) + '：' + item.title}</span>
       </div>
     </div>
-    {open && page && <page.default drafts={drafts} first={open.id} tell={setInside} onClose={() => setOpen(undefined)} />}
+    {open && page && <page.default first={open.id} still={open.still} tell={setInside} onClose={closeChat} />}
   </>;
 }

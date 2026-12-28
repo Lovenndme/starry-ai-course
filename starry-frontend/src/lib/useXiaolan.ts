@@ -3,7 +3,8 @@ import {
   ChatError, approve, changeQueue, findSessions, interrupt, openSession, receiveTurn, removeSession, requestId, reviseSession, steerTurn,
   type Change, type Chat, type ChatEvent, type HistoryItem, type ModelChoice, type PermissionMode, type Profile, type Progress, type Turn, type Upload,
 } from './xiaolan';
-import { addSent, dropSent, moveDraft, settle, standIn, type Drafts } from './xiaolanPending';
+import { keepWhileAway, takeBack } from './xiaolanAway';
+import { addSent, dropSent, moveDraft, settle, standIn } from './xiaolanPending';
 
 function updateProgress(previous: Progress[] = [], item: Progress) {
   const index = typeof item !== 'string' && item.id
@@ -28,8 +29,14 @@ const seen = {
   shown: { sessionId: '', title: '', messages: [], pending: 'unknown' } as Chat,
   chats: new Map<string, Chat>(), history: [] as HistoryItem[], video: false, models: [] as ModelChoice[],
 };
+// So does what a refresh left behind.
+const back = takeBack();
+Object.assign(seen, back.copy);
+/** What is typed and not sent, by chat. */
+export const { drafts } = back;
+keepWhileAway(() => [drafts, { ...seen, chats: undefined }]);
 
-export function useXiaolan(drafts: Drafts, first?: string) {
+export function useXiaolan(first?: string) {
   const [chat, setChat] = useState(() => standIn(seen.shown, first || remember(), false, seen));
   /** Counts chats picked in this window. A new chat keeps its number when it gets its id. */
   const [visit, setVisit] = useState(0);
@@ -182,7 +189,7 @@ export function useXiaolan(drafts: Drafts, first?: string) {
         locked.current = false;
       }
     }
-  }, [drafts]);
+  }, []);
 
   const select = useCallback(async (id?: string, fresh = false, permission?: PermissionMode, profile?: Profile) => {
     connection.current?.abort();
@@ -227,11 +234,15 @@ export function useXiaolan(drafts: Drafts, first?: string) {
       setLost(true);
       locked.current = false;
     }
-  }, [stream, drafts]);
+  }, [stream]);
 
   useEffect(() => {
     // Schedule after StrictMode's mount check, avoiding a second empty conversation.
-    const tick = window.setTimeout(() => void select(first || remember()), 0);
+    const tick = window.setTimeout(() => {
+      void select(first || remember());
+      if (back.dropped) setError('附件太大，刷新以后没能留住，请再添加一次。');
+      back.dropped = false;
+    }, 0);
     return () => {
       window.clearTimeout(tick);
       connection.current?.abort();
