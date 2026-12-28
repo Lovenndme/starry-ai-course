@@ -1,5 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../assets/icons';
+import { early } from '../lib/early';
 import type { useXiaolan } from '../lib/useXiaolan';
 import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
@@ -8,7 +9,7 @@ import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './Xiaol
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanStar } from './XiaolanStar';
 
-const PendingImages = lazy(() => import('./XiaolanImagePreview').then(m => ({ default: m.PendingImages })));
+const PendingImages = early(() => import('./XiaolanImagePreview').then(m => ({ default: m.PendingImages })));
 const extensions = 'html htm svg css js ts jsx tsx mjs cjs py java c cpp h go rs json xml yaml yml md txt csv tsv sql log pdf docx xlsx pptx zip png webp jpg jpeg gif mp4 wav mp3'
   .split(' ').map(s => '.' + s);
 export const uploadAccept = extensions.join(',');

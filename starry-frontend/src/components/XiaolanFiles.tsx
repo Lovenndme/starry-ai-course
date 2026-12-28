@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
+import { early } from '../lib/early';
 import type { Media, Message } from '../lib/xiaolan';
 export { canInspect } from '../lib/xiaolanFiles';
 
-const Inspector = lazy(() => import('./XiaolanInspector'));
+const Inspector = early(() => import('./XiaolanInspector'));
 
 export interface InspectorProps {
   messages: Message[];

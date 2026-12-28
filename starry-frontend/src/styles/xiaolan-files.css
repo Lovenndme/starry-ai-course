@@ -153,7 +153,7 @@
 }
 .xlf-text pre {
   padding: 4px 0 22px;
-  font: 12px/1.72 "Cascadia Code", Consolas, monospace;
+  font: 12px/1.72 var(--xl-mono);
   text-align: left;
   tab-size: 2;
   white-space: pre;
