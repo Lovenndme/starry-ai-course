@@ -65,6 +65,26 @@ export class Morph extends Component<{ on: unknown; children: ReactNode }> {
   render() { return <div className="xl-morph" ref={this.box}>{this.props.children}</div>; }
 }
 
+/** The same chat under a new name. The old words give way to it, and whatever stands beside them slides along. */
+export class Renamed extends Component<{ children: string }> {
+  box = createRef<HTMLSpanElement>();
+
+  getSnapshotBeforeUpdate(previous: this['props']) {
+    if (previous.children === this.props.children || still()) return null;
+    const box = this.box.current!;
+    return { old: box.firstElementChild!.cloneNode(true) as HTMLElement, width: box.offsetWidth };
+  }
+  componentDidUpdate(_props: unknown, _state: unknown, from: { old: HTMLElement; width: number } | null) {
+    if (!from) return;
+    const box = this.box.current!;
+    box.animate([{ width: from.width + 'px' }, { width: box.offsetWidth + 'px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    box.firstElementChild!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 60, fill: 'backwards' });
+    box.append(from.old);
+    from.old.animate([{ opacity: 1 }, { opacity: 0 }], 120).onfinish = () => from.old.remove();
+  }
+  render() { return <span className="xl-name" ref={this.box}><span>{this.props.children}</span></span>; }
+}
+
 /** Grey lines where text is on its way. They fade in late, so a quick answer never flashes them. */
 export function Waiting({ label, lines }: { label: string; lines: number }) {
   return <div className="xl-wait" role="status" aria-label={label}>

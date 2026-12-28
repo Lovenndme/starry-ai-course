@@ -219,6 +219,9 @@
   margin: 0 4px 0 8px; font-size: 14px; font-weight: 400; min-width: 0; max-width: 68%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+/* A chat's name. While it changes, the old one lies on top. */
+.xl-name { display: grid; max-width: 100%; }
+.xl-name > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .xl-top .xl-more { width: 28px; height: 28px; border-radius: var(--xl-r1); }
 /* Panels slide with transitions, not keyframes, so a second press turns them round where they are. */
 .xl-linger { display: contents; }
@@ -291,10 +294,12 @@
 .xl-content > .xl-wait i:nth-child(4) { width: 94%; }
 .xl-content > .xl-wait i:nth-child(5) { width: 72%; }
 .xl-content > .xl-wait i:last-child { width: 43%; }
-.xl-history .xl-wait { gap: 24px; margin: 16px 8px; }
+/* The first one stands for the heading. */
+.xl-history .xl-wait { gap: 24px; margin: 24px 8px 16px; }
 .xl-history .xl-wait i { background: var(--xl-hover); }
 .xl-history .xl-wait i:nth-child(even) { width: 72%; }
 .xl-history .xl-wait i:nth-child(3n) { width: 48%; }
+.xl-history .xl-wait i:first-child { width: 24px; }
 .xl-side-foot { padding-block: 8px; }
 .xl-row { position: relative; display: flex; align-items: center; border-radius: var(--xl-r2); margin: 1px 0; padding-right: 8px; }
 .xl-row:hover, .xl-row:has([aria-expanded=true]) { background: var(--xl-hover); }

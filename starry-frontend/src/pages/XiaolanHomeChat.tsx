@@ -9,7 +9,7 @@ import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../compo
 import { XiaolanInspector } from '../components/XiaolanInspector';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
-import { Glide, Linger, Waiting } from '../components/XiaolanTransitions';
+import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
 import { groupFiles, versionName } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
@@ -365,7 +365,8 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
             onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
           {welcome && <img src={foxFaceUrl} alt=""/>}
         </div></div>
-        <h2 data-xl-tip={welcome ? undefined : chat?.title}>{!welcome ? chat?.title : beside ? '新对话' : '小蓝'}</h2>
+        <h2 data-xl-tip={welcome ? undefined : chat?.title}>
+          <Renamed key={chat.sessionId}>{!welcome ? chat.title : beside ? '新对话' : '小蓝'}</Renamed></h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
         <div className="xl-fill"/>
         <button type="button" className="xl-tool" data-xl-tip="对话文件" aria-label="对话文件" aria-pressed={!!inspector}

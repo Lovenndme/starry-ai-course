@@ -3,11 +3,11 @@ import { Command } from 'cmdk';
 import { toast } from 'sonner';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import type { Chat, HistoryItem } from '../lib/xiaolan';
-import { topicState } from '../lib/xiaolanTopics';
+import { topicDays, topicState } from '../lib/xiaolanTopics';
 import type { useXiaolan } from '../lib/useXiaolan';
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
-import { Waiting } from './XiaolanTransitions';
+import { Renamed, Waiting } from './XiaolanTransitions';
 
 type Api = ReturnType<typeof useXiaolan>;
 type Edit = { action: 'title' | 'delete'; item: HistoryItem };
@@ -86,26 +86,29 @@ export function TopicDialog({ target, close, submit, error }: {
   </dialog>;
 }
 
-function relativeTime(timestamp: number) {
+/** Under a day only what its heading leaves open. */
+function topicTime(timestamp: number, day?: string) {
+  const at = new Date(timestamp), date = at.getMonth() + 1 + '/' + at.getDate();
+  if (day === '昨天') return at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  if (day === '更早') return date;
   const seconds = Math.max(0, (Date.now() - timestamp) / 1000);
   if (seconds < 60) return '刚刚';
   if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟';
   if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时';
   if (seconds < 604800) return Math.floor(seconds / 86400) + ' 天';
-  const date = new Date(timestamp);
-  return date.getMonth() + 1 + '/' + date.getDate();
+  return date;
 }
 
 const words = { answer: '等你回答', approval: '等你确认', unfinished: '没做完' };
 
 /** The end of a row. A ring while it works, a dot for a result not seen yet, words when the student is needed. */
-function TopicEnd({ item, chat }: { item: HistoryItem; chat: Chat }) {
+function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: string }) {
   const state = topicState(item, chat);
   // One element for both, so the ring closes into the dot.
   if (state === 'running' || state === 'done') return <i role="status" aria-label={state === 'done' ? '做完了，还没看' : '正在生成'}
     className={'xl-spinner' + (state === 'done' ? ' is-done' : '')}/>;
   if (state) return <small>{words[state]}</small>;
-  return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>;
+  return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{topicTime(item.updated, day)}</time>;
 }
 
 type SidebarProps = {
@@ -163,7 +166,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
   const groups: [string, HistoryItem[]][] = normalized
     ? [['搜索结果', rows.filter(h => !h.archived)], ['已归档', rows.filter(h => h.archived)]]
     : archived ? [['已归档', rows.filter(h => h.archived)]]
-    : [['置顶', rows.filter(h => h.pinned && !h.archived)], ['最近对话', rows.filter(h => !h.pinned && !h.archived)]];
+    : topicDays(rows);
   const empty = groups.every(([, items]) => !items.length);
   const unknown = chat.pending === 'unknown' && !history.length;
   const nothing = normalized ? '没有匹配的对话' : unknown ? api.lost ? '暂时读不到历史对话' : '正在读取历史对话…' :
@@ -214,15 +217,15 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
       </Command.List>
     </Command> : <div className="xl-history">
       {unknown && !api.lost
-        ? <section><h3>最近对话</h3><Waiting label={nothing} lines={7}/></section>
+        ? <section><Waiting label={nothing} lines={8}/></section>
         : empty
         ? <div className="xl-empty-history" role="status">{nothing}</div>
         : groups.map(([title, list]) => list.length > 0 && <section key={title}>
             <h3>{title}</h3>
             {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
               <button type="button" className="xl-topic" disabled={disabled} aria-current={chat?.sessionId === item.id}
-                onClick={() => changeChat(item.id)}>{item.title}</button>
-              <TopicEnd item={item} chat={chat}/>
+                onClick={() => changeChat(item.id)}><Renamed>{item.title}</Renamed></button>
+              <TopicEnd item={item} chat={chat} day={title}/>
               <TopicActions item={item} api={api} edit={edit}/>
             </div>)}
           </section>)}

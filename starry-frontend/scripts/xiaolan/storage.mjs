@@ -7,6 +7,7 @@ import path from 'node:path';
 import { imageSize } from 'image-size';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
 import { coverPage } from './cover.mjs';
+import { isOpening, pageTitle, workTitle } from './titles.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
 export const validId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
@@ -95,12 +96,14 @@ export class Chats {
       profile: 'TEXT', queue: "TEXT NOT NULL DEFAULT '[]'", native: "TEXT NOT NULL DEFAULT '{}'",
       // How the last reply ended, if nobody had the chat open.
       unread: "TEXT NOT NULL DEFAULT ''",
+      // The words it opened with, once the title is something else. From then on only a person renames it.
+      opening: 'TEXT',
     })) {
       if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
     }
-    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread,opening) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
       'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
-      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread WHERE owner=excluded.owner');
+      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread,opening=excluded.opening WHERE owner=excluded.owner');
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
       const chat = decode(row);
       const last = chat.messages.at(-1);
@@ -114,12 +117,12 @@ export class Chats {
   list(owner, query = '') {
     // Only inspect message bodies for a user-initiated search. Never send the
     // transcript or serialized media metadata to the sidebar.
-    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
+    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR instr(lower(opening),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
       "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
     return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND messages<>'[]'" +
-      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
+      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(6).fill(query) : []));
   }
 
   /** What the launcher speaks of while no window is open: chats at work, and works nobody has seen yet. */
@@ -130,14 +133,45 @@ export class Chats {
   }
 
   bindings(owner) {
-    return this.db.prepare("SELECT id, native, archived, permission, title FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
+    return this.db.prepare("SELECT id, native, archived, permission, title, opening FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
       .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));
   }
 
   refreshTitle(owner, row, name) {
-    if (!name || row.title === name) return;
-    this.db.prepare('UPDATE chats SET title=? WHERE owner=? AND id=? AND title=? AND running=0')
+    if (!name || (row.title === name && row.opening != null)) return;
+    this.db.prepare('UPDATE chats SET title=?,opening=COALESCE(opening,title) WHERE owner=? AND id=? AND title=? AND running=0')
       .run(name.slice(0, 80), owner, row.id, row.title);
+  }
+
+  /** Once in its life a chat is called after the first work in it that has a name. Never against a name somebody chose. */
+  async nameAfterWork(chat, text = chat.messages[0].text) {
+    const { id, owner, title, messages } = chat;
+    if (chat.opening != null || text == null || !isOpening(title, text, messages[0].media)) return;
+    const name = await this.workName(chat);
+    // Somebody may have named it while the page was being read.
+    if (!name || chat.opening != null) return;
+    this.db.prepare('UPDATE chats SET title=?,opening=? WHERE owner=? AND id=? AND opening IS NULL').run(name, title, owner, id);
+    Object.assign(chat, { title: name, opening: title });
+  }
+
+  async workName({ id, messages }) {
+    const page = file => Number(file.kind === 'file' && /\.html?$/i.test(file.title));
+    for (const { role, media } of messages) {
+      if (role !== 'assistant') continue;
+      for (const file of media.filter(item => !item.draft).sort((a, b) => page(b) - page(a))) {
+        const html = page(file) ? await this.load(id, file).then(({ bytes }) => bytes.toString(), () => '') : '';
+        const name = workTitle(pageTitle(html)) || workTitle(file.title.replace(/\.\w+$/, ''));
+        if (name) return name;
+      }
+    }
+  }
+
+  /** Chats from before works gave them names. Their place in the list stays the same. */
+  async nameOlder(owner, openings) {
+    for (const row of this.db.prepare("SELECT * FROM chats WHERE owner=? AND opening IS NULL AND running=0 AND messages<>'[]'").all(owner)) {
+      const chat = decode(row);
+      await this.nameAfterWork(chat, chat.messages[0].text ?? openings.get(chat.id));
+    }
   }
 
   async organize(chat, change, sync) {
@@ -156,7 +190,9 @@ export class Chats {
       value = Number(value);
     }
     if (sync && key !== 'pinned') await sync(key, value);
-    this.db.prepare('UPDATE chats SET ' + key + '=? WHERE owner=? AND id=?').run(value, chat.owner, chat.id);
+    this.db.prepare('UPDATE chats SET ' + (key === 'title' ? 'opening=COALESCE(opening,title),' : '') + key + '=? WHERE owner=? AND id=?')
+      .run(value, chat.owner, chat.id);
+    if (key === 'title') chat.opening ??= chat.title;
     chat[key] = value;
   }
 
@@ -181,7 +217,7 @@ export class Chats {
     chat.updated = Date.now();
     chat.running = Number(chat.messages.at(-1)?.status === 'running');
     this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
-      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '');
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
   }
 
   /** Not a put(): reading a chat must not move it to the top of the history. */

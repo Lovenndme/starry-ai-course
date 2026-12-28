@@ -114,6 +114,11 @@ async function fixture(t, options = {}, nativeClient) {
         emit('delta','已写入');
         return;
       }
+      if (m.text.startsWith('<title>')) {
+        await writeFile(path.join(cwd, 'outputs', 'index.html'), m.text);
+        emit('delta', '做好了');
+        return;
+      }
       if (m.text === 'read-back') {
         emit('delta', await readFile(path.join(cwd, 'outputs', '成品 1.html'), 'utf8').catch(() => '无文件'));
         return;
@@ -255,6 +260,87 @@ test('长消息的默认标题取完整首句，不截断表情或影响原文',
   const next = await a.open({new:true});
   const long = (await a.turn({sessionId:next.sessionId,requestId:id(),text:'🪐'.repeat(55)})).at(-1).data;
   assert.equal(long.title,'🪐'.repeat(31)+'…');
+});
+
+test('做出作品的对话改用作品名，只换一次，自己起的名字永远不动，按原话还能搜到', async t => {
+  const app = await fixture(t), a = app.client();
+  // The title when a turn begins, and when it ends.
+  const make = async (sessionId, text) => {
+    const events = await a.turn({ sessionId, requestId: id(), text });
+    return [events[0].data.title, events.at(-1).data.title];
+  };
+  const rename = (sessionId, title) => a.request('organize', { sessionId, change: { title } });
+  const search = async query => (await (await a.request('history', { query })).json()).map(row => row.title);
+
+  const { sessionId } = await a.open();
+  assert.deepEqual(await make(sessionId, '画一辆摇摇车'), ['画一辆摇摇车', '画一辆摇摇车'], '只聊天时还是第一句话');
+  assert.deepEqual(await make(sessionId, '<title>御驾摇摇 · SVG 动画</title>'), ['画一辆摇摇车', '御驾摇摇'], '和作品一起换');
+  assert.equal((await a.open({ sessionId })).history[0].title, '御驾摇摇');
+  assert.deepEqual(await make(sessionId, '<title>登基大典</title>'), ['御驾摇摇', '御驾摇摇'], '接着改，名字不来回换');
+  await app.restart();
+  assert.equal((await a.open({ sessionId })).title, '御驾摇摇');
+  assert.deepEqual(await search('画一辆'), ['御驾摇摇']);
+  await rename(sessionId, '我的摇摇车');
+  assert.equal((await make(sessionId, '<title>第三版</title>'))[1], '我的摇摇车');
+  for (const query of ['摇摇车', '画一辆', '登基']) assert.deepEqual(await search(query), ['我的摇摇车'], query);
+
+  const mine = (await a.open({ new: true })).sessionId;
+  await make(mine, '你好');
+  await rename(mine, '你');
+  assert.equal((await make(mine, '<title>星图</title>'))[1], '你', '先起了名字再做作品，也不动');
+  const plain = (await a.open({ new: true })).sessionId;
+  assert.equal((await make(plain, '<title>无标题文档</title>'))[1], '<title>无标题文档</title>', '网页和文件名都太笼统，留着原话');
+  assert.equal((await make(plain, '<title>海底餐厅</title>'))[1], '海底餐厅', '后来的作品有了名字再换');
+});
+
+test('以前的对话第一次打开就换成作品名，次序不变，在哪里改过名的都不动', async t => {
+  const threads = [];
+  const client = new CodexClient({});
+  client.ready = async () => {};
+  client.savedThreads = async ids => threads.filter(thread => ids.includes(thread.id));
+  client.matches = async () => false;
+  const app = await fixture(t, {}, client), a = app.client();
+  await a.open();
+  const old = new Chats(app.dir);
+  const { owner } = old.db.prepare('SELECT owner FROM chats').get();
+  const long = '创建一个html文件，内容是SVG绘制一个秦始皇骑摇摇车的2D动画，要求精美';
+  /** A row as an earlier version left it. A native one keeps its words in Codex only. */
+  async function row(title, page, { thread, draft, text = long } = {}) {
+    const chat = old.create(owner), file = await old.save(chat.id, Buffer.from('<title>' + page + '</title>'), 'file', 'index.html');
+    const question = id();
+    Object.assign(chat, { title, messages: [{ id: question, role: 'user', text, media: [] },
+      { id: id(), role: 'assistant', text: '好了', media: [draft ? { ...file, draft } : file], status: 'completed' }] });
+    if (thread) {
+      threads.push({ id: chat.id, name: null, preview: text, ...thread });
+      chat.native = { openai: { id: chat.id, through: 2, turns: { [question]: 'turn' } } };
+    }
+    old.put(chat);
+    await delay(2);
+  }
+  await row([...long].slice(0, 31).join('') + '…', '御驾摇摇');
+  await row([...long].slice(0, 32).join(''), '鹈鹕骑单车', { thread: {} });
+  await row('我的摇摇车', '甲', { thread: { name: '我的摇摇车' } });
+  await row('创建一个html文件', '乙', { thread: { name: '创建一个html文件' } });
+  await row('读不到原话', '丙', { thread: { preview: undefined } });
+  await row('起过的名字', '丁');
+  await row('没写完', '戊', { draft: true, text: '没写完' });
+  const updated = old.list(owner).map(item => item.updated);
+  old.close();
+  await app.restart();
+  const titles = ['没写完', '起过的名字', '读不到原话', '创建一个html文件', '我的摇摇车', '鹈鹕骑单车', '御驾摇摇'];
+  for (const again of [false, true]) {
+    const { history } = await a.open();
+    assert.deepEqual(history.map(item => item.title), titles, again ? '再打开也一样' : '');
+    assert.deepEqual(history.map(item => item.updated), updated);
+  }
+  const search = async query => (await (await a.request('history', { query })).json()).map(item => item.title);
+  assert.deepEqual(await search('秦始皇骑'), ['起过的名字', '鹈鹕骑单车', '御驾摇摇'], '正文只在 Codex 里的，也按原话找得到');
+  threads[0].name = '在 Codex 里改的';
+  assert.equal((await a.open()).history.at(-2).title, '在 Codex 里改的');
+  const later = new Chats(app.dir);
+  later.put(later.get(owner, threads[0].id));
+  later.close();
+  assert.deepEqual(await search('秦始皇骑'), ['在 Codex 里改的', '起过的名字', '御驾摇摇'], '改过名、接着聊过，也还找得到');
 });
 
 test('搜索标题与正文，重命名、置顶、归档、恢复按所有者隔离，重启保留', async t => {

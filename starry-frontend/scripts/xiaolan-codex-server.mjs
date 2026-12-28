@@ -13,6 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { HomeAgent, userError } from './xiaolan/agent.mjs';
 import { publicActivity } from './xiaolan/activity.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
+import { openingTitle } from './xiaolan/titles.mjs';
 import { hasEncoder } from './xiaolan/scene.mjs';
 import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
@@ -161,16 +162,6 @@ function snapshot(chat, active) {
     approvals: active ? [...active.approvals.values()].map(a => a.view) : [],
     status: active?.status, liveTitle: active?.liveTitle || undefined,
     canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
-}
-
-function initialTitle(text, files) {
-  const title = (text || files[0]?.title || '看图聊聊').replace(/\s+/g, ' ').trim();
-  const chars = [...title];
-  if (chars.length <= 32) return title;
-  // Prefer a complete opening request to a fragment of the next sentence.
-  const sentence = title.split(/[。！？!?]|\.\s/u, 1)[0].trim();
-  if (sentence.length >= 6 && [...sentence].length <= 32) return sentence;
-  return chars.slice(0, 31).join('').trimEnd() + '…';
 }
 
 function appendTurn(chat, requestId, text, files = [], plan = false) {
@@ -360,6 +351,8 @@ async function execute(active, agent, chats, pending) {
     finishActivity(reply);
     for (const item of active.approvals.values()) item.finish('decline');
     active.approvals.clear();
+    // Before anyone is told of the end, so the new name arrives with the work.
+    await chats.nameAfterWork(chat).catch(() => { /* It keeps its opening words. */ });
     // A queued message is explicit permission for a subsequent turn. Do not
     // consume it on stop/failure, on a reconnect, or after a process restart.
     // Commit the completed turn and the start of its successor atomically.
@@ -402,12 +395,12 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     return chat;
   }
 
+  const named = new Set();
   // The allowlist comes from the authenticated web user, never from request
   // parameters. Use native metadata and per-thread search, not a home scan.
   async function historyFor(owner, query = '') {
     const bindings = chats.bindings(owner);
-    if (!bindings.length) return chats.list(owner, query);
-    const groups = new Map();
+    const groups = new Map(), openings = new Map();
     for (const row of bindings) {
       const [provider, ref] = Object.entries(row.native).sort((a,b) => b[1].through - a[1].through)[0];
       const key = provider + ':' + row.archived;
@@ -421,10 +414,16 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         for (const thread of threads) {
           const row = rows.get(thread.id);
           if (row && !preparing.has(row.id)) chats.refreshTitle(owner, row, thread.name);
+          if (row) openings.set(row.id, thread.preview);
         }
       } catch { /* A provider may be offline. The web index still lists the user's own sessions. */ }
     }
-    if (!query) return chats.list(owner);
+    // Later chats get their name as their turn ends, so one look back per run is enough.
+    if (!named.has(owner)) {
+      named.add(owner);
+      await chats.nameOlder(owner, openings).catch(() => { /* They keep their opening words. */ });
+    }
+    if (!query || !bindings.length) return chats.list(owner, query);
     const matches = new Set(chats.list(owner, query).map(row => row.id));
     const work = bindings.filter(row => !matches.has(row.id));
     async function search() {
@@ -676,7 +675,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         await hydrate(chat);
         const cwd = workspaceFor(config, chat.id);
         const { files, rollback } = await prepareAttachments(chats, chat, cwd, attachments);
-        if (!chat.messages.length) chat.title = initialTitle(text, files);
+        if (!chat.messages.length) chat.title = openingTitle(text, files);
         if (next) chat.queue.shift();
         chat.profile = profile;
         const run = { chat, cwd, shared: config.sharedWorkspace, listeners: new Set(),

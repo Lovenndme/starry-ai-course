@@ -1,5 +1,13 @@
 import type { Chat, HistoryItem, Media } from './xiaolan';
 
+/** The list by day, going by the student's own clock. Pinned chats stay on top whatever their age. */
+export function topicDays(rows: HistoryItem[], now = Date.now()): [string, HistoryItem[]][] {
+  const today = new Date(now).setHours(0, 0, 0, 0);
+  const yesterday = new Date(today).setDate(new Date(today).getDate() - 1);
+  const day = (row: HistoryItem) => row.pinned ? '置顶' : row.updated >= today ? '今天' : row.updated >= yesterday ? '昨天' : '更早';
+  return ['置顶', '今天', '昨天', '更早'].map(name => [name, rows.filter(row => !row.archived && day(row) === name)]);
+}
+
 /** What a chat has to say besides its time. The one on screen is being read, and knows itself better than the list does. */
 export function topicState(item: HistoryItem, chat?: Chat) {
   const open = item.id === chat?.sessionId;
