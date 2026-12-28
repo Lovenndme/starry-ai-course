@@ -113,6 +113,18 @@ test('鼠标放到「批准」上，字还看得见', () => {
   assert.match(body, /color: var\(--xl-bg\); background: var\(--xl-ink\)/, '选择器写短了会输给 .xl-chat button:not(:disabled):hover，鼠标一放上去，字就和底色一样黑');
 });
 
+test('原生用户提问有独立的回答卡片，选项和焦点行为接近 Codex', () => {
+  const controls = read('components/XiaolanControls.tsx');
+  const css = read('styles/xiaolan.css');
+  assert.match(controls, /data-request-kind=\{questionMode \? 'user-question' : 'approval'\}/);
+  assert.match(controls, /小蓝收到后会继续当前任务/);
+  assert.match(controls, /firstInput\.current\?\.focus/);
+  assert.match(controls, /aria-pressed=\{answers\[index\] === option\}/);
+  assert.match(controls, /提交回答/);
+  assert.match(css, /\.xl-approval-head img/);
+  assert.match(css, /\.xl-question legend/);
+});
+
 test('圆角、字号、字重、影子都从一套规格里挑', () => {
   // 规格写在 xiaolan.css 开头。外面那颗悬浮按钮不归它管
   const scale = [

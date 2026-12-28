@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import NumberFlow from '@number-flow/react';
-import { Icon } from '../assets/icons';
+import { foxFaceUrl, Icon } from '../assets/icons';
 import { mediaUrl, type Approval, type Media, type Message, type PermissionMode, type Profile, type ModelChoice } from '../lib/xiaolan';
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
@@ -115,31 +115,45 @@ export function ApprovalBar({ item, decide }: {
   const [sending, setSending] = useState(false);
   const questions = item.questions || [];
   const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ''));
+  const firstInput = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const questionMode = questions.length > 0;
+  useEffect(() => {
+    if (questionMode) firstInput.current?.focus({ preventScroll: true });
+  }, [item.approvalId, questionMode]);
   async function choose(choice: 'accept' | 'decline') {
     if (sending) return;
     setSending(true);
     try { await decide(choice, questions.length ? answers : undefined); }
     finally { setSending(false); }
   }
-  return <form className="xl-approval" aria-label="待处理请求" onSubmit={e => { e.preventDefault(); void choose('accept'); }}>
-    <div>
-      <strong>{questions.length ? item.detail : '允许小蓝执行这项操作吗？'}</strong>
-      {!questions.length && <pre>{item.detail}</pre>}
+  return <form className="xl-approval" aria-label="待处理请求" aria-labelledby={titleId} aria-busy={sending}
+    data-request-kind={questionMode ? 'user-question' : 'approval'}
+    onSubmit={e => { e.preventDefault(); void choose('accept'); }}>
+    <div className="xl-approval-main">
+      <div className="xl-approval-head">
+        {questionMode && <img src={foxFaceUrl} alt="" aria-hidden="true"/>}
+        <div>
+          <strong id={titleId}>{questionMode ? '需要你的回答' : '允许小蓝执行这项操作吗？'}</strong>
+          {questionMode && <small>小蓝收到后会继续当前任务</small>}
+        </div>
+      </div>
+      {questionMode ? <p className="xl-approval-detail">{item.detail}</p> : <pre>{item.detail}</pre>}
       {questions.map((q, index) => {
         const set = (text: string) => setAnswers(prev => prev.map((v, i) => index === i ? text : v));
-        return <div key={index} className="xl-question">
-          <span>{q.label}</span>
+        return <fieldset key={index} className="xl-question">
+          <legend>{q.label}{q.required && <span className="xl-question-required">必填</span>}</legend>
           {q.options?.map(option => <button key={option} type="button" aria-pressed={answers[index] === option}
-            onClick={() => set(option)}>{option}</button>)}
+            onClick={() => set(option)}>{answers[index] === option && <Icon name="tick"/>}{option}</button>)}
           {(q.free || !q.options?.length) && <input aria-label={q.label} maxLength={4000} value={answers[index]}
-            placeholder="输入回答" onChange={e => set(e.target.value)}/>}
-        </div>;
+            ref={index === 0 ? firstInput : undefined} placeholder="输入你的回答" onChange={e => set(e.target.value)}/>}
+        </fieldset>;
       })}
     </div>
     <div className="xl-decision">
-      <button type="button" disabled={sending} onClick={() => void choose('decline')}>{questions.length ? '跳过' : '拒绝'}</button>
+      <button type="button" disabled={sending} onClick={() => void choose('decline')}>{questionMode ? '跳过' : '拒绝'}</button>
       <button type="submit" className="is-accept" disabled={sending || questions.some((q,i) => q.required && !answers[i]?.trim())}>
-        {questions.length ? '提交' : '批准'}
+        {sending ? '提交中…' : questionMode ? '提交回答' : '批准'}
       </button>
     </div>
   </form>;

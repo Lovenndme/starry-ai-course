@@ -645,17 +645,26 @@
 .xl-queue .xl-action { margin-left: auto; }
 .xl-queue > div span { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .xl-queue > div .xl-tool { width: 24px; height: 24px; border-radius: var(--xl-r1); }
-.xl-approval { max-height: 32dvh; overflow: auto; flex-wrap: wrap; align-items: flex-end; padding: 12px; font-size: 14px; }
-.xl-approval > div:first-child { flex: 1 1 250px; min-width: 0; overflow-wrap: anywhere; }
+.xl-approval { max-height: 32dvh; overflow: auto; flex-wrap: wrap; align-items: flex-end; padding: 13px 14px 12px; font-size: 14px; }
+.xl-approval-main { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.xl-approval-head { display: flex; align-items: center; gap: 9px; min-height: 28px; }
+.xl-approval-head img { flex: none; width: 28px; height: 28px; border-radius: 50%; background: var(--xl-tint); }
+.xl-approval-head > div { min-width: 0; display: grid; gap: 1px; }
 .xl-approval strong { font-weight: 700; }
+.xl-approval-head small { color: var(--xl-dim); font-size: 12px; }
+.xl-approval-detail { margin: 8px 0 0; color: var(--xl-ink); }
 .xl-approval pre { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.5 var(--xl-mono); overflow-wrap: anywhere; }
-.xl-question { flex-wrap: wrap; margin-top: 12px; font-size: 14px; }
-.xl-question span { width: 100%; }
+.xl-question { flex-wrap: wrap; margin: 13px 0 0; padding: 0; border: 0; min-width: 0; font-size: 14px; }
+.xl-question legend { width: 100%; padding: 0; margin-bottom: 7px; font-weight: 700; }
+.xl-question-required { margin-left: 7px; color: var(--xl-dim); font-size: 12px; font-weight: 400; }
 .xl-decision { margin-left: auto; }
 .xl-decision button, .xl-question button {
   text-align: left; overflow-wrap: anywhere; padding: 6px 12px;
   border: 1px solid var(--xl-stroke); background: var(--xl-bg);
 }
+.xl-question button { display: inline-flex; justify-content: flex-start; min-height: 32px; }
+.xl-question button svg { width: 15px; height: 15px; color: currentColor; }
+.xl-question input { flex: 1 1 220px; min-width: 160px; }
 .xl-decision button:not(:disabled):hover, .xl-question button:not(:disabled):hover { background: var(--xl-hover); }
 .xl-decision button:not(:disabled):active, .xl-question button:not(:disabled):active { background: var(--xl-active); }
 .xl-chat .xl-approval button:is(.is-accept, [aria-pressed=true]) { color: var(--xl-bg); background: var(--xl-ink); border-color: var(--xl-ink); }
