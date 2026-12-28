@@ -1,0 +1,1102 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { once } from 'node:events';
+import os from 'node:os';
+import path from 'node:path';
+import { createCanvas } from '@napi-rs/canvas';
+import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-server.mjs';
+import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
+import { CodexClient } from '../scripts/xiaolan/codex.mjs';
+import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
+import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
+import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
+
+const origin = 'http://127.0.0.1:5173';
+const canvas = createCanvas(8, 5);
+canvas.getContext('2d').fillRect(0, 0, 8, 5);
+const png = await canvas.encode('png');
+const dataUrl = 'data:image/png;base64,' + png.toString('base64');
+const auth = cookie => ({ 'content-type': 'application/json', origin, cookie });
+const parse = s => s.split('\n\n').filter(x => x.startsWith('event:')).map(x => {
+  const [name, data] = x.split('\n');
+  return { event: name.slice(7), data: JSON.parse(data.slice(6)) };
+});
+
+async function fixture(t, options = {}, nativeClient) {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-'));
+  const cfg = { dir, model: 'gpt-test', mode: 'chatgpt', origins: [origin], ...options };
+  let base, server, calls = 0;
+  const first = Promise.withResolvers(), gate = Promise.withResolvers();
+  const additions = [];
+  const agent = nativeClient ? new HomeAgent(cfg, nativeClient) : {
+    client: { ready: async () => {} },
+    close() {}, release() {},
+    async steer(sessionId, messageId, text) { additions.push({ sessionId, messageId, text }); },
+    async run({ messages, emit, signal, save, load, permission, onApproval, cwd, profile, plan }) {
+      calls++;
+      const m = messages.at(-1);
+      if (m.text === 'progress-only') {
+        const timeline = turnProgress({ emit, config: cfg, cwd, provider: 'deepseek', media: [] });
+        emit('runtime', { model: 'deepseek-test', effort: 'max' });
+        timeline.message('item/completed', { item: {
+          id: 'height', type: 'agentMessage', text: '【进度：计算缩略图高度】\n接着核对缩放后的高度。',
+        } });
+        assert.equal(timeline.continueIfNeeded(), true);
+        timeline.message('item/completed', { item: {
+          id: 'height', type: 'agentMessage', text: '【进度：复核像素】',
+        } });
+        assert.equal(timeline.continueIfNeeded(), false);
+        timeline.finish();
+        return;
+      }
+      if (m.text === 'captions') {
+        emit('liveTitle', 'Designing SVG layout');
+        emit('liveTitle', 'Positioning stars');
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+        emit('liveTitle', '');
+        emit('delta', '完成。');
+        return;
+      }
+      if (m.text === 'timeline') {
+        const command = { id: '2', kind: 'tool', label: '执行命令', command: 'Get-Content 星图.csv', running: true };
+        emit('previewDelta', '读取');
+        emit('progress', { id: '1', kind: 'update', text: '读取星图。' });
+        emit('progress', command);
+        emit('progress', { ...command, output: '7' });
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+        emit('progress', { ...command, running: false, output: '7,13', duration: 452, exitCode: 0 });
+        emit('previewDelta', '合计 20');
+        emit('delta', '合计 20');
+        return;
+      }
+      if (plan) {
+        emit('runtime', { ...profile, plan, sandbox: 'workspaceWrite', reviewer: 'user' });
+        emit('usage', { used: 420, window: 12000 });
+        emit('steps', [{ step: '阅读附件', status: 'completed' }]);
+        emit('proposalDelta', '旧版');
+        emit('proposal', '确认后的计划');
+        return;
+      }
+      if (m.text === 'read-files') {
+        for (const f of m.media) {
+          if (f.kind === 'attachment') emit('delta', await readFile(path.join(cwd, f.relativePath), 'utf8'));
+          else emit('delta', (await load(f)).mime);
+        }
+        return;
+      }
+      if (m.text === 'approvals') {
+        emit('runtime', { model: 'gpt-test', effort: 'max', sandbox: 'workspaceWrite', reviewer: permission });
+        emit('progress', '正在准备文件');
+        const votes = ['A','B'].map(command => onApproval({ kind: 'item/commandExecution/requestApproval', params: { command } }));
+        first.resolve();
+        emit('delta', (await Promise.all(votes)).join(','));
+        return;
+      }
+      if (m.text === 'questions') {
+        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？' }] } });
+        first.resolve();
+        emit('delta', JSON.stringify(await vote));
+        return;
+      }
+      if (m.text === 'document') {
+        const source = await readFile(path.join(cwd, m.media[0].relativePath), 'utf8');
+        await writeFile(path.join(cwd, 'outputs', '成品 1.html'), '<!doctype html><title>成品</title>' + source);
+        await writeFile(path.join(cwd, 'HANDOFF.MD'), '工作笔记');
+        emit('delta','已写入');
+        return;
+      }
+      if (m.text === 'read-back') {
+        emit('delta', await readFile(path.join(cwd, 'outputs', '成品 1.html'), 'utf8').catch(() => '无文件'));
+        return;
+      }
+      if (m.text === 'credits') {
+        await writeFile(path.join(cwd, 'outputs', '中断.html'), '<svg>');
+        throw Error('Your workspace is out of credits. Add credits to continue.');
+      }
+      if (m.text === 'ready-before-interruption') {
+        await writeFile(path.join(cwd, 'outputs', '成品 1.html'), '<p>完成</p>');
+        await writeFile(path.join(cwd, 'outputs', '草稿.txt'), '还没有完成');
+        throw Error('timeout');
+      }
+      if (m.text === 'deliver-existing') {
+        emit('delta','[打开作品](outputs/成品%201.html) [资料](https://example.com/outputs/草稿.txt)');
+        return;
+      }
+      if (m.text === 'finish') {
+        const partial = path.join(cwd, 'outputs', '中断.html');
+        await writeFile(partial, await readFile(partial,'utf8') + '</svg>');
+        emit('delta', '已继续');
+        return;
+      }
+      if (m.text === 'fail') throw Error('hidden-secret-key-XYZ');
+      if (m.text === 'image') {
+        const uploaded = await load(m.media[0]);
+        assert.equal(uploaded.mime, 'image/webp');
+        await save(png, 'image', '测试图');
+      }
+      if (m.text === 'reuse') {
+        const original = await load(m.media[0]);
+        assert.equal(original.mime, 'image/png');
+        assert.deepEqual(original.bytes, png);
+      }
+      emit('status', '已连接');
+      emit('delta', '流式');
+      if (m.text === 'wait') {
+        emit('canSteer', true);
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+      }
+      emit('delta', '回答🌟');
+    },
+  };
+  async function listen() {
+    server = createXiaolanServer(cfg, agent);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    base = 'http://127.0.0.1:' + server.address().port;
+  }
+  async function close() {
+    const ended = once(server, 'close');
+    server.shutdown();
+    await ended;
+  }
+  await listen();
+  t.after(async () => { await close(); await rm(dir, { recursive: true, force: true }); });
+  function client(extra = {}) {
+    let cookie = '';
+    async function request(route, body = {}, headers = {}) {
+      const response = await fetch(base + '/api/xiaolan/' + route, {
+        method: 'POST', headers: { ...auth(cookie), ...extra, ...headers }, body: JSON.stringify(body),
+      });
+      cookie = response.headers.get('set-cookie')?.split(';')[0] || cookie;
+      return response;
+    }
+    return {
+      request,
+      async open(data) { const res = await request('sessions', data); assert.equal(res.status, 200); return res.json(); },
+      async turn(data) { const res = await request('turns', data); assert.equal(res.status, 200); return parse(await res.text()); },
+      get(url, headers = {}) { return fetch(base + url, { headers: { origin, cookie, ...extra, ...headers } }); },
+    };
+  }
+  return { client, dir, additions, first: first.promise, resume: gate.resolve, calls: () => calls, restart: async () => { await close(); await listen(); } };
+}
+
+test('项目模式缺密钥、非 GPT 模型、生产使用个人登录均拒绝启动', () => {
+  assert.throws(() => configuration({}), /XIAOLAN_API_KEY/);
+  assert.throws(() => configuration({ NODE_ENV: 'production' }, true), /禁止/);
+  assert.throws(() => configuration({ XIAOLAN_API_KEY: 'fake', XIAOLAN_CODEX_MODEL: 'other' }), /GPT/);
+  assert.throws(() => configuration({ XIAOLAN_API_KEY: 'fake', NODE_ENV: 'production' }), /HTTPS/);
+});
+
+test('网站使用原生工具时，运行实例只能接受代理指定的一个用户', async t => {
+  const secret = 's'.repeat(40);
+  const env = { XIAOLAN_API_KEY:'fake', XIAOLAN_ORIGIN:'https://example.org', XIAOLAN_PROXY_SECRET:secret, NODE_ENV:'production' };
+  assert.throws(() => configuration(env), /XIAOLAN_WORKER_USER/);
+  const { workerUser } = configuration({...env, XIAOLAN_WORKER_USER:'one'});
+  const app = await fixture(t, { secret, workerUser, mode:'api' });
+  const connected = user => app.client({'x-starry-secret': secret, 'x-starry-user':user});
+  assert.equal((await connected('other').request('sessions')).status,403);
+  assert.equal((await connected('one').request('sessions')).status,200);
+});
+
+test('只允许明确来源，拒绝普通表单和无效输入，不创建模型请求', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const bad = await a.request('sessions', {}, { origin: 'https://invalid.example' });
+  assert.equal(bad.status, 403);
+  assert.equal(bad.headers.get('access-control-allow-origin'), null);
+  assert.equal((await a.request('sessions', {}, { 'content-type': 'text/plain' })).status, 415);
+  const { sessionId } = await a.open();
+  for (const input of [{}, { text: ' '.repeat(4) }, { text: 'x'.repeat(8001) }, { attachments: [{}] },
+    { attachments: [{ dataUrl: 'data:image/png;base64,ZmFrZQ==' }] }, { attachments: Array(7).fill({ dataUrl }) }]) {
+    assert.equal((await a.request('turns', { sessionId, requestId: id(), ...input })).status, 400);
+  }
+  assert.equal(app.calls(), 0);
+  assert.equal((await a.open({sessionId})).messages.length, 0);
+});
+
+test('混合上传按顺序精确读取，坏批次零落盘，复用旧版本不能跨会话', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open();
+  const document = (name, value) => ({ filename: name, dataUrl: 'data:text/plain;base64,' + Buffer.from(value).toString('base64') });
+  const batch = [document('素材.txt','甲'), { dataUrl }, document('素材.txt','乙'), { dataUrl }];
+  const job = attachments => ({ sessionId, text: 'read-files', requestId: id(), attachments });
+  const invalid = [...batch, document('../out.txt','无效')];
+  assert.equal((await a.request('turns',job(invalid))).status,400);
+  assert.equal((await a.request('turns',job([document('大.txt','A'.repeat(8388608)),batch[0]]))).status,400);
+  for (const root of ['media','work']) await assert.rejects(access(path.join(app.dir,root,sessionId)),{code:'ENOENT'});
+  const result = (await a.turn(job(batch))).at(-1).data;
+  assert.equal(result.messages[1].text,'甲image/webp乙image/webp');
+  assert.equal((await (await a.request('history',{query:'素材.txt'})).json())[0].id,sessionId);
+  assert.notEqual(result.messages[0].media[0].relativePath,result.messages[0].media[2].relativePath);
+  const file = (await a.turn({ ...job([batch[0]]), text:'document' })).at(-1).data.messages.at(-1).media[0];
+  const reuse = job([{mediaName:file.name}]);
+  assert.equal((await a.turn(reuse)).at(-1).data.messages.at(-1).text,'<!doctype html><title>成品</title>甲');
+  assert.equal((await a.request('turns',{...reuse,sessionId:(await a.open({new:true})).sessionId})).status,400);
+});
+
+test('长消息的默认标题取完整首句，不截断表情或影响原文', async t => {
+  const app = await fixture(t), a = app.client();
+  const {sessionId} = await a.open();
+  const text = '将两张截图整理成图片清单。请按上传顺序生成 UTF-8 的 CSV，识别每张图的主题和具体内容。';
+  const first = (await a.turn({sessionId, requestId:id(), text})).at(-1).data;
+  assert.equal(first.title,'将两张截图整理成图片清单');
+  assert.equal(first.messages[0].text,text);
+  const next = await a.open({new:true});
+  const long = (await a.turn({sessionId:next.sessionId,requestId:id(),text:'🪐'.repeat(55)})).at(-1).data;
+  assert.equal(long.title,'🪐'.repeat(31)+'…');
+});
+
+test('搜索标题与正文，重命名、置顶、归档、恢复按所有者隔离，重启保留', async t => {
+  const app = await fixture(t), a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  await a.turn({ sessionId, requestId:id(), text:'主题' });
+  const change = async (change, who=a) => who.request('organize',{ sessionId, change });
+  const search = async (query, who=a) => (await who.request('history',{query})).json();
+  assert.equal((await change({title:'颜色 2026'})).status,200);
+  assert.equal((await change({title:' '})).status,400);
+  assert.equal((await change({title:'错',pinned:true})).status,400);
+  assert.equal((await change({pinned:true})).status,200);
+  assert.equal((await change({archived:true},b)).status,404);
+  assert.equal((await search('主题',b)).length,0);
+  assert.equal((await search('颜色'))[0].id,sessionId);
+  assert.equal((await search('流式回答'))[0].id,sessionId);
+  assert.equal((await search('主题'))[0].pinned,1);
+  assert.equal((await search('title')).length,0);
+  assert.equal((await change({archived:true})).status,200);
+  await app.restart();
+  assert.notEqual((await a.open()).sessionId,sessionId);
+  assert.equal((await a.open({sessionId})).archived,1);
+  assert.equal((await a.request('turns',{sessionId,requestId:id(),text:'误发'})).status,409);
+  assert.equal((await change({archived:false})).status,200);
+  const old = await a.open({sessionId});
+  assert.equal(old.title,'颜色 2026');
+  assert.equal(old.pinned,1);
+  assert.equal(old.archived,0);
+});
+
+test('拒绝未提供的模型与过期权限，独立计划事件可以完成并在重启后读取', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId, models, profile } = await a.open({permission:'ask'});
+  assert.equal(models[0].model,profile.model);
+  for (const bad of [null,{model:'other',effort:'max'},{...profile,effort:'nonsense'}]) {
+    assert.equal((await a.request('sessions',{sessionId,profile:bad})).status,400);
+  }
+  const msg = {sessionId,text:'只给计划',plan:true,requestId:id(),profile};
+  assert.equal((await a.request('turns',{...msg,permission:'full'})).status,409);
+  assert.equal((await a.request('turns',{...msg,profile:{...profile,effort:'other'}})).status,409);
+  assert.equal((await a.request('turns',{...msg,profile:{...profile,provider:'deepseek'}})).status,409);
+  const plan = (await a.turn(msg)).at(-1).data.messages[1];
+  assert.equal(plan.status,'completed');
+  assert.equal(plan.proposal,'确认后的计划');
+  assert.equal(plan.text,'');
+  assert.equal(plan.runtime.plan,true);
+  assert.equal(plan.steps[0].status,'completed');
+  assert.equal(plan.usage.used,420);
+  assert.equal((await (await a.request('history',{query:'确认后的计划'})).json())[0].id,sessionId);
+  await app.restart();
+  assert.deepEqual((await a.open({sessionId})).messages[1],plan);
+});
+
+test('分开切换模型和强度后，保存选择，拒绝过期设置，下一轮使用已确认的组合', async t => {
+  const deepseek = { model: 'deepseek-test', efforts: ['low', 'high', 'max'] };
+  const app = await fixture(t, { deepseek }), client = app.client();
+  const { sessionId, profile: initial } = await client.open();
+  assert.equal(initial.provider, 'openai');
+  const choice = { model: deepseek.model, provider: 'deepseek', effort: initial.effort };
+  const high = { ...choice, effort: 'high' };
+  assert.deepEqual((await client.open({ sessionId, profile: choice })).profile, choice);
+  assert.deepEqual((await client.open({ sessionId, profile: high })).profile, high);
+  const bad = { ...high, effort: 'ultra' };
+  assert.equal((await client.request('sessions', { sessionId, profile: bad })).status, 400);
+  await app.restart();
+  assert.deepEqual((await client.open({ sessionId })).profile, high);
+  const msg = { sessionId, requestId: id(), text: '验证选择', plan: true };
+  assert.equal((await client.request('turns', { ...msg, profile: choice })).status, 409);
+  const end = (await client.turn({ ...msg, profile: high })).at(-1).data;
+  assert.deepEqual(end.profile, high);
+  assert.deepEqual(end.messages[1].runtime, { ...high, plan: true, sandbox: 'workspaceWrite', reviewer: 'user' });
+  deepseek.model = 'deepseek-new';
+  assert.equal((await client.request('turns', { ...msg, requestId: id(), profile: high })).status, 400);
+  assert.equal(app.calls(), 1);
+  assert.deepEqual((await client.open({ sessionId, profile: initial })).profile, initial);
+});
+
+test('排队自动串行、取消、去重，切换窗口继续监听，运行中重命名不覆盖结果', async t => {
+  const app = await fixture(t), a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const requestId = id();
+  const response = await a.request('turns',{sessionId,requestId,text:'wait'});
+  await app.first;
+  const next = {sessionId,requestId,id:id(),text:'消息二'};
+  const third = {sessionId,requestId,id:id(),text:'取消'};
+  assert.equal((await b.request('queue',next)).status,404);
+  assert.equal((await a.request('queue',{...next,requestId:id()})).status,409);
+  for (const item of [next,next,third]) assert.equal((await a.request('queue',item)).status,200);
+  assert.equal((await a.request('queue',{sessionId,id:third.id})).status,200);
+  assert.equal((await a.open({sessionId})).queue.length,1);
+  assert.equal((await a.request('organize',{sessionId,change:{title:'队列测试'}})).status,200);
+  const watching = await a.request('watch',{sessionId,requestId});
+  app.resume();
+  const end = parse(await response.text()).at(-1).data;
+  assert.deepEqual(end,parse(await watching.text()).at(-1).data);
+  assert.equal(end.title,'队列测试');
+  assert.equal(end.messages.length,4);
+  assert.equal(end.messages[2].id,next.id);
+  assert.equal(end.messages[3].status,'completed');
+  assert.equal(end.queue.length,0);
+  assert.equal(app.calls(),2);
+});
+
+test('停止、上游失败和重启后暂停队列，明确继续才发送', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open();
+  const requestId = id();
+  const response = await a.request('turns',{sessionId,requestId,text:'wait'});
+  await app.first;
+  const first = id(), last = id();
+  await a.request('queue',{sessionId,requestId,id:first,text:'fail'});
+  await a.request('queue',{sessionId,requestId,id:last,text:'done'});
+  await a.request('interrupt',{sessionId,requestId});
+  assert.equal(parse(await response.text()).at(-1).data.queue.length,2);
+  await app.restart();
+  assert.equal(app.calls(),1);
+  assert.equal((await a.open({sessionId})).queue.length,2);
+  assert.equal((await a.request('turns',{sessionId,requestId:last,resume:true})).status,409);
+  const failed = (await a.turn({sessionId,requestId:first,resume:true})).at(-1).data;
+  assert.equal(failed.messages.at(-1).status,'failed');
+  assert.equal(failed.queue.length,1);
+  assert.equal(app.calls(),2);
+  const end = (await a.turn({sessionId,requestId:last,resume:true})).at(-1).data;
+  assert.equal(end.messages.at(-1).status,'completed');
+  assert.equal(end.queue.length,0);
+  assert.equal(app.calls(),3);
+});
+
+test('创建会话等待 Codex 就绪，启动失败返回可重试错误', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-ready-'));
+  const cfg = { dir, model: 'gpt-test', mode: 'chatgpt', origins: [origin] };
+  const agent = {
+    client: { ready: async () => { throw Error('rpc_timeout'); } },
+    close() {}, release() {},
+  };
+  const server = createXiaolanServer(cfg, agent);
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => { const ended = once(server, 'close'); server.shutdown(); await ended; await rm(dir, { recursive: true, force: true }); });
+  const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/xiaolan/sessions', {
+    method: 'POST', headers: auth(''), body: '{}',
+  });
+  assert.equal(res.status, 503);
+  assert.match(await res.text(), /暂时|重试/);
+});
+
+test('流式消息按顺序到达，重发同一编号只生成一次，重启和切换会话不丢内容', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open();
+  const args = { sessionId, requestId: id(), text: '蓝星' };
+  const turn = await a.turn(args);
+  assert.deepEqual(turn.map(e => e.event), ['snapshot', 'status', 'delta', 'delta', 'done']);
+  assert.equal(turn.at(-1).data.messages.at(-1).text, '流式回答🌟');
+  assert.deepEqual((await a.turn(args)).map(e => e.event), ['done']);
+  assert.equal(app.calls(), 1);
+  const second = await a.open({ new: true });
+  assert.notEqual(second.sessionId, sessionId);
+  assert.equal(second.messages.length, 0);
+  await a.turn({ ...args, sessionId: second.sessionId, requestId: id(), text: '橙星' });
+  await app.restart();
+  const third = await a.open({ new: true });
+  assert.equal(third.history.length, 2);
+  assert.equal((await a.open({ sessionId })).messages[0].text, '蓝星');
+  assert.equal((await a.open({ sessionId: second.sessionId })).messages[0].text, '橙星');
+});
+
+test('灰色标题只出现在当前运行快照，断线续接只恢复最新一条，完成或中断不写入聊天历史', async t => {
+  for (const interrupt of [false, true]) {
+    const app = await fixture(t);
+    const client = app.client();
+    const { sessionId } = await client.open();
+    const job = { sessionId, text: 'captions', requestId: id() };
+    const original = await client.request('turns', job);
+    await app.first;
+    const watch = await client.request('watch', job);
+    const session = await client.open({ sessionId });
+    assert.equal(session.liveTitle, 'Positioning stars');
+    assert.doesNotMatch(JSON.stringify(session.messages), /Designing|Positioning|liveTitle/);
+    if (interrupt) await client.request('interrupt', job);
+    else app.resume();
+    const live = parse(await original.text());
+    const resumed = parse(await watch.text());
+    assert.deepEqual(live.filter(e => e.event === 'liveTitle' && e.data).map(e => e.data),
+      ['Designing SVG layout', 'Positioning stars']);
+    assert.equal(resumed[0].data.liveTitle, 'Positioning stars');
+    assert.equal(resumed.at(-1).event, 'done');
+    assert.doesNotMatch(JSON.stringify(resumed.at(-1).data), /Designing|Positioning|liveTitle/);
+    assert.equal(app.calls(), 1);
+    await app.restart();
+    assert.doesNotMatch(JSON.stringify(await client.open({ sessionId })), /Designing|Positioning|liveTitle/);
+  }
+});
+
+test('DeepSeek 接续后仍只有进度，网关保留说明并报告缺少答案，不再重试也不保存标题', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const events = await client.turn({ sessionId, requestId: id(), text: 'progress-only' });
+  assert.deepEqual(events.filter(e => e.event === 'liveTitle').map(e => e.data), ['计算缩略图高度', '复核像素', '']);
+  assert.equal(events.some(e => e.event === 'delta'), false);
+  await app.restart();
+  for (const snapshot of [events.at(-1).data, await client.open({ sessionId })]) {
+    const reply = snapshot.messages.at(-1);
+    assert.equal(reply.status, 'failed');
+    assert.match(reply.note, /没有给出最终答复/);
+    assert.equal(reply.text, '');
+    assert.deepEqual(reply.progress.map(row => row.text), ['接着核对缩放后的高度。']);
+    assert.doesNotMatch(JSON.stringify(snapshot), /【进度|计算缩略图高度|复核像素|liveTitle/);
+  }
+  assert.equal(app.calls(), 1);
+});
+
+test('工具更新、刷新续接和重启后都保留每次调用的唯一位置，预览不混入正文', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, text: 'timeline', requestId: id() };
+  const original = await client.request('turns', job);
+  await app.first;
+  const watch = await client.request('watch', job);
+  const partial = (await client.open({ sessionId })).messages.at(-1);
+  await original.body.cancel();
+  app.resume();
+  const resumed = parse(await watch.text());
+  assert.deepEqual(partial, resumed[0].data.messages.at(-1));
+  assert.equal(partial.progress.length, 2);
+  assert.equal(partial.progress[1].output, '7');
+  assert.equal(partial.progress[1].running, true);
+  assert.equal(partial.preview, undefined);
+  assert.equal(partial.text, '');
+  const result = resumed.at(-1).data.messages.at(-1);
+  assert.equal(result.preview, undefined);
+  assert.equal(result.text, '合计 20');
+  assert.deepEqual(result.progress.map(p => p.text || p.output), ['读取星图。', '7,13']);
+  assert.equal(result.progress[1].running, false);
+  assert.equal(result.progress[1].exitCode, 0);
+  assert.equal(app.calls(), 1);
+  await app.restart();
+  assert.deepEqual((await client.open({ sessionId })).messages.at(-1), result);
+});
+
+test('停止执行后保留已收到的命令和输出，历史中不会继续显示执行中', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, text: 'timeline', requestId: id() };
+  const response = await client.request('turns', job);
+  await app.first;
+  await client.request('interrupt', job);
+  const result = parse(await response.text()).at(-1).data.messages.at(-1);
+  assert.equal(result.status, 'interrupted');
+  assert.equal(result.progress[1].running, false);
+  assert.equal(result.progress[1].failed, true);
+  assert.equal(result.progress[1].output, '7');
+});
+
+test('运行中可接回部分内容，同一对话禁止并行提交，不允许误删', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, text: 'wait', requestId: id() };
+  const original = await a.request('turns', job);
+  await app.first;
+  const second = await a.request('watch', job);
+  const duplicate = await a.request('turns', job);
+  assert.equal((await a.request('turns', { ...job, requestId: id() })).status, 409);
+  assert.equal((await a.request('remove', job)).status, 409);
+  assert.equal((await a.open({ sessionId })).messages[1].text, '流式');
+  await original.body.cancel();
+  app.resume();
+  for (const response of [second, duplicate]) {
+    const events = parse(await response.text());
+    assert.equal(events[0].data.messages[1].text, '流式');
+    assert.equal(events.at(-1).data.messages[1].status, 'completed');
+  }
+  assert.equal(app.calls(), 1);
+});
+
+test('共享目录同一时间只允许一个对话写入，其他对话可在完成后重试，独立目录可并行', async t => {
+  for (const sharedWorkspace of [true, false]) {
+    const app = await fixture(t, { sharedWorkspace });
+    const a = app.client();
+    const { sessionId } = await a.open();
+    const running = await a.request('turns', { sessionId, text: 'wait', requestId: id() });
+    await app.first;
+    const other = await a.open({ new: true });
+    const request = { sessionId: other.sessionId, text: 'credits', requestId: id() };
+    const second = await a.request('turns', request);
+    if (sharedWorkspace) {
+      assert.equal(second.status, 429);
+      assert.match((await second.json()).error, /文件夹/);
+      assert.equal((await a.open({ sessionId: other.sessionId })).messages.length, 0);
+      assert.equal(app.calls(), 1);
+    } else {
+      assert.equal(second.status, 200);
+      assert.equal(parse(await second.text()).at(-1).data.messages.at(-1).media.length, 1);
+    }
+    app.resume();
+    assert.deepEqual(parse(await running.text()).at(-1).data.messages.at(-1).media, []);
+    if (sharedWorkspace) {
+      const retry = (await a.turn(request)).at(-1).data.messages.at(-1);
+      assert.equal(retry.media[0].title, '中断.html');
+    }
+    assert.equal(app.calls(), 2);
+  }
+});
+
+test('补充要求仅投递到当轮，去重并保存，不能跨用户、跨轮或在结束后补发', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, text: 'wait', requestId: id() };
+  const response = await a.request('turns', job);
+  await app.first;
+  const extra = { ...job, id: id(), text: '只说薄荷' };
+  assert.equal((await b.request('steer', extra)).status, 404);
+  assert.equal((await a.request('steer', { ...extra, requestId: id() })).status, 409);
+  assert.equal((await a.request('steer', { ...extra, text: ' ' })).status, 400);
+  assert.equal((await a.request('steer', extra)).status, 200);
+  assert.equal((await a.request('steer', extra)).status, 200);
+  assert.deepEqual(app.additions, [{ sessionId, messageId: extra.id, text: extra.text }]);
+  app.resume();
+  const events = parse(await response.text());
+  const saved = [{ id: extra.id, text: extra.text }];
+  assert.deepEqual(events.filter(e => e.event === 'snapshot').at(-1).data.messages[0].additions, saved);
+  assert.deepEqual(events.at(-1).data.messages[0].additions, saved);
+  assert.equal((await a.request('steer', extra)).status, 200);
+  assert.equal((await a.request('steer', { ...extra, id: id() })).status, 409);
+  assert.equal(app.calls(), 1);
+  await app.restart();
+  assert.deepEqual((await a.open({ sessionId })).messages[0].additions, saved);
+});
+
+test('停止与请求编号绑定，保留已收到的回复，下一条可立即发送', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, text: 'wait', requestId: id() };
+  const response = await a.request('turns', job);
+  await app.first;
+  assert.equal((await (await a.request('interrupt', { ...job, requestId: id() })).json()).stopped, false);
+  assert.equal((await (await a.request('interrupt', job)).json()).stopped, true);
+  const partial = parse(await response.text()).at(-1).data.messages[1];
+  assert.equal(partial.text, '流式');
+  assert.equal(partial.status, 'interrupted');
+  assert.equal((await a.turn({ sessionId, text: 'next', requestId: id() })).at(-1).data.messages[3].status, 'completed');
+});
+
+test('禁止跨浏览器读取、停止、删除，图片类型校验、分段下载与删除都生效', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, text: 'image', attachments: [{ dataUrl }], requestId: id() };
+  const result = await a.turn(job);
+  const image = result.find(e => e.event === 'media').data;
+  const url = image.url;
+  assert.equal(image.width, 8);
+  assert.equal(image.height, 5);
+  assert.deepEqual(Buffer.from(await (await a.get(url)).arrayBuffer()), png);
+  const slice = await a.get(url, { Range: 'bytes=1-7' });
+  assert.equal(slice.status, 206);
+  assert.deepEqual(Buffer.from(await slice.arrayBuffer()), png.subarray(1, 8));
+  assert.equal((await a.get(url, { Range: 'bytes=-6' })).status, 206);
+  assert.equal((await a.get(url, { Range: 'bytes=778899-' })).status, 416);
+  assert.match((await a.get(url + '?download')).headers.get('content-disposition'), /^attachment/);
+  assert.equal((await b.get(url)).status, 404);
+  for (const r of ['sessions','interrupt','turns','watch','remove']) assert.equal((await b.request(r, job)).status, 404);
+  assert.equal((await a.request('remove', { sessionId })).status, 200);
+  assert.equal((await a.get(url)).status, 404);
+  assert.equal((await a.open()).history.length, 0);
+});
+
+test('上传图片的工作副本与模型像素一致，同名互不覆盖，重新引用从不可变快照恢复', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open();
+  const job = attachments => ({sessionId,requestId:id(),text:'read-files',attachments});
+  const image = { imageName:'白鹭 1.png', dataUrl };
+  const result = (await a.turn(job([image,image,{imageName:'../out.png',dataUrl}]))).at(-1).data;
+  const [one,two,unknown] = result.messages[0].media;
+  assert.equal(one.title,image.imageName);
+  assert.match(one.relativePath,/^inputs\/[0-9a-f]{20}\/白鹭 1\.webp$/);
+  assert.notEqual(one.relativePath,two.relativePath);
+  assert.match(unknown.relativePath,/^inputs\/[0-9a-f]{20}\/上传的图片\.webp$/);
+  const dir = path.join(app.dir,'work',sessionId);
+  const pixels = await normalizeUpload(dataUrl);
+  assert.equal(one.size,pixels.length);
+  assert.deepEqual(await readFile(path.join(dir,one.relativePath)),pixels);
+  await writeFile(path.join(dir,one.relativePath),'edited');
+  const repeated = (await a.turn(job([{mediaName:one.name}]))).at(-1).data.messages.at(-2).media[0];
+  assert.notEqual(repeated.relativePath,one.relativePath);
+  assert.deepEqual(await readFile(path.join(dir,repeated.relativePath)),pixels);
+  assert.deepEqual(await readFile(path.join(dir,two.relativePath)),pixels);
+  const full = { filename:'full.txt',dataUrl:'data:text/plain;base64,'+Buffer.alloc(8388608,65).toString('base64') };
+  assert.equal((await a.request('turns',job([full,{mediaName:one.name}]))).status,400);
+  assert.equal((await a.request('turns',job([{...image,filename:'doc.txt'}]))).status,400);
+  assert.equal((await a.request('turns',job([{imageName:'new.png',mediaName:one.name}]))).status,400);
+  assert.equal(app.calls(),2);
+});
+
+test('用这张图按会话复用原始像素，不接受其他用户、其他对话或混合上传的图片标识', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const created = await a.turn({ sessionId, requestId: id(), text: 'image', attachments: [{ dataUrl }] });
+  const original = created.at(-1).data.messages[1].media[0];
+  const attachment = { mediaName: original.name };
+  const args = { sessionId, requestId: id(), text: 'reuse', attachments: [attachment] };
+  const other = await a.open({ new: true });
+  const foreign = await b.open();
+  assert.equal((await b.request('turns', { ...args, sessionId: foreign.sessionId })).status, 400);
+  assert.equal((await a.request('turns', { ...args, sessionId: other.sessionId })).status, 400);
+  assert.equal((await a.request('turns', { ...args, attachments: [{ ...attachment, dataUrl }] })).status, 400);
+  assert.equal((await a.request('turns', { ...args, attachments: [{ mediaName: '../file' }] })).status, 400);
+  const result = (await a.turn(args)).at(-1).data.messages;
+  assert.equal(result[3].status, 'completed');
+  const [reused] = result[2].media;
+  assert.match(reused.relativePath,/^inputs\/[0-9a-f]{20}\/测试图\.png$/);
+  assert.deepEqual(await readFile(path.join(app.dir,'work',sessionId,reused.relativePath)),png);
+  assert.deepEqual(reused,{ ...original, kind:'upload', relativePath:reused.relativePath });
+  assert.equal(app.calls(), 2);
+});
+
+test('项目模式校验反向代理身份并隔离不同学生', async t => {
+  const secret = 's'.repeat(40);
+  const { client } = await fixture(t, { secret, mode: 'api' });
+  assert.equal((await client().request('sessions')).status, 401);
+  assert.equal((await client({ 'x-starry-user': 'studentA' }).request('sessions')).status, 401);
+  const a = client({ 'x-starry-secret': secret, 'x-starry-user': 'studentA' });
+  const b = client({ 'x-starry-secret': secret, 'x-starry-user': 'studentB' });
+  const { sessionId } = await a.open();
+  assert.equal((await b.request('sessions', { sessionId })).status, 404);
+  const events = await a.turn({ sessionId, text: 'fail', requestId: id() });
+  assert.equal(events.at(-1).data.messages.at(-1).status, 'failed');
+  assert.doesNotMatch(JSON.stringify(events), /hidden-secret|studentA/);
+});
+
+test('异常退出后历史中的运行状态改为中断，不重复扣费或留下永久转圈', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-test-'));
+  const chats = new Chats(dir);
+  const chat = chats.create('a');
+  chat.messages.push({ role: 'assistant', text: '部分', status: 'running', media: [] });
+  chats.put(chat);
+  chats.close();
+  const next = new Chats(dir);
+  t.after(async () => { next.close(); await rm(dir, { recursive: true, force: true }); });
+  assert.equal(next.get('a', chat.id).messages[0].status, 'interrupted');
+  assert.equal(next.list('a')[0].unread, 'interrupted', '人不在的时候断掉的，侧栏要标出来');
+  await assert.rejects(normalizeUpload(dataUrl.replace('image/png', 'image/jpeg')));
+});
+
+test('没人看着就结束的对话记成没看过，打开才算看过，次序不变', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const list = async () => (await a.request('history', { query: '' })).json();
+  const until = async (sessionId, ready) => {
+    for (let i = 0; i < 200; i++, await delay(10)) {
+      const row = (await list()).find(item => item.id === sessionId);
+      if (ready(row)) return row;
+    }
+    assert.fail('等不到那个状态');
+  };
+  const ended = row => !row.running;
+
+  const star = (await a.open()).sessionId;
+  const left = await a.request('turns', { sessionId: star, text: 'wait', requestId: id() });
+  await app.first;
+  await left.body.cancel();
+  assert.equal((await list())[0].unread, '', '还没做完，没有结果可看');
+  app.resume();
+  assert.equal((await until(star, ended)).unread, 'completed');
+
+  const hello = (await a.open({ new: true })).sessionId;
+  await a.turn({ sessionId: hello, text: '你好', requestId: id() });
+  const before = await list();
+  assert.deepEqual(before.map(row => [row.id, row.unread]), [[hello, ''], [star, 'completed']], '看着它做完的，不用再标');
+
+  assert.equal((await (await a.request('organize', { sessionId: star, change: { pinned: true } })).json()).unread, 'completed', '置顶和改名不算看过');
+  assert.equal((await b.request('sessions', { sessionId: star })).status, 404);
+  await app.restart();
+  assert.equal((await list())[1].unread, 'completed', '别人打不开，重启也不丢');
+  assert.deepEqual((await a.open({ sessionId: star })).history.map(row => [row.id, row.unread, row.updated]),
+    before.map(row => [row.id, '', row.updated]), '打开就是看过，排的位置不动');
+
+  const ask = async (sessionId, text) => {
+    const job = { sessionId, text, requestId: id() };
+    const stream = await a.request('turns', job);
+    const { waiting } = await until(sessionId, row => row.waiting);
+    await stream.body.cancel();
+    return { ...job, waiting };
+  };
+  const allow = await ask(star, 'approvals');
+  assert.equal(allow.waiting, 'approval');
+  const { history } = await a.open({ sessionId: hello });
+  assert.equal(history[0].waiting, 'approval', '换到别的对话，还看得见这一段在等人');
+  for (const { approvalId } of (await a.open({ sessionId: star })).approvals) {
+    assert.equal((await a.request('approve', { sessionId: star, approvalId, decision: 'accept' })).status, 200);
+  }
+  const allowed = await until(star, ended);
+  assert.deepEqual([allowed.waiting, allowed.unread], [undefined, 'completed'], '答应了就不再等人');
+  await (await a.request('watch', allow)).text();
+  assert.equal((await list())[0].unread, '', '断线期间做完的，接回来就看到了');
+
+  const stop = await ask(star, 'approvals');
+  await a.request('interrupt', stop);
+  assert.equal((await until(star, ended)).unread, '', '自己按停的，不用再提醒');
+
+  const question = await ask(hello, 'questions');
+  assert.equal(question.waiting, 'answer');
+  await a.request('interrupt', question);
+  await until(hello, ended);
+});
+
+test('权限保存到会话，自动审查转给用户的请求不能静默放行，刷新、并发批准与拒绝互不覆盖', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId, permission } = await a.open();
+  assert.equal(permission, 'full');
+  assert.equal((await a.request('sessions', { sessionId, permission:'root' })).status, 400);
+  assert.equal((await a.open({ sessionId, permission:'approve' })).permission, 'approve');
+  const job = { sessionId, requestId:id(), text:'approvals' };
+  const original = await a.request('turns',job);
+  await app.first;
+  const state = await a.open({ sessionId });
+  assert.equal(state.approvals.length, 2);
+  assert.equal(state.messages[1].runtime.reviewer, 'approve');
+  assert.deepEqual(state.messages[1].progress, ['正在准备文件']);
+  const watch = await a.request('watch', job);
+  assert.equal((await a.request('sessions', {sessionId,permission:'full'})).status,409);
+  const one = { sessionId, approvalId:state.approvals[0].approvalId, decision:'decline' };
+  assert.equal((await b.request('approve',one)).status,404);
+  assert.equal((await a.request('approve',one)).status,200);
+  assert.equal((await a.request('approve',one)).status,409);
+  assert.equal((await a.open({ sessionId })).approvals.length,1);
+  assert.equal((await a.request('approve', { ...one, approvalId:state.approvals[1].approvalId, decision:'accept' })).status,200);
+  for (const result of [original, watch]) {
+    const events = parse(await result.text());
+    assert.equal(events.at(-1).data.messages.at(-1).text,'decline,accept');
+    assert.equal(events.filter(e => e.event === 'approvalClosed').length,2);
+    assert.deepEqual(events.at(-1).data.approvals, []);
+  }
+  await app.restart();
+  assert.equal((await a.open({sessionId})).permission,'approve');
+});
+
+test('待回答问题可继续，空答案拒绝提交，中断时清理尚未处理的批准', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open({permission:'ask'});
+  const turn = await a.request('turns',{sessionId, requestId:id(), text:'questions'});
+  await app.first;
+  const { approvals } = await a.open({sessionId});
+  const body = {sessionId, approvalId:approvals[0].approvalId, decision:'accept'};
+  assert.equal((await a.request('approve',body)).status,400);
+  assert.equal((await a.request('approve',{...body,answers:['青蓝']})).status,200);
+  assert.match(parse(await turn.text()).at(-1).data.messages[1].text,/青蓝/);
+  const requestId = id();
+  const next = await a.request('turns',{sessionId, requestId, text:'approvals'});
+  await a.request('interrupt',{sessionId,requestId});
+  const result = parse(await next.text()).at(-1).data;
+  assert.equal(result.messages.at(-1).status,'interrupted');
+  assert.deepEqual(result.approvals, []);
+});
+
+test('原生提问按同轮提交回执收尾，恢复正文且不重放请求', { timeout: 20000 }, async t => {
+  const final = text => ({ type: 'agentMessage', phase: 'final_answer', text });
+  const previous = turn => [{ ...turn, id: 'old', items: [turn.items[0], final('其他回答')] }];
+  const indexing = turn => [{ ...turn, status: 'inProgress' }];
+  for (const sample of [
+    { name: '计划模式的历史没有 agentMessage', plan: true, receipt: true },
+    { name: '普通模式的历史保留空 final_answer', history: final(''), receipt: true },
+    { name: '流缺失时只恢复同轮的最终正文', history: final('原生答复'), text: '原生答复' },
+    { name: '已流式交付的正文不重复', live: final('流式答复'), history: final('流式答复'), text: '流式答复' },
+    { name: '索引初次为空，复查确认空答', first: () => [], reads: 2, history: final(''), receipt: true },
+    { name: '初次仍是上一轮，复查恢复本轮正文', first: previous, reads: 2,
+      history: final('本轮答复'), text: '本轮答复' },
+    { name: '本轮索引仍在写入，复查确认已完成', first: indexing, reads: 2, receipt: true },
+    { name: '两次均是上一轮，禁止串答', first: previous, second: previous, reads: 2 },
+    { name: '复查时读取失败，禁止当作空答成功', first: () => [], second: () => { throw Error('offline'); }, reads: 2 },
+    { name: '已有流式正文时不复查旧索引', first: previous, live: final('流式答复'), text: '流式答复' },
+    { name: '索引写入期间发现 clientId 不符，不复查', first: indexing, mismatch: true },
+    { name: '跳过提问', skip: true },
+    { name: '原生请求在用户提交前失效', expired: true },
+    { name: '无关请求的 resolved 不算回执', unrelated: true },
+    { name: '原生读取失败', unavailable: true },
+    { name: '用户消息标识不符', mismatch: true, history: final('其他回答') },
+    { name: '作答后仍有工具失败', live: { id: 'read', type: 'commandExecution',
+      command: 'exit 1', status: 'failed', exitCode: 1 } },
+    { name: '中断', status: 'interrupted' },
+    { name: '上游失败', status: 'failed' },
+  ]) await t.test(sample.name, async t => {
+    // Exercise the actual JSON-RPC, approval, SSE, persistence and hydration
+    // paths. Only the App Server process is replaced by protocol fixtures.
+    const client = new CodexClient({});
+    const threadId = id(), turnId = id(), started = Promise.withResolvers(), sent = Promise.withResolvers();
+    let runs = 0, reads = 0, turn;
+    client.child = { stdin: { end() {} }, exitCode: 0 };
+    client.ready = async () => {};
+    client.startThread = async () => threadId;
+    client.savedThreads = async () => [];
+    client.send = message => sent.resolve(message);
+    client.rpc = async (method, params) => {
+      if (method === 'thread/unsubscribe') return;
+      assert.equal(params.threadId, threadId);
+      if (method === 'thread/turns/list') {
+        reads++;
+        if (sample.unavailable) throw Error('offline');
+        if (reads === 1 && sample.first) return { data: sample.first(turn) };
+        if (reads === 2 && sample.second) return { data: sample.second(turn) };
+        return { data: [turn] };
+      }
+      assert.equal(method, 'turn/start');
+      runs++;
+      const user = { type: 'userMessage', content: params.input, clientId: sample.mismatch ? id() : params.clientUserMessageId };
+      turn = { id: turnId, status: sample.status || 'completed', items: [user, ...(sample.history ? [sample.history] : [])] };
+      started.resolve();
+      return { turn };
+    };
+    const api = (await fixture(t, {}, client)).client();
+    const { sessionId } = await api.open();
+    const job = { sessionId, requestId: id(), plan: sample.plan, text: '只提问，不输出普通文字' };
+    const stream = await api.request('turns', job);
+    await started.promise;
+    const notify = (method, params, id) => client.receive({ method, id, params: { threadId, turnId, ...params } });
+    notify('item/tool/requestUserInput', { questions: [{ id: 'color', question: '选什么颜色？' }] }, 0);
+    const { approvals } = await api.open({ sessionId });
+    assert.equal(approvals.length, 1);
+    const body = { sessionId, approvalId: approvals[0].approvalId, decision: sample.skip ? 'decline' : 'accept', answers: ['青蓝'] };
+    if (sample.expired) notify('serverRequest/resolved', { requestId: 0 });
+    assert.equal((await api.request('approve', body)).status, sample.expired ? 409 : 200);
+    const answers = sample.expired || sample.skip ? {} : { color: { answers: ['青蓝'] } };
+    assert.deepEqual(await sent.promise, { id: 0, result: { answers } });
+    if (!sample.expired) notify('serverRequest/resolved', { requestId: sample.unrelated ? 1 : 0 });
+    if (sample.live) notify('item/completed', { item: sample.live });
+    notify('turn/completed', { turn: { id: turn.id, status: turn.status } });
+    const events = parse(await stream.text());
+    assert.equal(events.at(-1).event, 'done');
+    assert.equal(events.filter(e => e.event === 'approvalClosed').length, 1);
+    assert.equal(reads, sample.reads ?? (sample.expired || sample.skip || sample.unrelated || sample.status ? 0 : 1));
+    const replay = (await api.turn(job)).at(-1).data;
+    for (const state of [events.at(-1).data, replay, await api.open({ sessionId })]) {
+      assert.deepEqual(state.approvals, []);
+      const reply = state.messages.at(-1);
+      assert.equal(reply.text, sample.text || '');
+      assert.equal(reply.status, sample.receipt || sample.text ? 'completed' : sample.status || 'failed');
+      if (sample.receipt) assert.equal(reply.note, '已提交答案');
+      else if (sample.text) assert.equal(reply.note, undefined);
+      else assert.doesNotMatch(reply.note, /已提交答案/);
+      assert.doesNotMatch(JSON.stringify(reply), /青蓝|其他回答/);
+    }
+    assert.equal(runs, 1);
+  });
+});
+
+test('网页上传文件、生成 HTML、预览隔离、中文下载、重读与跨会话校验', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const attachment = { filename:'素材.txt', dataUrl:'data:text/plain;base64,' + Buffer.from('暮色').toString('base64') };
+  const job = { sessionId, requestId:id(), text:'document', attachments:[attachment] };
+  for (const filename of ['../escape.txt','a\\b.txt','..','CON.txt','x.exe','.env','a:b.md']) {
+    assert.equal((await a.request('turns', { ...job, attachments:[{...attachment,filename}] })).status,400);
+  }
+  const events = await a.turn(job);
+  const [input, output] = events.at(-1).data.messages;
+  assert.equal(input.media[0].kind,'attachment');
+  assert.equal(output.media.length,1);
+  const file = output.media[0];
+  assert.equal(file.kind,'file');
+  assert.equal(file.relativePath,'outputs/成品 1.html');
+  const expected = '<!doctype html><title>成品</title>暮色';
+  const page = await a.get(file.url);
+  assert.match(page.headers.get('content-type'),/^text\/html/);
+  assert.match(page.headers.get('content-security-policy'), /sandbox allow-scripts; default-src 'none'/);
+  assert.doesNotMatch(page.headers.get('content-security-policy'), /allow-same-origin/);
+  assert.equal(await page.text(),expected);
+  const download = await a.get(file.url+'?download');
+  assert.match(download.headers.get('content-disposition'),/filename\*=UTF-8''%E6%88%90%E5%93%81%201.html/);
+  assert.equal(await download.text(),expected);
+  assert.equal((await b.get(file.url)).status,404);
+  const read = async current => (await a.turn({sessionId:current,requestId:id(),text:'read-back'})).at(-1).data.messages.at(-1);
+  const round2 = await read(sessionId);
+  assert.equal(round2.text,expected);
+  assert.equal(round2.media.length,0);
+  assert.equal((await read((await a.open({new:true})).sessionId)).text,'无文件');
+  assert.equal((await a.request('remove',{sessionId})).status,200);
+  assert.equal((await a.get(file.url)).status,404);
+  await assert.rejects(access(path.join(app.dir,'work',sessionId)),{code:'ENOENT'});
+});
+
+test('卡片封面和预览用同一套隔离，上传的网页不运行，别人打不开', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const upload = (filename, text) => ({ filename, dataUrl:'data:text/plain;base64,' + Buffer.from(text).toString('base64') });
+  const attachments = [upload('素材.txt','暮色'), upload('网页.html','<script></script>'), upload('星.svg','<svg/>')];
+  const [input, output] = (await a.turn({ sessionId, requestId:id(), text:'document', attachments })).at(-1).data.messages;
+  const { url } = output.media[0];
+  const page = await a.get(url), cover = await a.get(url+'?cover'), body = await cover.text();
+  assert.match(cover.headers.get('content-type'),/^text\/html/);
+  assert.equal(cover.headers.get('content-security-policy'),page.headers.get('content-security-policy'));
+  assert.equal(Number(cover.headers.get('content-length')),Buffer.byteLength(body));
+  assert.match(body,/^<!doctype html><script>/,'脚本排到 doctype 前面，整页会按旧规矩排版');
+  assert.equal(body.replace(/<script>[^]*<\/script>/,''),await page.text());
+  assert.equal((await b.get(url+'?cover')).status,404);
+  const [, html, svg] = await Promise.all(input.media.map(file => a.get(file.url+'?cover')));
+  assert.match(html.headers.get('content-disposition'),/^attachment/);
+  assert.equal(svg.headers.get('content-type'),'image/svg+xml');
+  assert.doesNotMatch(svg.headers.get('content-security-policy'),/script/);
+});
+
+test('额度耗尽时保留未完成下载，刷新不额外请求模型，继续后产生新的独立可预览版本', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const {sessionId} = await a.open();
+  const job = {sessionId, requestId:id(), text:'credits'};
+  const reply = (await a.turn(job)).at(-1).data.messages.at(-1);
+  assert.equal(reply.status,'failed');
+  assert.match(reply.note,/额度不足/);
+  assert.equal(reply.media[0].draft,true);
+  assert.ok(reply.startedAt > 0);
+  const old = reply.media[0].url;
+  const file = await a.get(old);
+  assert.match(file.headers.get('content-disposition'),/^attachment/);
+  assert.equal(await file.text(),'<svg>');
+  assert.match((await a.get(old+'?cover')).headers.get('content-disposition'),/^attachment/);
+  await app.restart();
+  const replay = (await a.turn(job)).at(-1).data.messages.at(-1);
+  assert.equal(replay.media[0].url,old);
+  assert.equal(app.calls(),1);
+  const final = (await a.turn({sessionId,requestId:id(),text:'finish'})).at(-1).data.messages.at(-1);
+  assert.equal(final.status,'completed');
+  assert.equal(final.media.length,1);
+  assert.equal(final.media[0].draft,undefined);
+  const page = await a.get(final.media[0].url);
+  assert.match(page.headers.get('content-type'),/^text\/html/);
+  assert.equal(await page.text(),'<svg></svg>');
+  assert.equal(await (await a.get(old)).text(),'<svg>');
+});
+
+test('主动继续可交付已写完的草稿，跨重启与再次失败仍可用，拒绝过期请求和无关链接', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const {sessionId} = await a.open();
+  const turn = async (text, continueDraft) =>
+    (await a.turn({sessionId, requestId:id(), text, continueDraft})).at(-1).data.messages.at(-1);
+  const first = await turn('ready-before-interruption');
+  assert.equal(first.media.length,2);
+  const old = first.media.find(f => f.title.endsWith('html'));
+  assert.equal(old.draft,true);
+  const retry = await turn('fail', first.id);
+  assert.equal(retry.draftFrom,first.id);
+  assert.equal(retry.media.length,0);
+  await app.restart();
+  const stale = {sessionId, requestId:id(), text:'deliver-existing', continueDraft:first.id};
+  assert.equal((await a.request('turns',stale)).status,409);
+  assert.equal((await a.request('turns',{...stale,continueDraft:retry.id,plan:true})).status,409);
+  const final = await turn('deliver-existing',retry.id);
+  assert.equal(final.status,'completed');
+  assert.equal(final.media.length,1);
+  const [file] = final.media;
+  assert.equal(file.title,old.title);
+  assert.notEqual(file.name,old.name);
+  assert.equal(file.draft,undefined);
+  assert.match((await a.get(old.url)).headers.get('content-disposition'),/^attachment/);
+  assert.equal(await (await a.get(file.url)).text(),'<p>完成</p>');
+  assert.equal((await a.request('turns',{...stale,continueDraft:final.id})).status,409);
+  assert.equal((await turn('deliver-existing')).media.length,0);
+});
+
+test('继续时未改写的交付物必须与本会话草稿逐字节相同', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const {sessionId} = await a.open();
+  const first = (await a.turn({sessionId, requestId:id(), text:'ready-before-interruption'})).at(-1).data.messages.at(-1);
+  await writeFile(path.join(app.dir,'work',sessionId,'outputs','成品 1.html'), '<p>变更</p>');
+  const final = (await a.turn({sessionId, requestId:id(), text:'deliver-existing',continueDraft:first.id})).at(-1).data.messages.at(-1);
+  assert.equal(final.media.length,0);
+  assert.match(final.note,/未附上/);
+});
+
+test('进程占用会话工作目录时仍能删除内容并撤销下载，重启后回收空目录', async t => {
+  const app = await fixture(t);
+  const a = app.client();
+  const { sessionId } = await a.open();
+  const events = await a.turn({ sessionId, requestId: id(), text: 'credits' });
+  const file = events.at(-1).data.messages.at(-1).media[0];
+  const cwd = path.join(app.dir, 'work', sessionId);
+  const child = spawn(process.execPath, ['-e', 'process.stdin.resume(); console.log("ready")'], {
+    cwd, stdio: 'pipe', windowsHide: true,
+  });
+  const closed = once(child, 'close');
+  try {
+    await once(child.stdout, 'data');
+    assert.equal((await a.request('remove', { sessionId })).status, 200);
+    assert.equal((await a.request('sessions', { sessionId })).status, 404);
+    assert.equal((await a.get(file.url)).status, 404);
+    if (process.platform === 'win32') assert.deepEqual(await readdir(cwd), []);
+    assert.equal(child.exitCode, null);
+  } finally {
+    child.stdin.end();
+    await closed;
+  }
+  await app.restart();
+  for (let i = 0; i < 50 && await access(cwd).then(() => true, () => false); i++) await delay(20);
+  await assert.rejects(access(cwd), { code: 'ENOENT' });
+});
+
+test('延迟回收只能移除原空目录，保留后来写入的文件和同名替换目录', async t => {
+  const app = await fixture(t);
+  const sessionId = id();
+  const cwd = path.join(app.dir, 'work', sessionId);
+  await mkdir(cwd, { recursive: true });
+  const stat = await lstat(cwd, { bigint: true });
+  const identity = [stat.dev, stat.ino, stat.birthtimeNs].join(':');
+  const file = path.join(cwd, '后来添加.txt');
+  await writeFile(file, '保留');
+  await finishEmptyDirectory(app, sessionId, identity);
+  assert.equal(await readFile(file, 'utf8'), '保留');
+  await rm(file);
+  await finishEmptyDirectory(app, sessionId, 'another-directory');
+  assert.deepEqual(await readdir(cwd), []);
+  await finishEmptyDirectory(app, sessionId, identity);
+  await assert.rejects(access(cwd), { code: 'ENOENT' });
+});
+
+test('删除对话不误删用户指定的工作目录，拒绝沿着目录链接写入或删除别处文件', async t => {
+  const shared = await mkdtemp(path.join(os.tmpdir(),'starry-shared-'));
+  t.after(()=>rm(shared,{recursive:true,force:true}));
+  const keep = path.join(shared,'已有文件.txt');
+  await writeFile(keep,'保留');
+  const a = (await fixture(t,{workspace:shared,sharedWorkspace:true})).client();
+  const {sessionId} = await a.open();
+  await a.turn({sessionId,requestId:id(),text:'hello'});
+  assert.equal((await a.request('remove',{sessionId})).status,200);
+  assert.equal(await readFile(keep,'utf8'),'保留');
+  const app = await fixture(t), b = app.client();
+  const {sessionId:other} = await b.open();
+  await mkdir(path.join(app.dir,'work'),{recursive:true});
+  await symlink(shared,path.join(app.dir,'work',other),process.platform === 'win32' ? 'junction' : 'dir');
+  const result = (await b.turn({sessionId:other,requestId:id(),text:'hello'})).at(-1).data.messages.at(-1);
+  assert.equal(result.status,'failed');
+  assert.equal(app.calls(),0);
+  assert.equal((await b.request('remove',{sessionId:other})).status,500);
+  assert.equal(await readFile(keep,'utf8'),'保留');
+});

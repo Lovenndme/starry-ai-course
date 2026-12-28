@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { FloatingXiaolan } from './components/FloatingXiaolan';
 import { AchievementsPage } from './pages/AchievementsPage';
 import { AnimationDetailPage } from './pages/AnimationDetailPage';
 import { AnimationStudioPage } from './pages/AnimationStudioPage';
@@ -725,7 +726,7 @@ export function App() {
   }, [active.kind, applyRoute, showNotice]);
 
   return (
-    <div className="app-stage">
+    <div className="app-stage" data-route={active.hash}>
       <iframe
         ref={iframeRef}
         title="Starry 星启 · 第 1 课互动课堂"
@@ -828,6 +829,7 @@ export function App() {
           <ProfilePage onNotice={showNotice} onReset={handleGlobalReset} />
         </div>
       )}
+      <FloatingXiaolan onNotice={showNotice} />
       {notice && (
         <div className="app-notice" role="status">
           {notice}

@@ -1,0 +1,316 @@
+/**
+ * Protocol smoke test with the installed Codex CLI and a loopback Responses
+ * fixture. No personal sign-in, OpenAI project secrets, or paid completions.
+ */
+import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { zstdDecompressSync } from 'node:zlib';
+import { CodexClient, launchOptions } from './xiaolan/codex.mjs';
+import { HomeAgent } from './xiaolan/agent.mjs';
+import { createXiaolanServer, localWindowsCli } from './xiaolan-codex-server.mjs';
+import { id } from './xiaolan/storage.mjs';
+import { DatabaseSync } from 'node:sqlite';
+
+const key = 'only-for-loopback-protocol-test';
+const stamp = 'starry-' + randomBytes(12).toString('hex');
+const skillMarker = 'SKILL-' + randomBytes(12).toString('hex');
+const firstPrompt = '$starry-card 请画一张测试插画';
+const requests = [];
+const guide = (await readFile(new URL('./xiaolan/AGENTS.md', import.meta.url), 'utf8')).trim();
+const server = createServer(async (req, res) => {
+  if (req.url !== '/v1/responses' || req.method !== 'POST' || req.headers.authorization !== 'Bearer ' + key) {
+    res.writeHead(403);
+    return res.end();
+  }
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const bytes = Buffer.concat(chunks);
+  const body = JSON.parse(req.headers['content-encoding'] === 'zstd' ? zstdDecompressSync(bytes) : bytes);
+  const index = requests.push(body);
+  const base = {
+    id: 'resp_' + index, object: 'response', model: body.model, created_at: Math.floor(Date.now() / 1000),
+    status: 'in_progress', output: [],
+  };
+  const text = '本机测试' + index;
+  const part = { type: 'output_text', text, annotations: [] };
+  const call = index === 1;
+  // The installed CLI exposes the dynamic tools via Code Mode. Execute a
+  // native command and render a PNG inside the same tool call.
+  const item = call ? {
+    id: 'ctc_test', call_id: 'call_art', type: 'custom_tool_call', name: 'exec', namespace: 'functions',
+    input: '// @exec: {"yield_time_ms": 25000}\n' +
+      'const probe=ALL_TOOLS.find(t=>t.name.includes("starry_probe")&&t.name.endsWith("stamp"));' +
+      'if(probe)text(await tools[probe.name]({}));' +
+      'text((await tools.exec_command({cmd:' + JSON.stringify('node -e "console.log(process.version, typeof process.env.OPENAI_API_KEY)"') + ',login:false})).output);text(await tools.render_art(' + JSON.stringify({
+      format: 'png', title: '星星', seconds: 3, effect: 'clear', background: '#142a60',
+      layers: [{ motion: 'still', art: '<circle cx="415" cy="210" r="60" fill="#fdd155"/>' }],
+    }) + '))', status: 'completed',
+  } : {
+    id: 'msg_' + index, role: 'assistant', type: 'message', phase: 'final_answer', status: 'completed', content: [part],
+  };
+  let sequence = 0;
+  const send = (type, event) => res.write('event: ' + type + '\ndata: ' +
+    JSON.stringify({ type, sequence_number: sequence++, ...event }) + '\n\n');
+  res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
+  send('response.created', { response: base });
+  // Exercise the CLI's actual Responses -> App Server conversion, including
+  // a split heading and a second section in the same reasoning item.
+  const output = [];
+  if (!call) {
+    const summary = { id: 'rs_' + index, type: 'reasoning', summary: [] };
+    send('response.output_item.added', { output_index: 0, item: summary });
+    for (const title of ['Preparing layout', '核对星图']) {
+      const ref = { output_index: 0, item_id: summary.id, summary_index: summary.summary.length };
+      const part = { type: 'summary_text', text: '' };
+      send('response.reasoning_summary_part.added', { ...ref, part });
+      for (const delta of ['*', '*' + title + '**', '\n\nfixture-body-only']) {
+        part.text += delta;
+        send('response.reasoning_summary_text.delta', { ...ref, delta });
+      }
+      send('response.reasoning_summary_text.done', { ...ref, text: part.text });
+      send('response.reasoning_summary_part.done', { ...ref, part });
+      summary.summary.push(part);
+    }
+    send('response.output_item.done', { output_index: 0, item: summary });
+    output.push(summary);
+  }
+  send('response.output_item.added', {
+    output_index: output.length, item: { ...item, status: 'in_progress', ...(call ? { input: '' } : { content: [] }) },
+  });
+  const target = { output_index: output.length, item_id: item.id };
+  if (call) {
+    send('response.custom_tool_call_input.delta', { ...target, delta: item.input });
+    send('response.custom_tool_call_input.done', { ...target, input: item.input });
+  } else {
+    send('response.content_part.added', { ...target, content_index: 0, part: { ...part, text: '' } });
+    send('response.output_text.delta', { ...target, content_index: 0, delta: text });
+    send('response.output_text.done', { ...target, content_index: 0, text });
+  }
+  send('response.output_item.done', { output_index: output.length, item });
+  send('response.completed', { response: { ...base, status: 'completed', output: [...output, item],
+    usage: { input_tokens: 400, output_tokens: 20, total_tokens: 420 } } });
+  res.end();
+});
+
+class LoopbackClient extends CodexClient {
+  async connect() {
+    const launch = await launchOptions(this.options);
+    const base = 'model_providers.starry_openai.base_url=';
+    const i = launch.args.findIndex(a => a.startsWith(base));
+    assert.equal(launch.args[i], base + '"https://api.openai.com/v1"');
+    assert.equal(launch.env.CODEX_HOME, path.join(this.options.dir, 'codex-home'));
+    assert.equal(launch.env.OPENAI_API_KEY, key);
+    launch.args[i] = base + '"http://127.0.0.1:' + server.address().port + '/v1"';
+    launch.env.HOME = launch.env.USERPROFILE = path.join(this.options.dir, 'profile');
+    for (const name of Object.keys(launch.env)) if (/proxy$/i.test(name)) delete launch.env[name];
+    // The CLI may still discover a system proxy on Windows.
+    launch.env.NO_PROXY = '127.0.0.1,localhost,::1';
+    return super.connect(launch);
+  }
+}
+
+const dir = await mkdtemp(path.join(tmpdir(), 'starry-provider-'));
+const workspace = path.join(dir, '星启 创作区');
+const cli = process.platform === 'win32' ? localWindowsCli(process.env) : process.env.XIAOLAN_CODEX_PATH || 'codex';
+const cfg = { mode: 'api', dir, workspace, cli, key, model: 'gpt-6.3-astra', reasoning: 'max' };
+let agent = new HomeAgent(cfg, new LoopbackClient(cfg));
+const history = [], files = [], native = {};
+try {
+  const skill = path.join(workspace, '.agents', 'skills', 'starry-card');
+  const home = path.join(dir, 'codex-home');
+  const fixture = fileURLToPath(new URL('../tests/fixtures/xiaolan-mcp.mjs', import.meta.url));
+  for (const folder of [skill, path.join(workspace, '.git'), home, path.join(dir, 'profile')]) {
+    await mkdir(folder, { recursive: true });
+  }
+  await writeFile(path.join(skill, 'SKILL.md'),
+    '---\nname: starry-card\ndescription: Local star card for the protocol test.\n---\nTest marker ' + skillMarker + '\n');
+  await writeFile(path.join(home, 'config.toml'), [
+    // An empty Windows profile downgrades workspace-write to readOnly.
+    // Enable the non-admin sandbox in this disposable test home only.
+    ...(process.platform === 'win32' ? ['[windows]', 'sandbox="unelevated"'] : []),
+    '[projects.' + JSON.stringify(workspace) + ']', 'trust_level="trusted"',
+    '[mcp_servers.starry_probe]', 'command=' + JSON.stringify(process.execPath),
+    'args=' + JSON.stringify([fixture, stamp]), 'cwd=' + JSON.stringify(dir), '',
+  ].join('\n'));
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  for (const i of [1, 2, 3]) {
+    if (i === 3) {
+      const child = agent.client.child;
+      const stopped = once(child, 'exit');
+      agent.close();
+      await stopped;
+      agent = new HomeAgent(cfg, new LoopbackClient(cfg));
+    }
+    history.push({ id: id(), role: 'user', text: i === 1 ? firstPrompt : '测试消息' + i, media: [] });
+    let text = '';
+    await agent.run({
+      id: 'test', native, cwd: workspace, messages: history, signal: AbortSignal.timeout(35000), plan: i === 3,
+      emit(type, value) { if (type === 'delta') text += value; },
+      save(bytes, kind) { files.push({ bytes, kind }); },
+    });
+    assert.equal(text, '本机测试' + (i + 1));
+    assert.equal(agent.live.get('test').threadId, native.openai.id);
+    history.push({ role: 'assistant', text, media: [] });
+  }
+  assert.equal(requests.length, 4);
+  assert.ok(JSON.stringify(requests[0].input).includes(skillMarker), 'Named project Skill was not loaded');
+  for (const request of requests) {
+    assert.ok(request.stream && !request.store);
+    assert.equal(request.model, cfg.model);
+    assert.equal(request.reasoning?.effort, cfg.reasoning);
+    assert.equal(request.reasoning?.summary, 'auto');
+    const developerText = request.input.filter(v => v.role === 'developer')
+      .flatMap(m => m.content || []).map(v => v.text || '').join('\n');
+    assert.ok(developerText.includes(guide), 'Homepage guide missing from Codex developer instructions');
+    const tools = [...(request.tools || []), ...request.input.flatMap(item => item.type === 'additional_tools' ? item.tools : [])]
+      .flatMap(t => t.type === 'namespace' ? t.tools : [t]);
+    const exec = tools.find(t => t.name === 'exec');
+    assert.ok(exec, 'Codex Code Mode unavailable');
+    for (const name of ['exec_command', 'apply_patch', 'draw_image', 'animate_image', 'render_art']) {
+      assert.ok(exec.description.includes('tools: { ' + name + '('), 'tool missing in Code Mode: ' + name);
+    }
+  }
+  const receipt = requests[1].input.find(v => v.type === 'custom_tool_call_output' && v.call_id === 'call_art');
+  assert.ok(receipt, 'missing Codex tool response');
+  assert.ok(JSON.stringify(receipt.output).includes(stamp), 'MCP tool receipt missing or key leaked into the fixture');
+  assert.match(JSON.stringify(receipt.output), /生成成功/);
+  assert.match(JSON.stringify(receipt.output), /v\d+\.\d+\.\d+ undefined/);
+  assert.match(JSON.stringify(requests[2].input), /本机测试2/);
+  assert.ok(requests[2].input.some(v => v.type === 'custom_tool_call_output' && v.call_id === 'call_art'));
+  const resumed = requests[3].input;
+  assert.ok(resumed.some(v => v.role === 'user' && v.content?.some(c => c.text === firstPrompt)));
+  assert.equal(resumed.filter(v => v.role === 'assistant' && v.content?.some(c => c.text === '本机测试2')).length, 1);
+  assert.ok(resumed.some(v => v.role === 'assistant' && v.content?.some(c => c.text === '本机测试3')));
+  assert.equal(resumed.filter(v => v.type === 'custom_tool_call_output' && v.call_id === 'call_art').length, 1);
+  assert.equal(files.length, 1);
+  assert.equal(files[0].kind, 'vector');
+  assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
+  await verifyGateway();
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+} finally {
+  agent.close();
+  server.closeAllConnections();
+  server.close();
+  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 220 });
+}
+
+// Use a second, owner-bound thread. The first thread in the same native home
+// must never appear in this browser's history, even when its contents match.
+async function verifyGateway() {
+  const origin = 'http://127.0.0.1:5173';
+  const options = { ...cfg, origins: [origin], sharedWorkspace: true };
+  let gateway, cookie = '', backend;
+  async function listen() {
+    backend = new HomeAgent(cfg, new LoopbackClient(cfg));
+    gateway = createXiaolanServer(options, backend);
+    gateway.listen(0, '127.0.0.1');
+    await once(gateway, 'listening');
+  }
+  async function stop() {
+    const child = backend.client.child;
+    const stopped = child && once(child, 'exit');
+    const closed = once(gateway, 'close');
+    gateway.shutdown();
+    await Promise.all([closed, stopped]);
+  }
+  async function post(route, body = {}, own = true) {
+    const res = await fetch('http://127.0.0.1:' + gateway.address().port + '/api/xiaolan/' + route, {
+      method: 'POST', headers: { origin, 'Content-Type': 'application/json', cookie: own ? cookie : '' },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(35000),
+    });
+    if (own) cookie = res.headers.get('set-cookie')?.split(';')[0] || cookie;
+    const value = await res.text();
+    assert.equal(res.status, 200, value.slice(0, 100));
+    if (route !== 'turns') return JSON.parse(value);
+    const headings = [...value.matchAll(/^event: liveTitle\ndata: (.+)$/gm)].map(match => JSON.parse(match[1]));
+    assert.deepEqual(headings, ['Preparing layout', '核对星图', '']);
+    assert.ok(!value.includes('fixture-body-only'));
+    const snapshot = JSON.parse(value.split('event: done\ndata: ').at(-1));
+    assert.ok(!JSON.stringify(snapshot).includes('核对星图'));
+    assert.equal(snapshot.messages.at(-1).status, 'completed', snapshot.messages.at(-1).note);
+    return snapshot;
+  }
+  await listen();
+  try {
+    const { sessionId } = await post('sessions');
+    const userText = 'native message ' + id();
+    const first = await post('turns', { sessionId, requestId: id(), text: userText,
+      threadId: native.openai.id, native, path: 'never-use-this' });
+    const response = first.messages.at(-1).text;
+    const db = new DatabaseSync(path.join(dir, 'chats.db'), { readOnly: true });
+    const row = db.prepare('SELECT native,messages FROM chats WHERE id=?').get(sessionId);
+    db.close();
+    assert.ok(!row.messages.includes(response) && !row.messages.includes(userText), 'duplicate body in web index');
+    const { id: threadId } = JSON.parse(row.native).openai;
+    assert.notEqual(threadId, native.openai.id);
+    assert.ok(!JSON.stringify(first).includes(threadId));
+    const read = await backend.client.rpc('thread/read', { threadId, includeTurns: false });
+    assert.equal(read.thread.ephemeral, false);
+    assert.equal(read.thread.historyMode, 'paginated');
+    assert.equal(read.thread.originator, 'starry_xiaolan');
+    assert.ok(path.resolve(read.thread.path).startsWith(path.join(dir, 'codex-home', 'sessions') + path.sep));
+    await stop();
+    await listen();
+    const opened = await post('sessions', { sessionId });
+    assert.equal(opened.history.length, 1);
+    assert.deepEqual(opened.messages, first.messages);
+    assert.deepEqual(await post('history', { query: response }, false), []);
+    assert.deepEqual((await post('history', { query: response })).map(row => row.id), [sessionId]);
+    assert.deepEqual(await post('history', { query: firstPrompt }), []);
+    const after = await post('turns', { sessionId, requestId: id(), text: 'continue after restart' });
+    assert.equal(backend.live.get(sessionId).threadId, threadId);
+    assert.equal(after.messages.length, 4);
+    assert.equal(JSON.stringify(requests.at(-1).input).split(userText).length, 2);
+    const change = change => post('organize', { sessionId, change });
+    await change({ title: 'Native smoke' });
+    await change({ archived: true });
+    const archived = await backend.client.savedThreads([threadId], true);
+    assert.equal(archived[0]?.name, 'Native smoke');
+    assert.equal((await post('sessions', { sessionId })).messages.length, 4);
+    await change({ archived: false });
+    await post('sessions', { sessionId, permission: 'ask' });
+    const next = await post('turns', { sessionId, requestId: id(), text: 'after changing permission' });
+    assert.equal(next.messages.at(-1).runtime.sandbox, 'workspaceWrite');
+    assert.equal(backend.live.get(sessionId).threadId, threadId);
+    assert.equal((await post('sessions', { sessionId })).messages.length, 6);
+    await post('remove', { sessionId });
+    assert.deepEqual(await backend.client.savedThreads([threadId], false), []);
+    assert.equal((await backend.client.savedThreads([native.openai.id], false)).length, 1);
+
+    // Simulate a pre-upgrade chat without touching the user's profile. Read it
+    // first, then confirm that only the first explicit continuation imports it.
+    const legacy = (await post('sessions', { new: true })).sessionId;
+    await stop();
+    const old = new DatabaseSync(path.join(dir, 'chats.db'));
+    const marker = 'legacy-' + id();
+    const oldMessages = [
+      { role: 'user', text: marker, id: id(), media: [] },
+      { role: 'assistant', text: 'old reply', id: id(), media: [], status: 'completed' },
+    ];
+    old.prepare("UPDATE chats SET messages=?, title='Legacy' WHERE id=?").run(JSON.stringify(oldMessages), legacy);
+    old.close();
+    const countMarker = () => JSON.stringify(requests.at(-1).input).split(marker).length - 1;
+    const before = requests.length;
+    await listen();
+    assert.deepEqual((await post('sessions', { sessionId: legacy })).messages, oldMessages);
+    assert.equal(requests.length, before);
+    await post('turns', { sessionId: legacy, requestId: id(), text: 'continue legacy' });
+    const bound = backend.live.get(legacy).threadId;
+    assert.equal(countMarker(), 1, 'legacy handover missing or duplicated');
+    await stop();
+    await listen();
+    const legacyRead = await post('sessions', { sessionId: legacy });
+    assert.deepEqual(legacyRead.messages.slice(0, 2), oldMessages);
+    await post('turns', { sessionId: legacy, requestId: id(), text: 'continue again' });
+    assert.equal(bound, backend.live.get(legacy).threadId);
+    assert.equal(countMarker(), 1, 'native resume lost or duplicated the imported context');
+    await post('remove', { sessionId: legacy });
+  } finally { await stop(); }
+}

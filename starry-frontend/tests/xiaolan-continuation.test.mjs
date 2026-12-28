@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
+import { CodexClient } from '../scripts/xiaolan/codex.mjs';
+
+const note = { id: 'm', type: 'agentMessage', text: '【进度：换算毫米】\n已经得到 12 英寸。' };
+const command = { id: 'c', type: 'commandExecution', command: '3600 / 300', exitCode: 0, aggregatedOutput: '12' };
+const question = { id: 'q', role: 'user', text: '把打印尺寸换算为毫米', media: [] };
+const finish = (opts, item) => opts.onEvent('item/completed', { item });
+function fixture(t, perform, provider = 'deepseek') {
+  const events = [], calls = [], tokens = [], native = {};
+  const agent = new HomeAgent({ deepseek: {} }, {
+    epoch: 1, async ready() {}, release() {}, close() {}, async steer() {},
+    async startThread() { return 'thread'; },
+    async run(thread, input, opts) {
+      calls.push({ thread, input, opts });
+      opts.onStart('turn' + calls.length);
+      await perform(opts, calls.length);
+    },
+  });
+  t.after(() => agent.close());
+  const run = overrides => agent.run({ id: 'web', messages: [question], native, cwd: process.cwd(),
+    profile: { provider, model: 'test', effort: 'max' }, signal: AbortSignal.timeout(3000),
+    emit(type, value) { events.push({ type, value }); },
+    onNativeTurn(...token) { tokens.push(token); }, ...overrides });
+  const values = kind => events.filter(e => e.type === kind).map(e => e.value);
+  return { agent, run, calls, tokens, values, native };
+}
+
+test('DeepSeek 进度后正常结束，在原线程空输入接续一次，同一工具和消息 ID 可在下一原生轮复用', async t => {
+  const f = fixture(t, (opts, n) => {
+    if (n === 1) {
+      finish(opts, command);
+      finish(opts, note);
+    } else {
+      finish(opts, { ...command, command: '12 * 25.4', aggregatedOutput: '304.8' });
+      finish(opts, { ...note, text: '**304.8** 毫米' });
+    }
+  });
+  await f.run();
+  assert.deepEqual(f.tokens, [['deepseek', 'turn1', undefined], ['deepseek', 'turn2', 'turn1']]);
+  assert.equal(f.calls[1].thread, f.calls[0].thread);
+  assert.equal(f.calls[1].opts.signal, f.calls[0].opts.signal);
+  assert.equal(f.calls[1].opts.parentTurnId, 'turn1');
+  assert.equal(f.calls[1].opts.clientUserMessageId, undefined);
+  assert.deepEqual(f.calls.map(c => c.input), [[{ type: 'text', text: question.text }], []]);
+  assert.deepEqual(f.values('progress').map(row => row.text || row.command), ['3600 / 300', '已经得到 12 英寸。', '12 * 25.4']);
+  assert.deepEqual(f.values('liveTitle'), ['换算毫米', '']);
+  assert.deepEqual(f.values('delta'), ['**304.8** 毫米']);
+  assert.equal(f.native.deepseek.through, 2);
+});
+
+test('仅有已完成工具或明确进度时最多接续一次，第二次仍无答复不伪造答案', async t => {
+  for (const item of [note, command, { ...note, phase: 'commentary', text: '准备计算毫米数。' }]) {
+    const f = fixture(t, opts => finish(opts, item));
+    await f.run();
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(f.values('delta'), []);
+  }
+});
+
+test('工具后的空消息不能视为结果，已流出的非空答复即使缺少完成事件也不触发接续', async t => {
+  for (const value of ['', '304.8 毫米']) {
+    const f = fixture(t, (opts, n) => {
+      if (n === 2) return finish(opts, { ...note, text: '304.8 毫米' });
+      finish(opts, command);
+      opts.onEvent('item/started', { item: { id: 'm', type: 'agentMessage' } });
+      if (value) opts.onEvent('item/agentMessage/delta', { itemId: 'm', delta: value });
+      else finish(opts, { ...note, text: '' });
+    });
+    await f.run();
+    assert.equal(f.calls.length, value ? 1 : 2);
+    assert.deepEqual(f.values('delta'), ['304.8 毫米']);
+  }
+});
+
+test('不因短答案、提问、计划、失败、未完成工具、用户补充、审批或模型切换而接续', async t => {
+  const cases = [
+    opts => finish(opts, { ...note, text: '**结论**\n304.8 毫米。' }),
+    opts => finish(opts, { ...note, text: '可以。' }),
+    opts => finish(opts, { ...note, text: '【进度：选择单位】\n需要换算成毫米吗？' }),
+    opts => finish(opts, { ...note, delivery: 'async' }),
+    opts => finish(opts, { ...note, phase: 'commentary', questions: [{ title: '请选择单位' }] }),
+    opts => finish(opts, { ...command, exitCode: 7 }),
+    opts => finish(opts, { ...command, status: 'declined' }),
+    opts => finish(opts, { ...command, type: 'dynamicToolCall', tool: 'write_output', success: false }),
+    opts => finish(opts, { ...command, type: 'plan', text: '请确认计划' }),
+    opts => {
+      finish(opts, { ...note, text: '304.8 毫米' });
+      finish(opts, { ...command, type: 'contextCompaction' });
+    },
+    opts => opts.onEvent('item/started', { item: command }),
+    opts => opts.onEvent('item/autoApprovalReview/started', {}),
+    opts => opts.onEvent('model/rerouted', { toModel: 'other' }),
+    opts => opts.onApproval({}),
+    (_, agent) => agent.steer('web', 'addition', '先停一下'),
+  ];
+  for (const action of cases) {
+    const f = fixture(t, async opts => {
+      finish(opts, { ...note, id: 'start' });
+      await action(opts, f.agent);
+    });
+    await f.run();
+    assert.equal(f.calls.length, 1, String(action));
+  }
+  for (const [provider, plan] of [['openai', false], ['deepseek', true]]) {
+    const f = fixture(t, opts => finish(opts, note), provider);
+    await f.run({ plan });
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test('中断和上游错误直接结束，不重新提交任务', async t => {
+  for (const mode of ['interrupted', 'upstream']) {
+    const controller = new AbortController();
+    const f = fixture(t, opts => {
+      finish(opts, note);
+      if (mode === 'interrupted') controller.abort(Error(mode));
+      else throw Error(mode);
+    });
+    await assert.rejects(f.run({ signal: controller.signal }), { message: mode });
+    assert.equal(f.calls.length, 1);
+    assert.equal(f.values('liveTitle').at(-1), '');
+  }
+});
+
+test('接续上下文只发给对应子轮，忽略迟到的父轮通知，后续正常提问无需接续', async () => {
+  const client = new CodexClient({ mode: 'deepseek' });
+  const requests = [];
+  client.rpc = async (method, params) => {
+    assert.equal(method, 'turn/start');
+    requests.push(params);
+    return { turn: { id: 't' + requests.length } };
+  };
+  const complete = id => client.receive({ method: 'turn/completed', params: { threadId: 'web', turn: { id, status: 'completed' } } });
+  for (const n of [1, 2, 3]) {
+    const follow = n === 2;
+    const job = client.run('web', follow ? [] : [{ type: 'text', text: question.text }], {
+      signal: AbortSignal.timeout(3000), ...(follow ? { parentTurnId: 't1' } : { clientUserMessageId: 'q' + n }),
+    });
+    if (follow) {
+      complete('t1');
+      assert.ok(client.threads.has('web'));
+    }
+    complete('t' + n);
+    await job;
+  }
+  assert.deepEqual(requests[0].additionalContext, requests[2].additionalContext);
+  assert.equal(requests[2].additionalContext.completion, undefined);
+  assert.equal(requests[2].parentTurnId, undefined);
+  const child = requests[1];
+  assert.equal(child.additionalContext.completion.kind, 'application');
+  assert.equal(child.rootTurnId, 't1');
+  assert.equal(child.parentTurnId, 't1');
+  assert.equal(child.turnTrigger, 'xiaolan_progress');
+  assert.equal(JSON.stringify(child).includes(question.text), false);
+});
+
+test('只用核对过的父轮问题和子轮答复恢复历史，缺失或混入其他提问时拒绝拼接', async t => {
+  const parent = { id: 'parent', items: [
+    { type: 'userMessage', clientId: question.id, content: [{ type: 'text', text: question.text }] }, note,
+  ] };
+  const child = { id: 'child', items: [{ ...note, text: '304.8 毫米' }] };
+  const turns = [child, parent];
+  const agent = new HomeAgent({ deepseek: {} }, { close() {}, async *savedTurns() { yield* turns; } });
+  t.after(() => agent.close());
+  const ref = { id: 'native', turns: {} };
+  const chat = { native: { deepseek: ref }, messages: [{ ...question }, { text: '304.8 毫米', role: 'assistant' }] };
+  const token = { provider: 'deepseek', parentTurnId: 'parent', turnId: 'child' };
+  await agent.confirmTurn(chat, { ...token, parentTurnId: 'wrong' });
+  assert.deepEqual(ref.turns, {});
+  await agent.confirmTurn(chat, token);
+  assert.deepEqual(ref.turns, { q: 'parent' });
+  assert.deepEqual(ref.continuations, { q: 'child' });
+  const reload = async () => {
+    for (const message of chat.messages) delete message.text;
+    await agent.hydrate(chat);
+  };
+  await reload();
+  assert.deepEqual(chat.messages.map(m => m.text), [question.text, '304.8 毫米']);
+  child.items.push(parent.items[0]);
+  await assert.rejects(reload(), /thread_unavailable/);
+  turns.shift();
+  await assert.rejects(reload(), /thread_unavailable/);
+});

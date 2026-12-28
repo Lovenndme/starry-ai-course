@@ -1,0 +1,93 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { addSent, blank, dropSent, moveDraft, saveDraft, settle, standIn } from '../src/lib/xiaolanPending.ts';
+
+const said = (id, text) => ({ id, role: 'user', text, media: [] });
+const reply = (id, more = {}) => ({ id, role: 'assistant', text: '好', media: [], status: 'completed', ...more });
+const star = { sessionId: 'star', title: '夏夜星图', messages: [said('u1', '画星图'), reply('a1')], permission: 'ask', profile: { model: 'm1', effort: 'max' } };
+const nothing = { sessionId: '', title: '', messages: [], pending: 'unknown' };
+const seen = (...chats) => ({ chats: new Map(chats.map(c => [c.sessionId, c])),
+  history: [{ id: 'star', title: '夏夜星图', updated: 2, running: 0 }, { id: 'old', title: '旧对话', updated: 1, running: 0, archived: 1 }] });
+const typed = (draft, more = {}) => ({ ...blank, draft, ...more });
+const picture = { name: '小狐狸.png', dataUrl: 'data:image/png;base64,AA==', size: 1 };
+
+test('点一段对话，马上就是那一段', () => {
+  const back = standIn(nothing, 'star', false, seen(star));
+  assert.deepEqual([back.sessionId, back.messages, back.pending], ['star', star.messages, 'copy'], '看过的先显示上次的内容');
+
+  const first = standIn(star, 'old', false, seen(star));
+  assert.deepEqual([first.sessionId, first.title, first.archived, first.messages.length, first.pending], ['old', '旧对话', 1, 0, 'unknown'],
+    '没看过的先换标题，内容不能说成是空的');
+  assert.deepEqual([first.permission, first.profile], [star.permission, star.profile], '模型和权限先沿用，免得按钮闪没了');
+
+  const fresh = standIn(star, undefined, true, seen(star));
+  assert.deepEqual([fresh.sessionId, fresh.title, fresh.messages.length, fresh.pending], ['', '新对话', 0, 'new']);
+  assert.equal(standIn(nothing, undefined, false, seen()).pending, 'unknown', '第一次打开还不知道会是哪一段');
+  assert.equal(standIn(first, 'old', false, seen()).pending, 'unknown', '重新连接时，不知道的还是不知道');
+  assert.equal(standIn({ ...star, pending: 'saving' }, 'star', false, seen()).pending, 'copy', '换设置时关了窗口，再打开不能一直停在「正在保存」');
+});
+
+test('先显示的旧内容里，没有要小蓝在场才能用的按钮', () => {
+  const live = { ...star, requestId: 'r', canSteer: true, status: '正在处理', liveTitle: '画星星', approvals: [{ approvalId: 'x' }], queue: [{ id: 'q', text: '下一条' }] };
+  for (const copy of [standIn(nothing, 'star', false, seen(live)), standIn(live, 'star', false, seen())])
+    for (const key of ['requestId', 'canSteer', 'status', 'liveTitle', 'approvals', 'queue']) assert.equal(copy[key], undefined, key);
+});
+
+test('发出去的话马上出现，小蓝收到以后换成正式的那条', () => {
+  const chat = addSent(star, 'r1', '再亮一点', [picture, { ...picture, name: '说明.md', document: true }]);
+  const [question, answer] = chat.messages.slice(-2);
+  assert.deepEqual([question.id, question.text, question.pending], ['r1', '再亮一点', true]);
+  assert.deepEqual(question.media.map(f => [f.kind, f.title, f.url]), [['upload', '小狐狸.png', picture.dataUrl], ['attachment', '说明.md', picture.dataUrl]]);
+  assert.deepEqual([answer.role, answer.status, answer.pending], ['assistant', 'running', true]);
+  assert.deepEqual(dropSent(chat).messages, star.messages, '没发成就撤掉这两条，别的不动');
+});
+
+test('发出去的话在确认之前一直留底', () => {
+  const sent = { id: 'r1', draft: '再亮一点', uploads: [picture] };
+  const kept = more => new Map([['star', typed('', { sent, ...more })]]);
+
+  const arrived = kept();
+  settle(arrived, { ...star, messages: [...star.messages, said('r1', '再亮一点')] });
+  assert.equal(arrived.size, 0, '送到了就不用留');
+
+  const lost = kept();
+  settle(lost, star);
+  assert.deepEqual(lost.get('star'), typed('再亮一点', { uploads: [picture], sent: undefined }), '没送到就放回输入框');
+
+  const more = kept({ draft: '加上月亮', plan: true });
+  settle(more, star);
+  assert.deepEqual([more.get('star').draft, more.get('star').plan], ['再亮一点\n加上月亮', true], '等的时候又写的字也不能丢');
+
+  const next = kept({ draft: '加上月亮' });
+  settle(next, { ...star, messages: [said('r1', '再亮一点')] });
+  assert.equal(next.get('star').draft, '加上月亮', '送到了，只留新写的');
+
+  const plan = new Map([['star', typed('', { sent: { ...sent, draft: '', uploads: [], plan: true } })]]);
+  settle(plan, star);
+  assert.equal(plan.get('star')?.plan, true, '「实施这个计划」没送到，就还在计划模式里');
+
+  const others = kept();
+  settle(others, { ...star, sessionId: 'old' });
+  assert.ok(others.get('star').sent, '别的对话的消息说明不了这一条');
+});
+
+test('新对话拿到编号，已经写的字跟着走', () => {
+  const drafts = new Map([['', typed('你好', { plan: true })]]);
+  moveDraft(drafts, '', 'new1');
+  assert.deepEqual([...drafts], [['new1', typed('你好', { plan: true })]]);
+
+  const gone = new Map([['old', typed('写了一半', { sent: { id: 'r', draft: '没送到的', uploads: [] } })], ['star', typed('本来就有的')]]);
+  moveDraft(gone, 'old', 'star');
+  assert.deepEqual([gone.has('old'), gone.get('star').draft], [false, '本来就有的\n没送到的\n写了一半'], '原来那段没了，草稿挪到眼前这一段');
+
+  const same = new Map([['star', typed('别动')]]);
+  moveDraft(same, 'star', 'star');
+  assert.equal(same.get('star').draft, '别动');
+});
+
+test('草稿清空了就不占地方', () => {
+  const drafts = new Map();
+  saveDraft(drafts, 'star', { draft: '字' });
+  saveDraft(drafts, 'star', { draft: '' });
+  assert.equal(drafts.size, 0);
+});

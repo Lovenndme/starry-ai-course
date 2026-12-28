@@ -1,0 +1,471 @@
+import { spawn } from 'node:child_process';
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import path from 'node:path';
+import { createInterface } from 'node:readline';
+import { loginRejected } from './local-login.mjs';
+
+const allowedEnvironment = /^(userprofile|localappdata|appdata|home|homedrive|homepath|path|pathext|systemroot|windir|comspec|temp|tmp|https?_proxy|no_proxy|all_proxy|programfiles|programdata|username|lang|lc_all|ssl_cert_file)$/i;
+const config = [
+  // Native Codex tools remain enabled. The selected permission mode is the
+  // boundary for file, command, browser and network operations.
+  'check_for_update_on_startup=false', 'analytics.enabled=false', 'notify=[]', 'feedback.enabled=false',
+  // Codex keeps request_user_input behind this gate in default mode. Xiaolan
+  // renders the same blocking card, so the native event must be available to
+  // the model while async `questions` messages remain a separate path.
+  'features.default_mode_request_user_input=true',
+];
+const permissionModes = {
+  ask: { sandbox: 'workspace-write', approvalPolicy: 'on-request', reviewer: 'user' },
+  approve: { sandbox: 'workspace-write', approvalPolicy: 'on-request', reviewer: 'auto_review' },
+  full: { sandbox: 'danger-full-access', approvalPolicy: 'never', reviewer: 'user' },
+};
+// Persistent mode depends on a separate desktop scheduling lifecycle. Only
+// advertise efforts which a single ordinary App Server turn can finish.
+const efforts = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
+export function modelChoices(models) {
+  return models.filter(m => !m.hidden && /^gpt-\d[\w.-]*$/.test(m.model)).map(m => ({
+    model: m.model,
+    efforts: [...new Set((m.supportedReasoningEfforts || []).map(e => e.reasoningEffort).filter(e => efforts.has(e)))],
+  })).filter(m => m.efforts.length);
+}
+export function permissionConfig(value) {
+  if (!Object.hasOwn(permissionModes, value)) throw Error('invalid_permission');
+  return permissionModes[value];
+}
+
+const approvalMethods = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval',
+  'item/permissions/requestApproval', 'item/tool/requestUserInput', 'mcpServer/elicitation/request']);
+
+// Only return the exact permission set requested by this turn. Auto-review
+// runs inside Codex. A request it forwards to the UI still needs a decision.
+function approvalResponse(method, params, choice) {
+  const accepted = choice === 'accept' || choice?.decision === 'accept';
+  if (method === 'item/permissions/requestApproval') {
+    return { permissions: accepted ? params.permissions : {}, scope: 'turn' };
+  }
+  if (method === 'item/tool/requestUserInput') {
+    const questions = params.questions || [];
+    const answers = accepted ? Object.fromEntries(questions.map((q, index) =>
+      [q.id, { answers: [String(choice.answers?.[index] || '')] }])) : {};
+    return { answers };
+  }
+  if (method === 'mcpServer/elicitation/request') {
+    if (!accepted || params.mode !== 'form') return { action: 'decline', content: null };
+    const fields = Object.entries(params.requestedSchema?.properties || {});
+    const content = Object.fromEntries(fields.flatMap(([key, field], index) => {
+      const value = choice.answers?.[index];
+      if (!value) return [];
+      if (field.type === 'boolean') return [[key, value === 'true']];
+      if (['integer','number'].includes(field.type)) return [[key, Number(value)]];
+      return [[key, value]];
+    }));
+    return { action: 'accept', content };
+  }
+  return { decision: accepted ? 'accept' : 'decline' };
+}
+
+async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
+  const source = path.join(sourceCodexHome || path.join(homedir(), '.codex'), 'auth.json');
+  const target = path.join(targetCodexHome, 'auth.json');
+  const temporary = target + '.tmp-' + process.pid;
+  try {
+    await copyFile(source, temporary);
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    if (error.code === 'ENOENT') {
+      await rm(target, { force: true });
+      return;
+    }
+    throw Error('local_login_unreadable');
+  }
+}
+
+// Never load the developer's environment into the web agent. No personal auth in project mode.
+export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace,
+  permission = 'full', sourceCodexHome, codexHome, syncAuth = true }) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
+  env.RUST_LOG = 'error';
+  const cwd = path.resolve(workspace || path.join(dir, 'work'));
+  await mkdir(cwd, { recursive: true, mode: 0o700 });
+  const args = ['app-server', '--listen', 'stdio://', '--log-dir', path.join(dir, 'runtime')];
+  const access = permissionConfig(permission);
+  const flags = [...config, 'model_reasoning_effort="' + reasoning + '"',
+    'sandbox_mode="' + access.sandbox + '"', 'approval_policy="' + access.approvalPolicy + '"',
+    'approvals_reviewer="' + access.reviewer + '"'];
+  if (mode === 'api' || mode === 'deepseek') {
+    if (!key) throw Error('missing_project_key');
+    env.CODEX_HOME = path.join(dir, 'codex-home');
+    await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
+    const name = mode === 'deepseek' ? 'starry_deepseek' : 'starry_openai';
+    const secretName = mode === 'deepseek' ? 'STARRY_API_KEY' : 'OPENAI_API_KEY';
+    env[secretName] = key;
+    flags.push('model_provider="' + name + '"', 'model_providers.' + name + '.name="' + (mode === 'deepseek' ? 'DeepSeek' : 'OpenAI') + '"',
+      'model_providers.' + name + '.base_url="' + (baseUrl || 'https://api.openai.com/v1') + '"',
+      'model_providers.' + name + '.env_key="' + secretName + '"', 'model_providers.' + name + '.wire_api="responses"',
+      'model_providers.' + name + '.supports_websockets=false',
+      'shell_environment_policy.exclude=["OPENAI_API_KEY","STARRY_API_KEY","XIAOLAN_*"]');
+  } else {
+    // Keep personal credentials available to Xiaolan while putting its
+    // persistent rollout databases outside the desktop Codex home.
+    env.CODEX_HOME = codexHome || path.join(dir, 'openai-codex-home');
+    await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
+    if (syncAuth) await syncLocalAuth(sourceCodexHome, env.CODEX_HOME);
+    args.push('--forced-login-method', 'chatgpt');
+    flags.push('model_provider="openai"');
+  }
+  return { args: [...args, ...flags.flatMap(value => ['-c', value])], env, cwd };
+}
+
+export class CodexClient {
+  constructor(options) {
+    this.options = options;
+    this.pending = new Map();
+    this.threads = new Map();
+    this.serial = 0;
+    this.epoch = 0;
+  }
+
+  async ready() {
+    if (!this.starting) {
+      this.connecting = true;
+      this.starting = this.connect().catch(error => {
+        this.close();
+        throw error;
+      }).finally(() => { this.connecting = false; });
+    }
+    return this.starting;
+  }
+
+  async connect(launch = launchOptions(this.options)) {
+    const { cli, mode } = this.options;
+    const { args, env, cwd } = await launch;
+    this.cwd = cwd;
+    const child = this.child = spawn(cli, args, { cwd, env, windowsHide: true, stdio: 'pipe' });
+    child.stderr.resume(); // Never forward provider diagnostics (may contain user data).
+    const close = () => { if (this.child === child) this.close(); };
+    child.once('error', close);
+    child.once('exit', close);
+    child.stdin.on('error', close);
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on('line', line => {
+      if (child !== this.child || !line.trim()) return;
+      try { this.receive(JSON.parse(line)); } catch { close(); }
+    });
+    await this.rpc('initialize', {
+      clientInfo: { name: 'starry_xiaolan', title: '星启 · 小蓝', version: '1.0.0' },
+      capabilities: { experimentalApi: true },
+    });
+    this.send({ method: 'initialized', params: {} });
+    if (mode === 'chatgpt') {
+      const { account } = await this.rpc('account/read', { refreshToken: false });
+      if (account?.type !== 'chatgpt') throw Error('local_login');
+    }
+    this.epoch++;
+  }
+
+  close() {
+    const child = this.child;
+    this.choices = null;
+    this.child = null;
+    this.starting = null;
+    if (child) {
+      child.stdin.end();
+      setTimeout(() => { if (child.exitCode === null) child.kill(); }, 900).unref();
+    }
+    const error = Error('disconnected');
+    for (const request of this.pending.values()) request.reject(error);
+    this.pending.clear();
+    for (const active of this.threads.values()) active.finish(error);
+    this.threads.clear();
+  }
+
+  send(message) {
+    if (!this.child || this.child.stdin.destroyed) throw Error('disconnected');
+    this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+
+  rpc(method, params = {}, timeout = 25000) {
+    const id = ++this.serial;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        reject(Error('rpc_timeout'));
+      }, timeout);
+      const clean = fn => value => { clearTimeout(timer); this.pending.delete(id); fn(value); };
+      const request = { resolve: clean(resolve), reject: clean(reject) };
+      this.pending.set(id, request);
+      try { this.send({ id, method, params }); } catch (error) { request.reject(error); }
+    });
+  }
+
+  failure(error, fallback) {
+    if (this.options.mode === 'chatgpt' && loginRejected(error)) {
+      this.loginRejected = true;
+      return Error('local_login_changed');
+    }
+    if (this.options.mode !== 'chatgpt' && loginRejected(error)) {
+      return Object.assign(Error('provider_unauthorized'), {
+        code: 'provider_unauthorized',
+        provider: this.options.mode === 'deepseek' ? 'deepseek' : this.options.provider || this.options.mode,
+      });
+    }
+    return Object.assign(Error(error?.message || fallback), { code: error?.code });
+  }
+
+  receive({ id, method, params, result, error }) {
+    if (!method) {
+      const request = this.pending.get(id);
+      if (error) request?.reject(this.failure(error, 'rpc_error'));
+      else request?.resolve(result);
+      return;
+    }
+    const active = this.threads.get(params?.threadId);
+    if (id != null) {
+      const child = this.child;
+      const respond = body => {
+        if (this.child && child === this.child) this.send({ id, ...body });
+      };
+      const valid = () => active && active === this.threads.get(params.threadId) && !active.stopping && !active.signal.aborted &&
+        (!active.turnId || !params.turnId || active.turnId === params.turnId);
+      if (approvalMethods.has(method)) {
+        Promise.resolve().then(() => valid() && active.onApproval?.({ kind: method, params, requestId: id }))
+          .catch(() => 'decline')
+          .then(choice => respond({ result: approvalResponse(method, params, valid() && choice) }))
+          .catch(() => {});
+        return;
+      }
+      if (method !== 'item/tool/call' || !valid() || !active.tool) {
+        respond({ error: { code: -32601, message: 'Not allowed' } });
+        return;
+      }
+      const answer = (success, text) => respond({ result: { success, contentItems: [{ type: 'inputText', text }] } });
+      Promise.resolve().then(() => {
+        if (!valid()) throw Error('interrupted');
+        return active.tool(params.tool, params.arguments);
+      }).then(text => answer(true, text), error => answer(false, error?.publicToolError || '处理失败，本次未生成作品。'))
+        .catch(() => {});
+      return;
+    }
+    if (!active) return;
+    const turnId = params.turnId || params.turn?.id;
+    if (active.parentTurnId && turnId === active.parentTurnId) return;
+    if (active.turnId && turnId && active.turnId !== turnId) return;
+    if (method === 'turn/started') active.started(turnId);
+    else if (method === 'turn/completed') {
+      const turn = params.turn;
+      if (turn.status === 'completed') active.finish();
+      else active.finish(turn.status === 'interrupted' ? Error('interrupted') : this.failure(turn.error, 'turn_failed'));
+    } else if (method === 'error' && !params.willRetry) {
+      active.finish(this.failure(params.error, 'turn_failed'));
+    } else if (active.stopping) return;
+    else if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta' ||
+        method === 'item/reasoning/summaryPartAdded' || method === 'item/reasoning/summaryTextDelta' ||
+        method === 'item/commandExecution/outputDelta' || method === 'item/fileChange/patchUpdated' ||
+        method === 'item/mcpToolCall/progress' ||
+        method === 'turn/plan/updated' || method === 'item/plan/delta' || method === 'thread/tokenUsage/updated' ||
+        method === 'model/rerouted' || method === 'serverRequest/resolved' ||
+        method === 'item/autoApprovalReview/started' || method === 'item/autoApprovalReview/completed') {
+      // Forward the lifecycle and public summaries only. An item can also
+      // carry raw content even when textDelta notifications are disabled.
+      if (params.item?.type === 'reasoning') {
+        const { type, id, summary } = params.item;
+        params = { ...params, item: { type, id, summary } };
+      }
+      try { active.onEvent(method, params); } catch (e) { active.stop(e, turnId); }
+    }
+  }
+
+  async models() {
+    if (this.options.mode !== 'chatgpt') return [];
+    await this.ready();
+    if (!this.choices || this.choices.expires < Date.now()) {
+      const data = this.rpc('model/list', { limit: 100 }, 4000).then(result => modelChoices(result.data));
+      this.choices = { data, expires: Date.now() + 300000 };
+      data.catch(() => { if (this.choices?.data === data) this.choices = null; });
+    }
+    return this.choices.data;
+  }
+
+  async savedThreads(ids, archived) {
+    if (!ids.length) return [];
+    await this.ready();
+    // Never request a user's entire desktop history. Codex uses its index for
+    // this explicit allowlist, even when other projects have huge rollouts.
+    const allowed = new Set(ids);
+    const { data } = await this.rpc('thread/list', { includedThreadIds: ids, limit: ids.length,
+      modelProviders: [], useStateDbOnly: true, archived });
+    return data.filter(t => allowed.has(t.id) && !t.ephemeral);
+  }
+
+  async *savedTurns(threadId, limit = 20) {
+    await this.ready();
+    let cursor;
+    do {
+      const page = await this.rpc('thread/turns/list', {
+        threadId, cursor, sortDirection: 'desc', itemsView: 'summary', deferImages: true, limit,
+      });
+      yield* page.data;
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+
+  async matches(threadId, searchTerm) {
+    await this.ready();
+    const page = await this.rpc('thread/searchOccurrences', { threadId, searchTerm, limit: 1 });
+    return page.data.length > 0;
+  }
+
+  async organize(threadId, key, value) {
+    await this.ready();
+    if (key === 'title') return this.rpc('thread/name/set', { threadId, name: value });
+    if (key === 'archived') return this.rpc(value ? 'thread/archive' : 'thread/unarchive', { threadId });
+    if (key === 'delete') return this.rpc('thread/delete', { threadId });
+    throw Error('invalid_operation');
+  }
+
+  async startThread({ instructions, tools, threadId, nativeImage = false, permission = this.options.permission || 'full',
+    cwd = this.cwd, onReady, profile = { model: this.options.model, effort: this.options.reasoning || 'max' } }) {
+    await this.ready();
+    if (nativeImage && this.options.mode !== 'chatgpt') throw Error('local_only');
+    const access = permissionConfig(permission);
+    // Keep Codex's built-in instructions, execution environment and tool set.
+    // Code Mode exposes the additional tools inside functions.exec.
+    const settings = {
+      model: profile.model, config: { model_reasoning_effort: profile.effort }, allowProviderModelFallback: false,
+      modelProvider: this.options.mode === 'api' ? 'starry_openai' :
+        this.options.mode === 'deepseek' ? 'starry_deepseek' : 'openai',
+      cwd: cwd || this.cwd, approvalPolicy: access.approvalPolicy, approvalsReviewer: access.reviewer,
+      sandbox: access.sandbox,
+      developerInstructions: instructions,
+    };
+    // Codex owns the rollout, dynamic tool definitions and compaction. Resume
+    // only a server-bound ID, never a rollout path or browser-supplied history.
+    const result = threadId
+      ? await this.rpc('thread/resume', { ...settings, threadId, excludeTurns: true })
+      : await this.rpc('thread/start', { ...settings, ephemeral: nativeImage,
+          ...(!nativeImage && { historyMode: 'paginated' }), ...(tools?.length && { dynamicTools: tools }) });
+    const { thread, model, reasoningEffort, sandbox, approvalPolicy, approvalsReviewer } = result;
+    if (!thread?.id) throw Error('thread_unavailable');
+    if ((threadId && thread.id !== threadId) || (!nativeImage && thread.ephemeral) ||
+        (result.modelProvider && result.modelProvider !== settings.modelProvider)) {
+      this.release(thread.id);
+      throw Error('thread_unavailable');
+    }
+    if (model !== profile.model || (reasoningEffort && reasoningEffort !== profile.effort)) {
+      this.release(thread.id);
+      throw Error('model_mismatch');
+    }
+    const sandboxOk = this.options.mode === 'deepseek'
+      ? (permission === 'full' ? sandbox?.type === 'dangerFullAccess' : ['readOnly', 'workspaceWrite'].includes(sandbox?.type))
+      : sandbox?.type === (permission === 'full' ? 'dangerFullAccess' : 'workspaceWrite');
+    if (!sandboxOk ||
+        approvalPolicy !== access.approvalPolicy || approvalsReviewer !== access.reviewer) {
+      this.release(thread.id);
+      throw Error('permission_mismatch');
+    }
+    onReady?.({ model, effort: reasoningEffort, sandbox: sandbox.type, reviewer: approvalsReviewer });
+    return thread.id;
+  }
+
+  release(threadId) {
+    if (threadId && this.child) return this.rpc('thread/unsubscribe', { threadId }, 8000).catch(() => {});
+  }
+
+  async injectHistory(threadId, items) {
+    if (!items.length) return true;
+    try {
+      await this.rpc('thread/inject_items', { threadId, items });
+      return true;
+    } catch (error) {
+      // Older builds without this experimental method use the bounded text
+      // fallback. A timeout is ambiguous and must not inject history twice.
+      if (error.code === -32601) return false;
+      throw error;
+    }
+  }
+
+  async steer(threadId, messageId, text) {
+    const active = this.threads.get(threadId);
+    if (!active?.turnId || active.stopping || active.signal.aborted) throw Error('too_late');
+    const { turnId } = await this.rpc('turn/steer', {
+      threadId, expectedTurnId: active.turnId, clientUserMessageId: messageId, input: [{ type: 'text', text }],
+    }, 8000);
+    if (turnId !== active.turnId) throw Error('too_late');
+  }
+
+  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, effort = this.options.reasoning || 'max',
+    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd }) {
+    signal.throwIfAborted();
+    const access = permissionConfig(permission);
+    if (this.threads.has(threadId)) throw Error('busy');
+    // Notifications, including interruptions, may be delivered before the RPC result.
+    const { promise, resolve, reject } = Promise.withResolvers();
+    let cancelSent = false, stopTimeout;
+    const interrupt = () => {
+      if (cancelSent || !active.turnId) return;
+      cancelSent = true;
+      this.rpc('turn/interrupt', { threadId, turnId: active.turnId }, 6000).catch(() => {
+        if (active.stopping) active.finish(Error('interrupt_unconfirmed'));
+      });
+    };
+    const aborted = () => {
+      interrupt();
+      active.finish(signal.reason || Error('interrupted'));
+    };
+    const active = {
+      signal, tool, onEvent, onApproval, parentTurnId,
+      started: id => {
+        const first = !active.turnId;
+        active.turnId = id;
+        if (signal.aborted || active.stopping) interrupt();
+        else if (first && this.threads.get(threadId) === active) {
+          try { onStart?.(id); } catch (error) { active.stop(error, id); }
+        }
+      },
+      // Keep the turn bound until Codex confirms the end. Detaching a listener
+      // or unsubscribing from a thread does not interrupt a running model.
+      stop: (error, turnId) => {
+        if (active.stopping) return;
+        active.stopping = error;
+        active.turnId ||= turnId;
+        stopTimeout = setTimeout(() => active.finish(Error('interrupt_unconfirmed')), 6500);
+        interrupt();
+      },
+      finish: error => {
+        if (this.threads.get(threadId) !== active) return;
+        clearTimeout(stopTimeout);
+        this.threads.delete(threadId);
+        signal.removeEventListener('abort', aborted);
+        if (active.stopping && (!error || error.message === 'interrupted')) error = active.stopping;
+        if (error) reject(error);
+        else resolve();
+      },
+    };
+    this.threads.set(threadId, active);
+    signal.addEventListener('abort', aborted, { once: true });
+    const sandboxPolicy = access.sandbox === 'workspace-write'
+      ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false }
+      : { type: 'dangerFullAccess' };
+    // The native thread retains application context. Always replace the full
+    // map on a fresh DeepSeek request so the continuation cannot carry over.
+    const deepseek = this.options.mode === 'deepseek';
+    const additionalContext = deepseek ? {
+      progress: { kind: 'application', value: '需要工具时，在首个动作和后续不同阶段的工具调用前，第一行写【进度：动作和对象】，用你自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着发出工具调用，不得停在进度说明。直接回答、提问和最终答复均不加进度标题。' },
+      ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度，原任务尚未交付。沿用已取得的结果和原有约束，禁止重复已执行的操作或重写已完成的内容。缺少步骤时直接调用所需工具，不要再单独预告。任务已完成就立即给出最终答案，无法继续就明确说明阻碍。' } }),
+    } : undefined;
+    this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
+      ...(deepseek && { additionalContext }),
+      ...(deepseek && parentTurnId && { parentTurnId, rootTurnId: parentTurnId, turnTrigger: 'xiaolan_progress' }),
+      // Ask every provider for the model's own public progress summaries.
+      // The UI still accepts only a bounded, filtered heading.
+      summary: 'auto',
+      ...(collaboration ? { collaborationMode: { mode: collaboration, settings: {
+        model, reasoning_effort: effort, developer_instructions: null,
+      } } } : {}),
+      approvalsReviewer: access.reviewer, sandboxPolicy })
+      .then(({ turn }) => active.started(turn.id)).catch(active.finish);
+    return promise;
+  }
+}

@@ -1,0 +1,290 @@
+import { randomBytes } from 'node:crypto';
+import { DatabaseSync } from 'node:sqlite';
+import { createReadStream, mkdirSync, rmSync } from 'node:fs';
+import { writeFile, readFile, stat, rm } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import path from 'node:path';
+import { imageSize } from 'image-size';
+import { loadImage, createCanvas } from '@napi-rs/canvas';
+import { coverPage } from './cover.mjs';
+
+export const id = () => randomBytes(20).toString('hex');
+export const validId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const mediaName = /^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|gif|file)$/;
+export class Problem extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const missing = () => new Problem(404, '找不到这段对话或作品。');
+const invalidImage = () => new Problem(400, '请上传有效的 PNG、JPG 或 WebP 图片，文件不超过 8 MB。');
+
+// Also used for an interrupted turn recovered after a gateway restart.
+export function finishActivity(message) {
+  if (message.preview) {
+    (message.progress ??= []).push({ kind: 'update', text: message.preview.slice(0, 4096) });
+    delete message.preview;
+  }
+  for (const item of message.progress || []) {
+    if (item.kind === 'tool' && item.running) {
+      item.running = false;
+      item.failed = true;
+    }
+  }
+}
+
+function identify(bytes) {
+  let data;
+  try { data = imageSize(bytes); } catch { throw invalidImage(); }
+  const mime = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[data.type];
+  if (!mime || !data.width || !data.height || data.width * data.height > 24000000 || Math.max(data.height, data.width) > 12000) {
+    throw invalidImage();
+  }
+  return { mime, ext: data.type, width: data.width, height: data.height };
+}
+
+// Decode and re-encode the pixels to drop filenames, metadata and any non-image payload.
+export async function normalizeUpload(data) {
+  const match = typeof data === 'string' && /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/]+={0,2})$/.exec(data);
+  if (!match) throw invalidImage();
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length > 8388608 || identify(bytes).mime !== match[1]) throw invalidImage();
+  try {
+    const image = await loadImage(bytes);
+    const factor = Math.min(1, 2048 / Math.max(image.width, image.height));
+    const canvas = createCanvas(Math.max(1, Math.round(image.width * factor)), Math.max(1, Math.round(image.height * factor)));
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return await canvas.encode('webp', 93);
+  } catch { throw invalidImage(); }
+}
+
+// Codex owns the conversation. Keep the web-only metadata and a recovery copy
+// of unfinished/legacy messages. Omit text only after an exact native readback.
+function webMessages(chat) {
+  const refs = Object.values(chat.native || {});
+  if (!refs.length) return chat.messages;
+  return chat.messages.map((message, i) => {
+    const request = message.role === 'user' ? message : chat.messages[i - 1];
+    if (!refs.some(ref => Object.hasOwn(ref.turns, request?.id))) return message;
+    const { text, ...metadata } = message;
+    return metadata;
+  });
+}
+
+function decode(row) {
+  return { ...row, messages: JSON.parse(row.messages), profile: JSON.parse(row.profile),
+    queue: JSON.parse(row.queue), native: JSON.parse(row.native) };
+}
+
+// One local gateway process owns this directory.
+// Media is streamed from files outside the Vite web root, including byte ranges for video.
+export class Chats {
+  constructor(dir) {
+    this.root = path.join(dir, 'media');
+    mkdirSync(this.root, { recursive: true, mode: 0o700 });
+    this.db = new DatabaseSync(path.join(dir, 'chats.db'));
+    this.db.exec('PRAGMA journal_mode=WAL; PRAGMA busy_timeout=2000; PRAGMA secure_delete=ON;' +
+      'CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,' +
+      ' messages TEXT NOT NULL, updated INTEGER NOT NULL, running INTEGER NOT NULL,' +
+      " permission TEXT NOT NULL DEFAULT 'full');" +
+      'CREATE TABLE IF NOT EXISTS empty_workspaces (id TEXT PRIMARY KEY, identity TEXT NOT NULL);' +
+      'CREATE INDEX IF NOT EXISTS chat_history ON chats (owner, updated DESC);');
+    const columns = this.db.prepare('PRAGMA table_info(chats)').all().map(row => row.name);
+    if (!columns.includes('permission')) this.db.exec("ALTER TABLE chats ADD COLUMN permission TEXT NOT NULL DEFAULT 'full'");
+    for (const [key, schema] of Object.entries({
+      pinned: 'INTEGER NOT NULL DEFAULT 0', archived: 'INTEGER NOT NULL DEFAULT 0',
+      profile: 'TEXT', queue: "TEXT NOT NULL DEFAULT '[]'", native: "TEXT NOT NULL DEFAULT '{}'",
+      // How the last reply ended, if nobody had the chat open.
+      unread: "TEXT NOT NULL DEFAULT ''",
+    })) {
+      if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
+    }
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+      'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
+      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread WHERE owner=excluded.owner');
+    for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
+      const chat = decode(row);
+      const last = chat.messages.at(-1);
+      chat.unread = last.status = 'interrupted';
+      finishActivity(last);
+      last.note = '服务重启，已保留收到的内容。';
+      this.put(chat);
+    }
+  }
+
+  list(owner, query = '') {
+    // Only inspect message bodies for a user-initiated search. Never send the
+    // transcript or serialized media metadata to the sidebar.
+    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
+      "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
+      "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
+      "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
+    return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND messages<>'[]'" +
+      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
+  }
+
+  bindings(owner) {
+    return this.db.prepare("SELECT id, native, archived, permission, title FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
+      .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));
+  }
+
+  refreshTitle(owner, row, name) {
+    if (!name || row.title === name) return;
+    this.db.prepare('UPDATE chats SET title=? WHERE owner=? AND id=? AND title=? AND running=0')
+      .run(name.slice(0, 80), owner, row.id, row.title);
+  }
+
+  async organize(chat, change, sync) {
+    const keys = Object.keys(change || {});
+    const key = keys[0];
+    if (keys.length !== 1 || !['title', 'pinned', 'archived'].includes(key) || !chat.messages.length) {
+      throw new Problem(400, '对话操作无效。');
+    }
+    let value = change[key];
+    if (key === 'title') {
+      if (typeof value !== 'string' || !value.trim() || value.length > 80) throw new Problem(400, '标题需为 1 到 80 个字。');
+      value = value.trim().replace(/\s+/g, ' ');
+    } else {
+      if (typeof value !== 'boolean') throw new Problem(400, '对话操作无效。');
+      if (key === 'archived' && value && chat.running) throw new Problem(409, '请先停止生成再归档。');
+      value = Number(value);
+    }
+    if (sync && key !== 'pinned') await sync(key, value);
+    this.db.prepare('UPDATE chats SET ' + key + '=? WHERE owner=? AND id=?').run(value, chat.owner, chat.id);
+    chat[key] = value;
+  }
+
+  get(owner, sessionId) {
+    if (!validId(sessionId)) throw missing();
+    const row = this.db.prepare('SELECT * FROM chats WHERE owner=? AND id=?').get(owner, sessionId);
+    if (!row) throw missing();
+    return decode(row);
+  }
+
+  create(owner) {
+    // Empty drafts are cheap and hidden from the history until the first message.
+    const existing = this.db.prepare("SELECT id FROM chats WHERE owner=? AND messages='[]' LIMIT 1").get(owner);
+    if (existing) return this.get(owner, existing.id);
+    if (this.list(owner).length >= 100) throw new Problem(409, '对话已满，请先删除一段旧对话。');
+    const chat = { id: id(), owner, title: '新对话', messages: [], permission: 'full', queue: [], native: {} };
+    this.put(chat);
+    return chat;
+  }
+
+  put(chat) {
+    chat.updated = Date.now();
+    chat.running = Number(chat.messages.at(-1)?.status === 'running');
+    this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '');
+  }
+
+  /** Not a put(): reading a chat must not move it to the top of the history. */
+  read(chat) {
+    this.db.prepare("UPDATE chats SET unread='' WHERE owner=? AND id=? AND unread<>''").run(chat.owner, chat.id);
+    chat.unread = '';
+  }
+
+  emptyWorkspaces() {
+    return this.db.prepare('SELECT id, identity FROM empty_workspaces').all();
+  }
+
+  forgetEmptyWorkspace(id) {
+    this.db.prepare('DELETE FROM empty_workspaces WHERE id=?').run(id);
+  }
+
+  remove(owner, sessionId, emptyDirectory) {
+    const chat = this.get(owner, sessionId);
+    if (chat.running) throw new Problem(409, '请先停止生成再删除。');
+    rmSync(path.join(this.root, sessionId), { recursive: true, force: true });
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (emptyDirectory) {
+        this.db.prepare('INSERT INTO empty_workspaces (id,identity) VALUES (?,?)').run(sessionId, emptyDirectory);
+      }
+      this.db.prepare('DELETE FROM chats WHERE owner=? AND id=?').run(owner, sessionId);
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  file(sessionId, name) {
+    if (!validId(sessionId) || !mediaName.test(name)) throw missing();
+    return path.join(this.root, sessionId, name);
+  }
+
+  async save(sessionId, bytes, kind, title, dimensions = { width: 960, height: 540 }) {
+    if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 24 * 1024 * 1024) throw Error('media_size');
+    const video = kind === 'video';
+    if (video && bytes.toString('ascii', 4, 8) !== 'ftyp') throw Error('encoding');
+    const document = kind === 'file' || kind === 'attachment';
+    const { mime, ext, width, height } = document ? { mime: 'application/octet-stream', ext: 'file' }
+      : video ? { mime: 'video/mp4', ext: 'mp4', ...dimensions }
+      : kind === 'gif' ? { mime: 'image/gif', ext: 'gif', ...imageSize(bytes) } : identify(bytes);
+    const name = id() + '.' + ext;
+    const filename = this.file(sessionId, name);
+    mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
+    await writeFile(filename, bytes, { mode: 0o600, flag: 'wx' });
+    return { name, mime, kind, title, width, height, size: bytes.length, url: '/api/xiaolan/media/' + sessionId + '/' + name,
+      ...(dimensions.relativePath ? { relativePath: dimensions.relativePath } : {}) };
+  }
+
+  async load(sessionId, file) {
+    return { mime: file.mime, bytes: await readFile(this.file(sessionId, file.name)) };
+  }
+
+  async discard(sessionId, file) {
+    await rm(this.file(sessionId, file.name), { force: true });
+  }
+
+  async serve(req, res, owner, sessionId, name, download, cover) {
+    const file = this.file(sessionId, name);
+    const chat = this.get(owner, sessionId);
+    const media = chat.messages.flatMap(m => m.media).find(item => item.name === name);
+    if (!media) throw missing();
+    const { size } = await stat(file).catch(() => { throw missing(); });
+    let start = 0, end = size - 1;
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Type', media.mime);
+    if (media.kind === 'file' || media.kind === 'attachment') {
+      // Never execute generated HTML with the origin or cookies of the site.
+      const preview = !download && media.kind === 'file' && !media.draft && /\.html?$/i.test(media.title);
+      res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+        "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
+      res.setHeader('Referrer-Policy', 'no-referrer');
+      const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
+      if (preview) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      else if (picture) {
+        // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
+        res.setHeader('Content-Type', picture);
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+      }
+      else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
+        encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
+      if (preview && cover) {
+        const page = Buffer.from(coverPage(await readFile(file, 'utf8')));
+        res.setHeader('Content-Length', page.length);
+        return res.end(req.method === 'HEAD' ? undefined : page);
+      }
+    } else if (download) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
+    if (req.headers.range) {
+      const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
+      if (range && range[1]) {
+        start = Number(range[1]);
+        if (range[2]) end = Math.min(end, Number(range[2]));
+      } else if (range && range[2]) start = Math.max(0, size - Number(range[2]));
+      else start = size;
+      if (start > end || start >= size) {
+        res.writeHead(416, { 'Content-Range': 'bytes */' + size });
+        return res.end();
+      }
+      res.statusCode = 206;
+      res.setHeader('Content-Range', 'bytes ' + start + '-' + end + '/' + size);
+    }
+    res.setHeader('Content-Length', end - start + 1);
+    if (req.method === 'HEAD') return res.end();
+    await pipeline(createReadStream(file, { start, end }), res);
+  }
+
+  close() { this.db.close(); }
+}

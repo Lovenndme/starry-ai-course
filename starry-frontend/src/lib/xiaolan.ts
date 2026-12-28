@@ -1,0 +1,187 @@
+export interface Media {
+  kind: 'upload' | 'image' | 'vector' | 'video' | 'gif' | 'file' | 'attachment';
+  size?: number;
+  draft?: boolean;
+  relativePath?: string;
+  name: string;
+  url: string;
+  mime: string;
+  title: string;
+  width: number;
+  height: number;
+}
+
+export type Profile = { model: string; effort: string; provider?: 'openai' | 'deepseek' };
+export type ModelChoice = { model: string; efforts: string[]; provider?: 'openai' | 'deepseek' };
+export type Change = { title?: string; pinned?: boolean; archived?: boolean };
+export type Queued = { id: string; text: string };
+export type Progress = string | { kind: 'update'; id?: string; text: string; updatedAt?: number } |
+  { kind: 'tool'; id?: string; label: string; detail: string; failed: boolean; duration: number;
+    updatedAt?: number; reason?: string; empty?: boolean; part?: number; bytes?: number;
+    running?: boolean; command?: string; output?: string; exitCode?: number; truncated?: boolean; image?: Media; count?: number };
+export type PlanStep = { step: string; status: 'pending' | 'inProgress' | 'completed' };
+export type Usage = { used: number; window: number };
+export type Followup = { title: string; options: string[] };
+
+export interface Message {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  media: Media[];
+  status?: 'running' | 'interrupted' | 'completed' | 'failed';
+  note?: string;
+  /** Live text from providers that don't classify commentary until their next action. */
+  preview?: string;
+  progress?: Progress[];
+  steps?: PlanStep[];
+  proposal?: string;
+  draftFrom?: string;
+  usage?: Usage;
+  questions?: Followup[];
+  startedAt?: number;
+  durationMs?: number;
+  runtime?: { model: string; effort?: string; sandbox: string; reviewer: string; rerouted?: boolean; plan?: boolean };
+  additions?: { id: string; text: string }[];
+  /** Sent from this window, not confirmed by the gateway yet. */
+  pending?: boolean;
+}
+
+export interface Chat {
+  sessionId: string;
+  title: string;
+  messages: Message[];
+  requestId?: string;
+  canSteer?: boolean;
+  status?: string;
+  liveTitle?: string;
+  permission?: PermissionMode;
+  approvals?: Approval[];
+  profile?: Profile;
+  pinned?: number;
+  archived?: number;
+  queue?: Queued[];
+  /** The gateway has not answered: an earlier copy, a chat being made, one whose content is unknown, or a setting being saved. */
+  pending?: 'copy' | 'new' | 'unknown' | 'saving';
+}
+
+export interface Approval {
+  approvalId: string;
+  kind: string;
+  detail: string;
+  questions?: Array<{ label: string; options?: string[]; required?: boolean; free?: boolean }>;
+}
+
+export type PermissionMode = 'ask' | 'approve' | 'full';
+
+export interface HistoryItem {
+  id: string;
+  title: string;
+  updated: number;
+  running: number;
+  pinned?: number;
+  archived?: number;
+  /** How the last reply ended, if nobody had the chat open. Opening it clears this. */
+  unread?: '' | 'completed' | 'failed' | 'interrupted';
+  /** Held up until the student answers or allows something. */
+  waiting?: 'answer' | 'approval';
+}
+
+export interface Session extends Chat {
+  history: HistoryItem[];
+  video: boolean;
+  models: ModelChoice[];
+}
+
+export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
+type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
+export type Turn = { sessionId: string; requestId: string; text?: string; attachments?: Attachment[]; plan?: boolean;
+  profile?: Profile; permission?: PermissionMode; resume?: boolean; continueDraft?: string };
+export type ChatEvent =
+  | { type: 'snapshot' | 'done'; data: Chat }
+  | { type: 'status' | 'liveTitle' | 'delta' | 'previewDelta' | 'approvalClosed' | 'proposalDelta' | 'proposal'; data: string }
+  | { type: 'progress'; data: Progress }
+  | { type: 'usage'; data: Usage }
+  | { type: 'questions'; data: Followup[] }
+  | { type: 'steps'; data: PlanStep[] }
+  | { type: 'queue'; data: Queued[] }
+  | { type: 'metadata'; data: HistoryItem }
+  | { type: 'runtime'; data: NonNullable<Message['runtime']> }
+  | { type: 'canSteer'; data: boolean }
+  | { type: 'media'; data: Media }
+  | { type: 'approval'; data: Approval };
+
+const configured = import.meta.env.VITE_XIAOLAN_API_URL?.trim().replace(/\/$/, '');
+const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const origin = configured || (local ? 'http://' + location.hostname + ':4181' : '');
+// A message still on its way shows the picture the browser already has.
+export const mediaUrl = (file: Media) => file.url.startsWith('/') ? origin + file.url : file.url;
+export const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), b => b.toString(16).padStart(2, '0')).join('');
+
+export class ChatError extends Error {
+  constructor(message: string, public status?: number) { super(message); }
+}
+
+async function post(route: string, data: unknown, signal?: AbortSignal) {
+  if (location.protocol === 'file:') throw new ChatError('离线文件无法连接小蓝，请从星启网页打开对话。');
+  let result;
+  try {
+    result = await fetch(origin + '/api/xiaolan/' + route, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data),
+      credentials: 'include', cache: 'no-store', signal: signal ?? AbortSignal.timeout(15000),
+    });
+  } catch {
+    throw new ChatError('暂时连不上小蓝，请检查网络或小蓝对话服务。');
+  }
+  if (!result.ok) {
+    const payload = await result.json().catch(() => ({}));
+    throw new ChatError(payload?.error || '小蓝暂时无法回复，请稍后再试。', result.status);
+  }
+  return result;
+}
+
+export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode, profile?: Profile,
+  signal?: AbortSignal): Promise<Session> {
+  const response = await post('sessions', { sessionId, new: fresh, permission, profile },
+    signal && AbortSignal.any([signal, AbortSignal.timeout(15000)]));
+  const session = await response.json().catch(() => null);
+  if (!session?.sessionId) throw new ChatError('小蓝对话服务尚未连接。');
+  return session;
+}
+
+export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
+export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>
+  (await post('organize', { sessionId, change })).json();
+export const findSessions = async (query: string, signal: AbortSignal): Promise<HistoryItem[]> =>
+  (await post('history', { query: query.trim().slice(0, 100) }, signal)).json();
+export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
+  (await post('queue', { sessionId, id, requestId, text })).json();
+export const interrupt = async (turn: Turn) => { await post('interrupt', { sessionId: turn.sessionId, requestId: turn.requestId }); };
+export const steerTurn = async (turn: Turn, text: string) => { await post('steer', { ...turn, text, id: requestId() }); };
+export const approve = async (sessionId: string, approvalId: string, decision: 'accept' | 'decline', answers?: string[]) =>
+  { await post('approve', { sessionId, approvalId, decision, answers }); };
+
+export async function receiveTurn(turn: Turn, watch: boolean, signal: AbortSignal, update: (event: ChatEvent) => void) {
+  const response = await post(watch ? 'watch' : 'turns', turn, AbortSignal.any([signal, AbortSignal.timeout(46 * 60000)]));
+  if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+    throw new ChatError('小蓝没有返回对话内容。');
+  }
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let complete = false;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      const blocks = (buffer + value).split(/\r?\n\r?\n/);
+      buffer = blocks.pop() || '';
+      for (const block of blocks) {
+        const type = /^event: (.+)$/m.exec(block)?.[1];
+        const data = /^data: (.+)$/m.exec(block)?.[1];
+        if (!type || !data) continue;
+        update({ type, data: JSON.parse(data) } as ChatEvent);
+        if (type === 'done') complete = true;
+      }
+    }
+  } finally { reader.releaseLock(); }
+  if (!complete) throw new ChatError('连接已中断，正在恢复对话。');
+}

@@ -1,0 +1,795 @@
+/* Scope free chat to its dialog, independent of the current page and teaching chat. */
+.xl-chat {
+  /* One look for the whole window. Hairlines, space and text colour tell the layers apart.
+     Ink is the only strong colour. Blue is for links, keyboard focus and chats that want
+     the student, the rest belongs to Xiaolan and to the student's work.
+     Radius  r1 small buttons and inline code, r2 rows, buttons and fields, r3 cards, menus
+             and bubbles, r4 the composer, the window and dialogs. Or fully round.
+     Type    12 times and notes, 13 tools and code, 14 interface, 15 prose and typing,
+             17 and 20 headings, 28 greeting.
+     Weight  400, and 700 for headings and stress. Microsoft YaHei has nothing in between,
+             so 500 or 600 would thicken the Latin letters and leave the Chinese thin.
+     Space   2 4 6 8 12 16 20 24, and 32 between turns.
+     Depth   a hairline, --xl-shadow for what floats, --xl-window for the window and dialogs.
+     State   4% ink under the pointer, 8% while pressed or selected, on any surface. */
+  --xl-bg: #fff;
+  --xl-panel: #f9f9f9;
+  --xl-soft: #f4f4f4;
+  --xl-hover: #0d0d0d0a;
+  --xl-active: #0d0d0d14;
+  --xl-line: #ebebeb;
+  --xl-stroke: #dcdcdc;
+  --xl-edge: #8f8f8f;
+  --xl-ink: #0d0d0d;
+  --xl-list: #3a3a3a;
+  --xl-dim: #5d5d5d;
+  --xl-quiet: #6b6b6b;
+  --xl-off: #8f8f8f;
+  --xl-thumb: #0d0d0d2e;
+  --xl-blue: #0b62c4;
+  --xl-warn: #a34a12;
+  --xl-danger: #b93229;
+  --xl-popover: #fff;
+  --xl-shadow: 0 4px 16px #00000012, 0 1px 3px #0000000a;
+  --xl-window: 0 0 0 1px #00000012, 0 24px 72px #0000002e;
+  --xl-r1: 6px;
+  --xl-r2: 8px;
+  --xl-r3: 12px;
+  --xl-r4: 16px;
+  --xl-column: 760px;
+  --xl-mono: "Cascadia Code", "Cascadia Mono", Consolas, "Microsoft YaHei UI", monospace;
+  --xl-brand: var(--starry-brand, #2f80dd);
+  --xl-sky: #68b6ee;
+  --xl-picture: #138b7b;
+  --xl-film: #8362ca;
+  --xl-story: #bc701d;
+  --xl-ease: cubic-bezier(.2,.8,.2,1);
+  --xl-move: .22s var(--xl-ease);
+  color-scheme: light;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  padding: 0;
+  --xl-default-width: min(1620px, 94vw);
+  width: var(--xl-default-width);
+  height: min(1180px, 93dvh);
+  max-width: none;
+  max-height: none;
+  border: none;
+  border-radius: var(--xl-r4);
+  color: var(--xl-ink);
+  background: var(--xl-bg);
+  box-shadow: var(--xl-window);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  font: 400 14px/1.5 "Segoe UI Variable Text", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  text-align: left;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (prefers-color-scheme: dark) {
+  .xl-chat {
+    color-scheme: dark;
+    --xl-bg: #1b1b1b;
+    --xl-panel: #141414;
+    --xl-soft: #282828;
+    --xl-hover: #ffffff0f;
+    --xl-active: #ffffff1a;
+    --xl-line: #2d2d2d;
+    --xl-stroke: #3f3f3f;
+    --xl-edge: #6a6a6a;
+    --xl-ink: #ededed;
+    --xl-list: #c6c6c6;
+    --xl-dim: #b4b4b4;
+    --xl-quiet: #999;
+    --xl-off: #757575;
+    --xl-thumb: #ffffff33;
+    --xl-blue: #7db8f5;
+    --xl-warn: #e29a6c;
+    --xl-danger: #f28b82;
+    --xl-popover: #232323;
+    --xl-shadow: 0 4px 16px #0000004d, 0 1px 3px #0003;
+    --xl-window: 0 0 0 1px #ffffff1a, 0 24px 72px #0009;
+    --xl-brand: #66b4ff;
+    --xl-sky: #5ba9eb;
+    --xl-picture: #46cbb9;
+    --xl-film: #b79bf9;
+    --xl-story: #f6b462;
+  }
+}
+.xl-chat::backdrop { background: #1414144d; backdrop-filter: blur(5px); }
+.xl-chat[open] { display: flex; container: xl-chat / inline-size; animation: xl-enter .17s ease-out; }
+.xl-chat.is-expanded { width: 100vw; height: 100dvh; border-radius: 0; --xl-column: 812px; }
+.xl-chat[open][data-keyboard] { top: var(--xl-keyboard-top); bottom: auto; height: var(--xl-keyboard-height); }
+.xl-resize { display: none; }
+@media (width > 960px) and (height > 600px) {
+  .xl-chat:not(.is-expanded) {
+    --xl-window-width: min(var(--xl-user-width, var(--xl-default-width)), 100vw - 16px);
+    --xl-delta: calc(var(--xl-window-width) - var(--xl-default-width));
+    /* A default window already spans 94vw. Use some of its inner margins when widening. */
+    --xl-column: clamp(560px, 760px + min(0px, var(--xl-delta)) * .32 + max(0px, var(--xl-delta)) * 2, 1200px);
+    width: var(--xl-window-width);
+  }
+  .xl-chat:not(.is-expanded) .xl-resize { display: contents; }
+  .xl-resize > div {
+    position: absolute;
+    z-index: 13;
+    inset-block: 18px;
+    width: 8px;
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+  }
+  .xl-resize-left { left: 0; }
+  .xl-resize-right { right: 0; }
+  .xl-resize > div::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 3px;
+    height: 60px;
+    border-radius: 2px;
+    background: var(--xl-blue);
+    opacity: 0;
+    transition: opacity .14s;
+  }
+  .xl-resize > div:is(:hover, :focus-visible)::after { opacity: .48; }
+  .xl-chat[data-resizing=left] .xl-resize-left::after,
+  .xl-chat[data-resizing=right] .xl-resize-right::after { opacity: .9; }
+  .xl-chat[data-resizing] { user-select: none; cursor: ew-resize; }
+  /* Keep the scrollbar and the right resize grip on separate hit targets. */
+  .xl-chat:not(.is-expanded) .xl-scroll { inset-inline: 8px; }
+  .xl-chat:has(.xlf-pane) .xl-resize-right { display: none; }
+  @media (pointer: coarse) {
+    .xl-resize > div { width: 16px; }
+    .xl-chat:not(.is-expanded) .xl-scroll { inset-inline: 16px; }
+  }
+}
+.xl-chat *, .xl-chat { scrollbar-width: thin; scrollbar-color: var(--xl-stroke) transparent; }
+/* With a mouse: as wide as the thin one, but without arrows. The sidebar's shows only while it is in use. */
+@media (pointer: fine) {
+  @supports selector(::-webkit-scrollbar) {
+    .xl-chat *, .xl-chat { scrollbar-width: auto; scrollbar-color: auto; }
+    .xl-chat ::-webkit-scrollbar { width: 11px; height: 11px; }
+    .xl-chat ::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 99px; background: var(--xl-thumb) padding-box; }
+    .xl-chat ::-webkit-scrollbar-thumb:hover { background-color: var(--xl-off); }
+    .xl-chat ::-webkit-scrollbar-button, .xl-chat ::-webkit-scrollbar-corner { display: none; }
+    .xl-chat ::-webkit-scrollbar-track { background: none; }
+    .xl-sidebar:not(:hover, :focus-within) ::-webkit-scrollbar-thumb { background: none; }
+  }
+}
+/* Both icon sets: one size, and one line weight, close to the strokes of the text beside them. */
+.xl-chat :where(svg[stroke=currentColor]:not([data-sonner-toaster] *)) { width: 16px; height: 16px; stroke-width: 1.25px; }
+.xl-chat :where(svg[stroke=currentColor]:not([data-sonner-toaster] *) *) { vector-effect: non-scaling-stroke; }
+/* Only files are drawn larger, and the arrows that open something smaller. */
+.xl-chat :is(.xl-cover, .xl-attachment, .xl-drop, .xlf-notice) > svg { width: 20px; height: 20px; }
+.xl-chat :is(.xl-process, .xl-model, .xl-effort) > svg, .xl-chat .xl-timeline button[aria-expanded] > svg:last-child { width: 12px; height: 12px; }
+.xl-chat :where(button, a) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: inherit;
+  font: inherit;
+  border-radius: var(--xl-r2);
+  cursor: pointer;
+  text-decoration: none;
+  transition: background-color .12s, color .12s, border-color .12s, opacity .12s;
+}
+.xl-chat button:not(:disabled):hover { color: inherit; }
+.xl-chat button:not(:disabled):not(.physical-control):active { transform: none; }
+/* Most waits are over before the delay is, and then nothing flickers. */
+.xl-chat button:disabled { cursor: default; color: inherit; transition-delay: .3s; }
+/* No specificity, so a button that its own rule hides stays hidden while disabled. */
+:where(.xl-chat button:disabled) { opacity: .48; }
+.xl-chat :is(button, a, input, pre):focus-visible { outline: 2px solid var(--xl-blue); outline-offset: 1px; }
+.xl-chat :is(button, a) > svg { flex: none; }
+.xl-chat .xl-tool, .xl-chat .xl-action {
+  flex: none;
+  color: var(--xl-dim);
+  font-size: 13px;
+}
+.xl-chat .xl-tool { width: 32px; height: 32px; }
+.xl-chat .xl-action { min-height: 28px; padding: 6px; border-radius: var(--xl-r1); }
+.xl-chat :is(.xl-tool, .xl-action):is(:hover:not(:disabled), [aria-expanded=true]) { color: var(--xl-ink); background: var(--xl-hover); }
+.xl-chat :is(.xl-tool, .xl-action):is(:active:not(:disabled), [aria-pressed=true]) { color: var(--xl-ink); background: var(--xl-active); }
+.xl-chat kbd { margin-left: auto; font: 12px/1.2 "Segoe UI", sans-serif; color: var(--xl-quiet); }
+.xl-chat .xl-primary, .xl-chat .xl-primary:not(:disabled):hover { color: var(--xl-bg); background: var(--xl-ink); padding: 6px 12px; }
+.xl-chat :is(.xl-primary, .xl-send, .xl-delete, .is-accept):not(:disabled):hover { opacity: .85; }
+.xl-chat .xl-danger, .xl-chat .xl-danger:not(:disabled):hover { color: var(--xl-danger); }
+.xl-fill { flex: 1; }
+/* The only kind of hint. A popover, so it also shows above menus and dialogs. */
+.xl-tooltip {
+  inset: auto; margin: 0; border: 0; pointer-events: none; width: max-content; max-width: min(270px, calc(100% - 16px));
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; overflow-wrap: anywhere;
+  background: var(--xl-ink); color: var(--xl-bg); padding: 4px 8px; font-size: 12px;
+  line-height: 1.55; border-radius: var(--xl-r1); animation: xl-menu-in .12s ease-out;
+}
+.xl-main { container: xl-main / inline-size; flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.xl-top, .xl-side-head { display: flex; align-items: center; gap: 4px; flex: none; height: 54px; padding: 0 12px; }
+/* Fold away in step with the sidebar that covers for them, so the title moves once. */
+.xl-top-tools { display: grid; flex: none; grid-template-columns: 1fr; transition: grid-template-columns var(--xl-move), margin var(--xl-move), opacity var(--xl-move); }
+.xl-top-tools[inert] { grid-template-columns: 0fr; margin-right: -4px; opacity: 0; }
+.xl-top-tools > div { display: flex; align-items: center; gap: inherit; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+/* The same dot as in the sidebar, while that is folded away. */
+.xl-top-tools [data-wanted] { position: relative; }
+.xl-top-tools [data-wanted=true]::after { content: ''; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--xl-blue); animation: xl-menu-in .2s; }
+.xl-top h2 {
+  margin: 0 4px 0 8px; font-size: 14px; font-weight: 400; min-width: 0; max-width: 68%;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.xl-top .xl-more { width: 28px; height: 28px; border-radius: var(--xl-r1); }
+/* Panels slide with transitions, not keyframes, so a second press turns them round where they are. */
+.xl-linger { display: contents; }
+.xl-sidebar {
+  --xl-side: clamp(232px, 19cqw, 282px);
+  flex: none; width: var(--xl-side); display: flex; flex-direction: column;
+  background: var(--xl-panel); border-right: 1px solid var(--xl-line); container-type: inline-size;
+  transition: margin-left var(--xl-move);
+}
+.is-leaving > .xl-sidebar { margin-left: calc(-1 * var(--xl-side)); }
+@starting-style { .can-enter > .xl-sidebar { margin-left: calc(-1 * var(--xl-side)); } }
+.xl-scrim { position: absolute; z-index: 4; inset: 0; background: #17171a40; transition: opacity var(--xl-move); }
+.is-leaving > .xl-scrim { opacity: 0; }
+.xl-linger > .xl-scrim + .xl-sidebar {
+  position: absolute; inset: 0 auto 0 0; z-index: 5; width: min(304px, 87vw); margin-left: 0;
+  transition: transform var(--xl-move);
+}
+.is-leaving > .xl-scrim + .xl-sidebar { transform: translateX(-100%); }
+@starting-style {
+  .xl-scrim { opacity: 0; }
+  .xl-scrim + .xl-sidebar { transform: translateX(-100%); }
+}
+/* Everything in the sidebar starts 20px from its edge. */
+.xl-side-head { padding: 0 12px 0 20px; gap: 8px; }
+.xl-side-head img { width: 24px; height: 24px; object-fit: contain; }
+.xl-top img { width: 24px; height: 24px; object-fit: contain; margin-left: 6px; }
+.xl-side-head strong { font-size: 15px; font-weight: 700; margin-right: auto; }
+.xl-side-nav { padding: 4px 12px; display: grid; gap: 2px; flex: none; }
+.xl-side-nav > button, .xl-search {
+  justify-content: flex-start; height: 36px; padding: 0 8px; display: flex; align-items: center;
+  gap: 12px; white-space: nowrap; font-size: 14px; min-width: 0;
+}
+.xl-side-nav > button > svg { color: var(--xl-dim); }
+.xl-side-nav > button:not(:disabled):hover { background: var(--xl-hover); }
+.xl-side-nav > button:not(:disabled):is(:active, [aria-pressed=true]) { background: var(--xl-active); }
+.xl-side-nav kbd { opacity: 0; transition: opacity .12s; }
+.xl-side-nav button:is(:hover,:focus-visible) kbd { opacity: 1; }
+.xl-search { background: var(--xl-bg); border-radius: var(--xl-r2); color: var(--xl-dim); padding-right: 4px; box-shadow: inset 0 0 0 1px var(--xl-stroke); }
+.xl-search > svg { flex: none; }
+.xl-search input { width: 100%; min-width: 0; padding: 0; background: transparent; border: 0; color: var(--xl-ink); }
+.xl-sidebar .xl-search input:focus-visible { outline: none; }
+.xl-search:focus-within { box-shadow: inset 0 0 0 1px var(--xl-edge); }
+.xl-search .xl-tool { width: 24px; height: 24px; border-radius: var(--xl-r1); }
+.xl-search-command { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+.xl-search-command .xl-search { flex: none; margin: 2px 12px 0; }
+.xl-search-command-list { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; }
+.xl-search-command-list [cmdk-list-sizer] { padding: 0 12px 24px; }
+.xl-command-topic { display: flex; width: calc(100cqw - 24px); align-items: center; gap: 12px; min-height: 34px; margin: 1px 0; padding: 0 8px; border-radius: var(--xl-r2); color: var(--xl-list); text-align: left; }
+.xl-command-topic > svg { flex: none; color: var(--xl-dim); }
+.xl-command-topic > span { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
+.xl-command-topic > time { flex: none; color: var(--xl-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.xl-command-topic[data-disabled=false] { cursor: pointer; }
+.xl-command-topic[data-selected=true] { background: var(--xl-hover); color: var(--xl-ink); }
+.xl-command-topic.is-current { background: var(--xl-active); color: var(--xl-ink); }
+/* Both at once: the arrow keys have to be seen arriving at the open chat. */
+.xl-command-topic.is-current[data-selected=true] { background: color-mix(in srgb, var(--xl-ink) 12%, transparent); }
+.xl-command-topic[data-disabled=true] { cursor: default; opacity: .48; transition: opacity .12s .3s; }
+.xl-command-topic:focus-visible { outline: 2px solid var(--xl-blue); outline-offset: -1px; }
+.xl-history { overflow: hidden auto; overscroll-behavior: contain; min-height: 0; flex: 1; padding: 0 0 24px 12px; }
+.xl-history section { width: calc(100cqw - 24px); }
+/* Rows fade out at the bottom instead of being cut in half. */
+.xl-history, .xl-search-command-list { mask-image: linear-gradient(#000 calc(100% - 24px), transparent); }
+.xl-history h3, .xl-empty-history, .xl-search-command-list :is([cmdk-group-heading], [cmdk-loading], [cmdk-empty]) {
+  margin: 20px 8px 4px; font-size: 12px; font-weight: 400; color: var(--xl-quiet);
+}
+.xl-wait { display: grid; gap: 16px; animation: xl-menu-in .3s .2s backwards, xl-breathe 1.4s .5s ease-in-out infinite alternate; }
+.xl-wait i { height: 11px; border-radius: var(--xl-r1); background: var(--xl-soft); }
+.xl-content > .xl-wait i:first-child { justify-self: end; width: 38%; height: 40px; margin-bottom: 16px; border-radius: var(--xl-r3); }
+.xl-content > .xl-wait i:nth-child(2) { width: 17%; }
+.xl-content > .xl-wait i:nth-child(4) { width: 94%; }
+.xl-content > .xl-wait i:nth-child(5) { width: 72%; }
+.xl-content > .xl-wait i:last-child { width: 43%; }
+.xl-history .xl-wait { gap: 24px; margin: 16px 8px; }
+.xl-history .xl-wait i { background: var(--xl-hover); }
+.xl-history .xl-wait i:nth-child(even) { width: 72%; }
+.xl-history .xl-wait i:nth-child(3n) { width: 48%; }
+.xl-side-foot { padding-block: 8px; }
+.xl-row { position: relative; display: flex; align-items: center; border-radius: var(--xl-r2); margin: 1px 0; padding-right: 8px; }
+.xl-row:hover, .xl-row:has([aria-expanded=true]) { background: var(--xl-hover); }
+.xl-row:is(:active, .is-current) { background: var(--xl-active); }
+.xl-row .xl-topic {
+  display: block; flex: 1; min-width: 0; font-size: 14px; text-align: left; color: var(--xl-list);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 34px; padding: 0 8px;
+}
+.xl-row:is(:hover, :focus-within, .is-current, :has([aria-expanded=true])) .xl-topic { color: var(--xl-ink); }
+.xl-row time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--xl-quiet); }
+:is(.xl-row, .xl-command-topic).is-current > time { color: var(--xl-dim); }
+:is(.xl-row, .xl-command-topic) > small { flex: none; font-size: 12px; color: var(--xl-blue); }
+.xl-row .xl-more { position: absolute; right: 4px; width: 26px; height: 26px; border-radius: var(--xl-r1); opacity: 0; }
+.xl-row:is(:hover, :focus-within, :has([aria-expanded=true])) .xl-more { opacity: 1; }
+.xl-row:is(:hover, :focus-within, :has([aria-expanded=true])) > .xl-topic + * { visibility: hidden; }
+.xl-chat .xl-row .xl-more:is(:hover:not(:disabled), [aria-expanded=true]) { background: var(--xl-active); }
+.xl-topic-dialog {
+  border: 0; border-radius: var(--xl-r4); margin: auto; width: min(calc(100vw - 32px), 388px);
+  padding: 20px; background: var(--xl-popover); color: var(--xl-ink); box-shadow: var(--xl-window);
+}
+.xl-topic-dialog::backdrop { background: #14141845; }
+.xl-topic-dialog h3 { font-size: 17px; margin: 0 0 16px; font-weight: 700; }
+.xl-topic-dialog p { color: var(--xl-dim); overflow-wrap: anywhere; }
+.xl-topic-dialog input, .xl-question input[type=text] {
+  width: 100%; color: var(--xl-ink); background: var(--xl-bg); font: inherit; border-radius: var(--xl-r2);
+  border: 1px solid var(--xl-stroke); padding: 6px 12px;
+}
+.xl-topic-dialog input:focus-visible, .xl-question input[type=text]:focus-visible { outline: none; border-color: var(--xl-edge); }
+.xl-topic-dialog form > div { margin-top: 20px; display: flex; justify-content: flex-end; gap: 8px; }
+.xl-topic-dialog button { padding: 6px 12px; }
+.xl-topic-dialog button:first-child:not(:disabled):hover { background: var(--xl-hover); }
+.xl-topic-dialog .xl-delete, .xl-topic-dialog .xl-delete:not(:disabled):hover { color: white; background: #b73c32; }
+.xl-chat .xl-menu {
+  inset: auto; position: fixed; margin: 0; min-width: 0; width: 220px; padding: 4px; overflow: auto; overscroll-behavior: contain;
+  border-radius: var(--xl-r3); background: var(--xl-popover); color: var(--xl-ink); font-size: 14px; line-height: 1.45;
+  box-shadow: var(--xl-shadow); border: 1px solid var(--xl-line); animation: xl-menu-in .12s ease-out; z-index: 8;
+}
+.xl-menu .xl-menu-head { color: var(--xl-quiet); font-size: 12px; display: flex; justify-content: space-between; padding: 6px 8px 4px; }
+.xl-menu-head a { text-decoration: underline; text-underline-offset: 2px; }
+.xl-menu button {
+  display: flex; width: 100%; padding: 6px 8px; justify-content: flex-start; gap: 8px; text-align: left;
+  min-height: 32px; font-size: 14px; white-space: normal; overflow-wrap: anywhere;
+}
+.xl-menu :is(button:hover:not(:disabled),button:focus-visible,button[aria-selected=true]) { background: var(--xl-hover); }
+.xl-menu button[aria-selected=true] code { color: var(--xl-ink); }
+.xl-chat .xl-menu button:focus-visible { outline: none; background: var(--xl-hover); }
+.xl-chat .xl-menu button:not(:disabled):active { background: var(--xl-active); }
+.xl-menu button small { display: block; font-size: 12px; line-height: 1.5; color: var(--xl-quiet); }
+.xl-mode-list button span, .xl-model-list button span, .xl-effort-list button span, .xl-commands button > code { margin-right: auto; }
+.xl-add-menu button > svg + svg { margin-left: auto; }
+.xl-chat .xl-mode-list { width: 330px; }
+.xl-chat .xl-commands { width: 280px; }
+.xl-chat .xl-references { width: 360px; }
+.xl-references button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
+.xl-references button small { flex: none; font-variant-numeric: tabular-nums; }
+.xl-chat .xl-commands button > code { margin-left: auto; margin-right: 0; font: 12px var(--xl-mono); color: var(--xl-dim); }
+.xl-chat .xl-topic-menu { width: 164px; }
+.xl-chat .xl-model-list { width: 236px; }
+.xl-chat .xl-effort-list { width: 152px; }
+.xl-chat button[data-mode=full], .xl-chat button[data-mode=full]:not(:disabled):hover { color: var(--xl-warn); }
+.xl-chat .xl-drop {
+  position: absolute; inset: 12px; pointer-events: none; display: grid; place-content: center; justify-items: center; gap: 8px;
+  border: 1px dashed var(--xl-blue); border-radius: var(--xl-r3); background: color-mix(in srgb,var(--xl-bg) 95%,transparent); color: var(--xl-blue); z-index: 7;
+}
+
+/* Conversation and in-place delivery. */
+.xl-body { position: relative; flex: 1; min-height: 0; }
+/* Text fades out under the title and above the composer instead of being sliced. Clear of the scrollbar. */
+.xl-body::after {
+  content: ""; position: absolute; inset: 0 16px; pointer-events: none;
+  background: linear-gradient(var(--xl-bg), transparent) top / 100% 16px no-repeat, linear-gradient(transparent, var(--xl-bg)) bottom / 100% 12px no-repeat;
+}
+/* Inside a scroller 100% loses the scrollbar, so text and rows are sized by the
+   container (cqw) to line up with what sits outside the scroller. */
+.xl-scroll { position: absolute; inset: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; }
+.xl-content, .xl-footer { width: min(calc(100cqw - 56px), var(--xl-column)); margin-inline: auto; }
+.xl-content { font-size: 15px; line-height: 1.7333; padding: 20px 0 12px; }
+.xl-user { position: relative; width: fit-content; max-width: 82%; margin: 0 0 32px auto; }
+.xl-plain { white-space: pre-wrap; margin: 0; overflow-wrap: anywhere; }
+.xl-user .xl-plain {
+  background: var(--xl-soft); padding: 8px 16px; border-radius: var(--xl-r3); width: fit-content;
+  max-width: 100%; margin-left: auto; line-height: 24px;
+}
+.xl-addition { margin-top: 4px; }
+.xl-user-actions { position: absolute; right: 0; top: 100%; padding-top: 2px; display: flex; opacity: 0; transition: opacity .14s; }
+.xl-user-actions button { white-space: nowrap; }
+.xl-user:is(:hover,:focus-within) .xl-user-actions { opacity: 1; }
+.xl-reply { margin: 0 0 32px; min-width: 0; overflow-wrap: anywhere; }
+.xl-reply:last-child { margin-bottom: 0; }
+.xl-after, .xl-art figcaption { display: flex; align-items: center; gap: 4px; color: var(--xl-dim); font-size: 13px; }
+.xl-after { flex-wrap: wrap; margin: 8px 0 0 -6px; }
+.xl-after > span { padding-left: 6px; }
+.xl-after:empty { display: none; }
+.xl-markdown { overflow-wrap: anywhere; }
+.xl-markdown :where(p,ul,ol,blockquote,.xl-table,.xl-code,hr) { margin: 12px 0; }
+.xl-markdown h3 { font-size: 15px; line-height: 24px; font-weight: 700; margin: 20px 0 4px; }
+.xl-markdown h3:where([data-level="1"]) { font-size: 20px; line-height: 28px; margin: 24px 0 8px; }
+.xl-markdown h3:where([data-level="2"]) { font-size: 17px; line-height: 26px; margin: 24px 0 6px; }
+.xl-markdown strong { font-weight: 700; }
+.xl-markdown li > :is(ul,ol) { margin: 4px 0; }
+.xl-markdown > :first-child, .xl-markdown li > :first-child { margin-top: 0; }
+.xl-markdown > :last-child, .xl-markdown li > :last-child { margin-bottom: 0; }
+.xl-markdown li + li { margin-top: 4px; }
+.xl-markdown ul, .xl-markdown ol { padding-left: 1.5em; }
+.xl-markdown ul { list-style: disc; }
+.xl-markdown ol { list-style: decimal; }
+.xl-markdown li::marker { color: var(--xl-dim); }
+.xl-markdown blockquote { border-left: 2px solid var(--xl-stroke); padding: 0 16px; color: var(--xl-dim); }
+.xl-markdown hr { border: 0; border-top: 1px solid var(--xl-line); }
+.xl-markdown a, .xl-markdown button.xl-file-link {
+  color: var(--xl-blue); text-decoration: underline; text-decoration-color: color-mix(in srgb,currentColor 42%,transparent);
+  text-underline-offset: 3px; display: inline; text-align: inherit; white-space: normal; overflow-wrap: anywhere;
+}
+.xl-markdown a:hover, .xl-markdown button.xl-file-link:hover:not(:disabled) { color: var(--xl-blue); text-decoration-color: currentColor; }
+.xl-markdown code, .xl-activity code { border-radius: var(--xl-r1); background: var(--xl-soft); font: 13px/1.6 var(--xl-mono); padding: 2px 4px; }
+.xl-code { overflow: hidden; background: var(--xl-panel); border: 1px solid var(--xl-line); border-radius: var(--xl-r3); }
+.xl-code > div { display: flex; align-items: center; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--xl-line); font-size: 12px; color: var(--xl-dim); }
+.xl-code > div span { margin-right: auto; }
+.xl-code pre { margin: 0; padding: 12px 16px 16px; max-height: 46dvh; overflow: auto; tab-size: 4; }
+.xl-code pre:focus-visible { outline-offset: -2px; }
+.xl-code pre code { background: transparent; padding: 0; font-variant-ligatures: none; }
+.xl-token-comment { color: var(--xl-dim); font-style: italic; }
+.xl-token-keyword { color: light-dark(#8b3695, #e6a0ed); }
+.xl-token-name { color: light-dark(#165da1, #8dc5f3); }
+.xl-token-string { color: light-dark(#10714e, #a3dab9); }
+.xl-token-literal { color: light-dark(#a44b14, #f5af78); }
+.xl-code.is-wrapped pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.xl-table { overflow-x: auto; }
+.xl-table table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; }
+.xl-table th, .xl-table td { padding: 8px 12px; min-width: 5em; border-bottom: 1px solid var(--xl-line); }
+.xl-table th { font-size: 13px; font-weight: 400; color: var(--xl-dim); border-bottom-color: var(--xl-stroke); }
+.xl-table th:first-child, .xl-table td:first-child { padding-left: 0; }
+.xl-table th:last-child, .xl-table td:last-child { padding-right: 0; }
+.xl-art { width: fit-content; max-width: min(100%, 540px); margin: 12px 0 0; border-radius: var(--xl-r3); border: 1px solid var(--xl-line); overflow: hidden; }
+.xl-user-files { display: flex; justify-content: flex-end; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin: 0 0 8px auto; }
+.xl-art.is-upload { max-width: min(100%, 264px); margin: 0; }
+.xl-user-files.is-many .xl-art { max-width: min(208px, calc(50% - 4px)); }
+.xl-user-files.is-many .xl-art img { max-height: min(156px, 25dvh); }
+.xl-art video, .xl-art img { display: block; width: 100%; height: auto; object-fit: contain; max-height: 50dvh; }
+.xl-art video { background: #19191b; aspect-ratio: 16/9; }
+.xl-art:has(video) { width: min(100%, 540px, calc(var(--xl-ratio) * clamp(180px, 50dvh, 420px))); }
+.xl-art.is-upload img { max-height: 228px; }
+.xl-art .xl-image { position: relative; display: block; width: 100%; cursor: zoom-in; }
+.xl-image svg { position: absolute; bottom: 8px; right: 8px; border-radius: var(--xl-r1); background: #20212380; color: #fff; padding: 6px; box-sizing: content-box; }
+.xl-art figcaption { padding: 4px 4px 4px 12px; }
+.xl-art figcaption span { margin-right: auto; }
+.xl-media-error { min-width: 160px; padding: 20px; }
+.xl-file {
+  display: flex; align-items: center; gap: 2px; width: min(100%, 412px); padding: 4px; margin-top: 12px;
+  border: 1px solid var(--xl-line); border-radius: var(--xl-r3);
+}
+.xl-user:has(.xl-file) { width: 100%; }
+.xl-user .xl-file { flex: 1 1 254px; min-width: 0; max-width: 336px; margin: 0; }
+.xl-file .xl-file-name { display: flex; align-items: center; text-align: left; gap: 12px; padding: 4px 8px 4px 4px; flex: 1; min-width: 0; }
+.xl-file button.xl-file-name:hover { background: var(--xl-hover); }
+.xl-file-name .xl-cover + span { min-width: 0; flex: 1; }
+.xl-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.45; font-weight: 400; }
+.xl-file small, .xl-file-open { display: block; color: var(--xl-quiet); font-size: 12px; line-height: 1.5; }
+.xl-file-open { color: var(--xl-dim); }
+.xl-file-name:hover .xl-file-open { color: var(--xl-ink); }
+.xl-file .xl-action { width: 32px; height: 32px; padding: 0; border-radius: var(--xl-r2); }
+/* The page is laid out 1024 by 640 and shrunk: room for the usual 800x600 and 960x540 games. */
+.xl-cover {
+  --xl-cover: 112; position: relative; display: grid; place-items: center; flex: none; width: calc(var(--xl-cover) * 1px); aspect-ratio: 16/10;
+  overflow: hidden; color: var(--xl-dim); background: var(--xl-panel); border: 1px solid var(--xl-line); border-radius: var(--xl-r1);
+}
+.xl-file .xl-cover.is-icon { --xl-cover: 40; aspect-ratio: 1; }
+.xl-cover > :is(iframe, img) { position: absolute; top: 0; left: 0; border: 0; opacity: 0; transition: opacity .2s; }
+.xl-cover[data-ready] > :is(iframe, img) { opacity: 1; }
+.xl-cover > img { width: 100%; height: 100%; object-fit: cover; }
+.xl-cover > iframe { width: 1024px; height: 640px; background: white; transform: scale(calc((var(--xl-cover) - 2) / 1024)); transform-origin: 0 0; }
+.xl-chat .xl-jump {
+  position: absolute; z-index: 1; bottom: 8px; left: 50%; translate: -50% 0; width: 32px; height: 32px;
+  color: var(--xl-dim); background: var(--xl-popover); border: 1px solid var(--xl-stroke); border-radius: 50%; box-shadow: var(--xl-shadow);
+}
+.xl-execution { color: var(--xl-dim); font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
+.xl-process { padding: 2px 0; text-align: left; }
+.xl-process time, .xl-activity time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--xl-quiet); white-space: nowrap; }
+.xl-process svg { transition: transform .15s ease-out; }
+.xl-process[aria-expanded=true] > svg { transform: rotate(90deg); }
+.xl-update { overflow-wrap: anywhere; }
+.xl-log .xl-markdown :not(li):is(ul,ol) { padding-left: 1.4em; max-height: none; overflow: visible; }
+.xl-execution > .xl-update { margin-bottom: 7px; color: var(--xl-ink); font-size: 15px; line-height: 1.7; }
+.xl-log { margin: 7px 0 13px 4px; padding-left: 14px; border-left: 1.5px solid var(--xl-line); }
+.xl-log p { margin-bottom: 3px; font-variant-numeric: tabular-nums; }
+.xl-log ul, .xl-steps { padding: 0; list-style: none; margin-top: 8px; max-height: 28dvh; overflow: auto; }
+.xl-log li + li { margin-top: 7px; }
+.xl-activity, .xl-steps li { display: flex; gap: 8px; align-items: flex-start; }
+.xl-activity code { margin-left: 5px; }
+.xl-activity svg, .xl-steps svg { margin-top: 3px; flex: none; }
+.xl-activity time { margin: 1px 4px 0 auto; }
+.xl-steps li { padding: 3px 0; }
+.xl-steps li[data-status=inProgress] { color: var(--xl-ink); }
+.xl-steps li[data-status=completed] { text-decoration: line-through; color: var(--xl-quiet); }
+.xl-steps li i { width: 12px; height: 12px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; margin: 5px 2px 0; flex: none; }
+.xl-spinner { display: inline-block; flex: none; width: 14px; height: 14px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; }
+.xl-steps li i.xl-spinner, .xl-spinner { border-top-color: currentColor; animation: xl-spin .85s linear infinite; }
+/* Paused, not removed: the ring stops where it is and closes into the dot. */
+.xl-spinner { transition: scale var(--xl-move), background-color var(--xl-move), border-color var(--xl-move); }
+.xl-spinner.is-done { scale: .43; border-color: transparent; background-color: var(--xl-blue); animation-play-state: paused; }
+.xl-working-star { display: inline-flex; flex: none; color: var(--xl-brand); animation: xl-thinking 2.1s ease-in-out infinite; }
+.xl-proposal { margin-top: 12px; padding: 16px; border-radius: var(--xl-r3); border: 1px solid var(--xl-line); }
+.xl-proposal header { margin-bottom: 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; }
+.xl-proposal header .xl-action { margin-left: auto; }
+.xl-proposal .xl-primary { margin-top: 16px; font-size: 14px; }
+
+/* The composer stays mounted as the first message moves it to the bottom. */
+.xl-footer {
+  flex: none; max-height: calc(100% - 102px); overflow-y: auto; padding: 8px 14px 24px;
+  width: min(calc(100% - 28px), calc(var(--xl-column) + 28px));
+}
+.xl-main.is-welcome .xl-footer { margin-block: auto; padding-bottom: clamp(36px, 11dvh, 132px); }
+.xl-sky { position: relative; }
+.xl-sky-map {
+  position: absolute; top: 50%; transform: translateY(-50%); width: 100%; display: block;
+  pointer-events: none; color: var(--xl-sky); opacity: .51; transition: color .35s, opacity .35s;
+  mask-image: linear-gradient(90deg, transparent, black 18% 82%, transparent);
+}
+.xl-sky:has(.xl-orbit:is(:hover,:focus-visible)) .xl-sky-map { opacity: .9; }
+.xl-footer:has(.xl-plan-chip) .xl-sky-map { opacity: .82; color: var(--xl-brand); }
+.xl-footer:has(.xl-ideas button:is(:focus-visible,:hover)) .xl-sky-map { opacity: 1; }
+.xl-footer:has([data-idea=picture]:is(:hover,:focus-visible)) .xl-sky-map { color: var(--xl-picture); }
+.xl-footer:has([data-idea=film]:is(:hover,:focus-visible)) .xl-sky-map { color: var(--xl-film); }
+.xl-footer:has([data-idea=story]:is(:hover,:focus-visible)) .xl-sky-map { color: var(--xl-story); }
+.xl-chat .xl-orbit {
+  position: relative; display: block; width: min(96%, clamp(212px, 36cqw, 318px));
+  margin: 0 auto 3px; padding: 0; border-radius: 50%; touch-action: manipulation;
+}
+.xl-orbit .xl-orbit-scene { display: block; width: 100%; color: var(--xl-sky); pointer-events: none; }
+.xl-orbit-shadow { fill: #348af63e; transform: translateY(9px); filter: blur(8px); }
+.xl-orbit-dust { transform-origin: center; animation: xl-shoot .58s var(--xl-ease); }
+.xl-orbit-eyes { transform-origin: center; transform-box: fill-box; animation: xl-blink .45s ease-in-out .55s; }
+.xl-orbit-mascot, .xl-orbit-eyes { transition: transform .32s var(--xl-ease); }
+.xl-orbit span {
+  display: grid; place-items: center; position: absolute; width: 24px; height: 24px; border-radius: 50%;
+  right: 11%; top: 29%; color: var(--xl-blue); background: var(--xl-bg);
+  border: 1px solid var(--xl-line); box-shadow: var(--xl-shadow); opacity: 0; transform: scale(.7);
+  transition: opacity .2s, transform .28s var(--xl-ease);
+}
+.xl-orbit:is(:hover,:focus-visible) span { opacity: 1; transform: scale(1); }
+.xl-chat .xl-orbit:focus-visible { outline: none; }
+.xl-orbit:focus-visible span { outline: 2px solid var(--xl-blue); outline-offset: 2px; }
+@media (pointer: coarse) {
+  .xl-orbit span { opacity: 1; transform: scale(.9); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .xl-orbit:hover .xl-orbit-mascot {
+    transform: translate(var(--star-x,0),var(--star-y,0)) rotate(var(--star-turn,0deg)) scale(1.04);
+  }
+  .xl-orbit:hover .xl-orbit-eyes { transform: translate(var(--star-x,0),var(--star-y,0)); }
+  .xl-orbit:active .xl-orbit-mascot { transform: scale(.93); transition-duration: .09s; }
+  .xl-orbit:active span { transform: rotate(-50deg); transition-duration: .12s; }
+  .xl-footer:has(.xl-form textarea:not(:placeholder-shown)) .xl-orbit:not(:hover) .xl-orbit-eyes { transform: translateY(4px); }
+}
+.xl-greeting {
+  font-family: Mi, "PingFang SC", "Microsoft YaHei UI", sans-serif;
+  text-align: center; color: var(--xl-ink); font-weight: 400; font-size: clamp(24px, 3.2cqw, 28px);
+  line-height: 1.4; margin: 0 0 24px; letter-spacing: -.01em;
+}
+.xl-form {
+  position: relative; border-radius: var(--xl-r4); padding: 12px 8px 8px;
+  border: 1px solid var(--xl-stroke); background: var(--xl-bg);
+  /* A click elsewhere borrows the focus for a moment. Wait it out, so the edge never blinks. */
+  transition: border-color .16s .15s;
+}
+.xl-form:focus-within { transition: none; }
+.xl-form:is(:focus-within, :has(.xl-plan-chip)) { border-color: var(--xl-edge); }
+.xl-form textarea {
+  display: block; width: 100%; padding: 0 8px; font: inherit; font-size: 15px; line-height: 24px;
+  min-height: 24px; max-height: min(224px, 24dvh); color: var(--xl-ink); background: transparent; caret-color: var(--xl-ink);
+  resize: none; overflow-wrap: anywhere; border: none; outline: none; box-shadow: none; overscroll-behavior: contain;
+}
+.xl-form textarea::placeholder { color: var(--xl-quiet); opacity: 1; }
+.xl-controls { display: flex; align-items: center; gap: 2px; margin-top: 20px; }
+.xl-controls :is(.xl-model,.xl-effort,.xl-permission) {
+  gap: 4px; font-size: 13px; padding: 0 8px; height: 32px; white-space: nowrap; color: var(--xl-dim); min-width: 0;
+}
+.xl-controls :is(.xl-model,.xl-effort,.xl-permission):where(:hover:not(:disabled),[aria-expanded=true]) { color: var(--xl-ink); background: var(--xl-hover); }
+.xl-controls :is(.xl-model,.xl-effort,.xl-permission):where(:active:not(:disabled)) { background: var(--xl-active); }
+.xl-chat :is(.xl-model,.xl-effort,.xl-process) > svg { color: var(--xl-off); }
+.xl-model > span { overflow: hidden; text-overflow: ellipsis; }
+.xl-controls .xl-effort, .xl-controls .xl-permission { flex: none; }
+.xl-profile-pair { display: inline-flex; align-items: center; min-width: 0; gap: 2px; }
+.xl-profile-pair .xl-model { max-width: 220px; }
+.xl-controls .xl-usage { display: flex; align-items: center; margin: 0 6px; color: var(--xl-dim); }
+.xl-controls .xl-plus:disabled { color: var(--xl-dim); }
+.xl-controls button:disabled:is(.xl-permission,.xl-model,.xl-effort) { opacity: .72; }
+/* Picking another chat brings a new composer, whose buttons wait for the gateway. */
+@starting-style {
+  .xl-controls button:disabled:is(.xl-plus,.xl-permission,.xl-model,.xl-effort) { opacity: 1; }
+  .xl-controls button:disabled:is(.xl-permission:not([data-mode=full]),.xl-model,.xl-effort) { color: var(--xl-dim); }
+}
+.xl-limit { color: var(--xl-dim); font-size: 12px; }
+.xl-chat .xl-send {
+  width: 32px; height: 32px; flex: none; margin-left: 6px; color: var(--xl-bg); background: var(--xl-ink); border-radius: 50%;
+}
+.xl-chat .xl-send:not(:disabled):hover { color: var(--xl-bg); }
+.xl-chat .xl-send svg { stroke-width: 1.75px; }
+.xl-chat .xl-send:not(:disabled):not(.xl-stop) svg { animation: xl-up .28s var(--xl-ease); }
+.xl-chat .xl-send:disabled { opacity: 1; transition-delay: 0s; color: var(--xl-off); background: var(--xl-active); }
+.xl-chat .xl-steer { color: var(--xl-ink); background: var(--xl-active); border-radius: 50%; }
+.xl-chat .xl-plan-chip {
+  gap: 6px; margin: 0 0 8px 8px; background: var(--xl-hover);
+  border-radius: var(--xl-r1); padding: 4px 8px; font-size: 13px;
+}
+.xl-chat .xl-plan-chip:not(:disabled):hover { background: var(--xl-active); }
+.xl-ideas { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; margin-top: 16px; }
+.xl-ideas button {
+  color: var(--xl-dim); gap: 8px; font-size: 13px; padding: 6px 12px; border: 1px solid var(--xl-line);
+  white-space: nowrap; animation: xl-up .32s var(--xl-ease) backwards;
+}
+.xl-ideas button:nth-child(2) { animation-delay: .035s; }
+.xl-ideas button:nth-child(3) { animation-delay: .07s; }
+.xl-ideas button:nth-child(4) { animation-delay: .105s; }
+.xl-ideas [data-idea=code] { --idea: var(--xl-brand); }
+.xl-ideas [data-idea=picture] { --idea: var(--xl-picture); }
+.xl-ideas [data-idea=film] { --idea: var(--xl-film); }
+.xl-ideas [data-idea=story] { --idea: var(--xl-story); }
+.xl-ideas button svg { transition: color .16s; }
+.xl-ideas button:not(:disabled):is(:hover,:focus-visible) { background: var(--xl-hover); color: var(--xl-ink); }
+.xl-ideas button:is(:hover,:focus-visible) svg { color: var(--idea); }
+.xl-ideas button:not(:disabled):active { background: var(--xl-active); }
+.xl-attachment, .xl-plan-chip { animation: xl-up .2s var(--xl-ease); }
+.xl-attachments {
+  display: flex; align-items: center; overflow-x: auto; gap: 8px; margin: 0 0 8px; padding: 2px 8px;
+  overscroll-behavior: contain;
+}
+.xl-attachment {
+  display: flex; align-items: center; padding: 6px 6px 6px 12px; flex: none; gap: 8px; font-size: 13px; height: 46px;
+  border: 1px solid var(--xl-line); border-radius: var(--xl-r2); max-width: min(245px, 90%);
+}
+.xl-attachment span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-attachment > svg { flex: none; color: var(--xl-dim); }
+.xl-attachment .xl-tool { width: 22px; height: 22px; border-radius: 50%; }
+.xl-attachment.has-image { position: relative; padding: 0; border: none; height: 58px; }
+.xl-attachment.has-image .xl-tool {
+  position: absolute; right: 2px; top: 2px; height: 18px; width: 18px;
+  color: var(--xl-ink); background: var(--xl-bg); box-shadow: var(--xl-shadow);
+}
+.xl-attachment .xl-thumbnail { cursor: zoom-in; }
+.xl-attachment img { display: block; width: 58px; height: 58px; object-fit: contain; border-radius: var(--xl-r2); }
+.xl-photo-dialog {
+  margin: auto; width: fit-content; min-width: min(340px, 95vw); max-width: 95vw; max-height: 94dvh; padding: 0;
+  color: var(--xl-ink); background: var(--xl-bg); border: none; border-radius: var(--xl-r4); box-shadow: var(--xl-window);
+}
+.xl-photo-dialog::backdrop { background: #1113179c; }
+.xl-photo-dialog header { display: flex; align-items: center; padding: 8px 8px 8px 16px; gap: 4px; }
+.xl-photo-dialog header span { flex: 1; width: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-photo-dialog header small { color: var(--xl-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.xl-photo-dialog button[aria-label="上一张"] svg { transform: rotate(180deg); }
+.xl-photo-dialog img { display: block; margin: auto; max-width: 95vw; max-height: calc(94dvh - 50px); object-fit: contain; }
+.xl-photo-dialog p { margin: 24px; }
+.xl-alert, .xl-archived, .xl-queue > div, .xl-approval, .xl-decision { display: flex; align-items: center; gap: 8px; }
+.xl-alert, .xl-queue, .xl-approval {
+  background: var(--xl-panel); border: 1px solid var(--xl-line); padding: 8px 12px;
+  margin-bottom: 8px; color: var(--xl-ink); font-size: 13px; border-radius: var(--xl-r3);
+}
+.xl-alert { color: var(--xl-danger); }
+.xl-alert span { margin-right: auto; overflow-wrap: anywhere; }
+.xl-alert svg, .xl-alert button { flex: none; }
+.xl-archived { justify-content: center; color: var(--xl-dim); }
+.xl-queue { max-height: 16dvh; overflow: auto; }
+.xl-queue > div:first-child { color: var(--xl-dim); min-height: 24px; }
+.xl-queue .xl-action { margin-left: auto; }
+.xl-queue > div span { margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-queue > div .xl-tool { width: 24px; height: 24px; border-radius: var(--xl-r1); }
+.xl-approval { max-height: 32dvh; overflow: auto; flex-wrap: wrap; align-items: flex-end; padding: 13px 14px 12px; font-size: 14px; }
+.xl-approval-main { flex: 1 1 320px; min-width: 0; overflow-wrap: anywhere; }
+.xl-approval strong { display: flex; align-items: center; min-height: 28px; font-weight: 700; }
+.xl-approval pre { margin: 6px 0 0; white-space: pre-wrap; font: 13px/1.5 var(--xl-mono); overflow-wrap: anywhere; }
+/* Only the questions scroll. The decision row stays in view, even with several fields. */
+.xl-approval[data-request-kind=user-question] {
+  display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+  max-height: clamp(168px, 52dvh, 460px); align-items: stretch; gap: 12px; padding: 12px 14px;
+}
+.xl-approval[data-request-kind=user-question] .xl-approval-main {
+  overflow: auto; overscroll-behavior: contain; padding: 3px; margin: -3px; scroll-padding: 4px;
+}
+.xl-approval-detail { margin: 0 0 12px; color: var(--xl-ink); }
+.xl-question {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; min-width: 0;
+  margin: 12px 0 0; padding: 0; border: 0; font-size: 14px; overflow-wrap: anywhere;
+}
+.xl-approval .xl-question { margin: 0; }
+.xl-approval .xl-question + .xl-question { margin-top: 16px; }
+.xl-question legend {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 0; margin-bottom: 8px; font-weight: 700;
+}
+.xl-question legend img { flex: none; width: 24px; height: 24px; }
+.xl-question-required { margin-left: 7px; color: var(--xl-dim); font-size: 12px; font-weight: 400; }
+.xl-decision { margin-left: auto; flex-wrap: wrap; justify-content: flex-end; }
+.xl-approval[data-request-kind=user-question] .xl-decision { margin-left: 0; }
+.xl-question-count { margin-right: auto; color: var(--xl-dim); font-size: 13px; font-variant-numeric: tabular-nums; }
+.xl-decision button, .xl-question button, .xl-question-option {
+  text-align: left; overflow-wrap: anywhere; padding: 6px 12px;
+  border: 1px solid var(--xl-stroke); background: var(--xl-bg);
+}
+.xl-question button, .xl-question-option, .xl-question input[type=text] { min-width: 0; min-height: 40px; justify-content: flex-start; }
+.xl-question-option {
+  display: flex; align-items: center; gap: 10px; cursor: pointer; border-radius: var(--xl-r2);
+  transition: background-color .12s, border-color .12s;
+}
+.xl-question-option input { flex: none; width: 16px; height: 16px; accent-color: var(--xl-blue); cursor: inherit; }
+.xl-question:disabled .xl-question-option { cursor: default; }
+.xl-decision button:not(:disabled):hover, .xl-question button:not(:disabled):hover,
+.xl-question:where(:enabled) .xl-question-option:hover { background: var(--xl-hover); }
+.xl-question .xl-question-option:has(:checked) {
+  background: color-mix(in srgb, var(--xl-blue) 7%, var(--xl-bg)); border-color: var(--xl-blue);
+}
+.xl-question-option:has(:focus-visible) { outline: 2px solid var(--xl-blue); outline-offset: -2px; }
+.xl-chat .xl-question-option input:focus-visible { outline: none; }
+.xl-decision button:not(:disabled):active, .xl-question button:not(:disabled):active { background: var(--xl-active); }
+.xl-chat .xl-approval button.is-accept { color: var(--xl-bg); background: var(--xl-ink); border-color: var(--xl-ink); }
+
+@keyframes xl-enter { from { opacity: .45; transform: translateY(7px) scale(.997); } }
+@keyframes xl-menu-in { from { opacity: 0; } }
+@keyframes xl-breathe { to { opacity: .5; } }
+@keyframes xl-spin { to { transform: rotate(1turn); } }
+@keyframes xl-thinking { 0%,100% { transform: rotate(-7deg); } 50% { transform: translateY(-1.5px) rotate(6deg); } }
+@keyframes xl-up { from { opacity: 0; transform: translateY(5px); } }
+@keyframes xl-shoot { from { opacity: 0; transform: rotate(-12deg) scale(.78); } }
+@keyframes xl-blink { 42%,53% { transform: scaleY(.08); } }
+@media (hover:none), (pointer:coarse) {
+  .xl-user-actions, .xl-row .xl-more { opacity: 1; }
+  .xl-row { padding-right: 38px; }
+  .xl-row .xl-more { width: 32px; height: 32px; }
+  .xl-row .xl-topic { height: 40px; }
+  .xl-question button, .xl-question-option, .xl-question input[type=text] { min-height: 44px; }
+  .xl-form textarea, .xl-search input, .xl-question input, .xl-topic-dialog input { font-size: 16px; }
+}
+@media (max-width: 960px), (max-height: 600px) {
+  .xl-chat[open] { width: 100vw; height: 100dvh; border-radius: 0; }
+}
+@container xl-main (max-width: 640px) {
+  .xl-sky-map { display: none; }
+  .xl-content { width: calc(100cqw - 32px); }
+  .xl-top { height: 50px; padding: 0 8px; gap: 2px; }
+  .xl-user { max-width: 90%; }
+  .xl-footer { width: calc(100% - 4px); padding-bottom: max(14px,env(safe-area-inset-bottom)); }
+  .xl-controls :is(.xl-model,.xl-effort,.xl-permission) { gap: 2px; padding: 0 6px; }
+  .xl-controls .xl-usage, .xl-limit { display: none; }
+}
+@container xl-main (max-width: 475px) {
+  .xl-ideas { display: grid; grid-template-columns: auto auto; }
+  .xl-ideas button { justify-content: flex-start; }
+  .xl-ideas button:nth-child(odd):last-child { grid-column: 1/-1; justify-self: center; }
+  .xl-file .xl-file-open { display: none; }
+  .xl-user .xl-file { width: 100%; }
+  .xl-proposal { padding: 12px; }
+  .xl-art figcaption { gap: 2px; }
+  .xl-art figcaption, .xl-art .xl-action { font-size: 12px; }
+}
+@container xl-main (max-width: 359px) {
+  .xl-content { width: calc(100cqw - 22px); }
+  .xl-footer { width: 100%; padding-inline: 11px; }
+  .xl-controls .xl-tool { width: 27px; }
+}
+@media (max-width: 960px), (max-height: 600px) {
+  .xl-top .xl-expand { display: none; }
+  .xl-top, .xl-side-head { box-sizing: content-box; padding-top: env(safe-area-inset-top); }
+  .xl-side-foot { padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+}
+@media (max-height: 560px) {
+  .xl-top, .xl-side-head { height: 42px; }
+  .xl-main.is-welcome .xl-footer { padding-bottom: 20px; }
+  .xl-greeting { font-size: 20px; margin-bottom: 12px; }
+  .xl-chat .xl-orbit { width: 156px; }
+  .xl-ideas { margin-top: 8px; }
+  .xl-footer { padding-block: 6px 8px; }
+  .xl-controls { margin-top: 6px; }
+  .xl-form textarea { max-height: 16dvh; }
+  .xl-attachments { margin-bottom: 4px; }
+  .xl-attachment.has-image, .xl-attachment img { width: 46px; height: 46px; }
+  .xl-approval, .xl-queue, .xl-alert { max-height: 22dvh; overflow: auto; }
+}
+@media (max-height: 380px) {
+  .xl-greeting, .xl-ideas { display: none; }
+  .xl-main .xl-footer { max-height: calc(100dvh - 82px); overflow: auto; }
+}
+@media (max-height: 475px) {
+  .xl-chat .xl-sky { display: none; }
+}
+@container xl-main (max-width: 320px) {
+  .xl-controls:has(.xl-steer) .xl-model > span { max-width: 70px; }
+}
+.xl-chat[data-keyboard] :is(.xl-ideas, .xl-greeting, .xl-sky) { display: none; }
+.xl-chat[data-keyboard] .xl-footer {
+  max-height: calc(var(--xl-keyboard-height) - 84px); padding-bottom: 8px; overflow: auto;
+}
+.xl-chat[data-keyboard] .xl-form textarea { max-height: calc(var(--xl-keyboard-height) * .25); }
+@supports (height: round(down, 10px, 1lh)) {
+  .xl-form textarea { max-height: round(down, min(224px, 24dvh), 1lh); }
+  @media (max-height: 540px) { .xl-form textarea { max-height: round(down, 16dvh, 1lh); } }
+  .xl-chat[data-keyboard] .xl-form textarea { max-height: round(down, calc(var(--xl-keyboard-height) * .25), 1lh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xl-chat[open], .xl-chat *, .xl-chat *::before, .xl-chat *::after { animation: none !important; transition: none !important; }
+}
