@@ -1,12 +1,17 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { Icon } from '../assets/icons';
-import { mediaUrl, type Media } from '../lib/xiaolan';
+import { mediaUrl, type Media, type Message } from '../lib/xiaolan';
 import { canInspect, canRender, compareText, fileSize, groupFiles, isHtml, isText, tablePreview } from '../lib/xiaolanFiles';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
-import type { InspectorProps } from './XiaolanFiles';
-import '../styles/xiaolan-files.css';
 
+interface InspectorProps {
+  messages: Message[];
+  selection: Media | 'list';
+  select: (item: Media | 'list') => void;
+  close: () => void;
+  reuse: (file: Media) => void;
+}
 type Tab = 'preview' | 'source' | 'diff';
 const types: Record<string, string> = {
   png: 'image/png', gif: 'image/gif', webp: 'image/webp', jpg: 'image/jpeg', jpeg: 'image/jpeg',
@@ -182,7 +187,7 @@ function Viewer({ file, previous, tab, files, select }: {
   return <TextView {...source}/>;
 }
 
-export default function XiaolanInspector({ messages, selection, select, close, reuse }: InspectorProps) {
+export function XiaolanInspector({ messages, selection, select, close, reuse }: InspectorProps) {
   const [expanded, setExpanded] = useState(false);
   const [width, setWidth] = useState(46);
   const [view, setView] = useState<{ name: string; tab: Tab }>();

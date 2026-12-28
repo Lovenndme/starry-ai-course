@@ -5,7 +5,7 @@ import { mediaUrl, type Approval, type Media, type Message, type PermissionMode,
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanTimeline } from './XiaolanTimeline';
-import { canInspect } from './XiaolanFiles';
+import { canInspect } from '../lib/xiaolanFiles';
 
 export type Selector = 'permission' | 'model' | 'effort';
 type SelectorProps = {

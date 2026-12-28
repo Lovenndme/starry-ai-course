@@ -68,7 +68,7 @@
 }
 .xlf-row { padding: 0 6px 0 10px; border-radius: 11px; }
 .xlf-row:is(:focus-within,:hover) { background: var(--xl-soft); }
-.xlf-open { flex: 1; padding: 10px 0; gap: 11px; color: inherit; }
+.xlf-open { flex: 1; justify-content: flex-start; padding: 10px 0; gap: 11px; color: inherit; }
 .xlf-open > span:last-child { min-width: 0; }
 .xlf-open small { font-size: 12px; font-weight: 400; color: var(--xl-dim); margin-top: 2px; }
 .xlf-open:disabled { opacity: 1; cursor: default; }

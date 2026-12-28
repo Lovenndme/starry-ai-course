@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { setImmediate as tick } from 'node:timers/promises';
-import { createElement, Suspense } from 'react';
-import { renderToString } from 'react-dom/server';
 
 const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 const sheets = readdirSync(new URL('../src/styles/', import.meta.url)).filter(f => /^xiaolan.*\.css$/.test(f));
+/** 聊天窗口的全部界面文件 */
+const windowFiles = ['components', 'pages'].flatMap(dir => readdirSync(new URL('../src/' + dir + '/', import.meta.url))
+  .filter(f => /^Xiaolan.*\.tsx$/.test(f)).map(f => dir + '/' + f));
 /** 每条样式规则：[选择器, 声明] */
 const rules = file => [...read('styles/' + file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map(([, selector, body]) => [selector.trim().replace(/\s+/g, ' '), body.replace(/\s+/g, ' ')]);
@@ -42,24 +42,26 @@ test('等宽字体都带中文字体，中文不会变成宋体', () => {
   assert.ok(stacks);
 });
 
-test('第一次点开的面板不先换成占位内容', async () => {
-  for (const file of ['components', 'pages'].flatMap(dir => readdirSync(new URL('../src/' + dir + '/', import.meta.url)).map(f => dir + '/' + f)))
-    if (/\/Xiaolan.*\.tsx$/.test(file)) assert.doesNotMatch(read(file), /\blazy\(/,
-      file + ' 用 lazy 会先顶出占位内容，至少 300 毫秒后再跳一次。改用 lib/early');
+test('占满一行的按钮，内容从左边排起', () => {
+  const all = sheets.flatMap(rules);
+  const names = new Set(windowFiles.flatMap(file => [...read(file).matchAll(/<button\b[^<]*?className="([^"]+)"/g)]
+    .flatMap(([, names]) => names.split(' '))));
+  assert.ok(names.has('xlf-open'), '要查得到文件列表那一行');
+  for (const name of names) {
+    const own = all.filter(([s]) => s.split(', ').some(s => s.endsWith('.' + name))).map(([, body]) => body).join();
+    if (!/flex: 1\b|width: 100%/.test(own)) continue;
+    const filled = all.some(([s, body]) => s.startsWith(`.${name} `) && /flex: 1\b/.test(body));
+    assert.ok(filled || /justify-content: flex-start|display: block/.test(own),
+      `.${name} 占满一行，可按钮默认把内容放在中间，名字长短不一就左边对不齐。加上 justify-content: flex-start`);
+  }
+});
 
-  const { early } = await import('../src/lib/early.ts');
-  const html = Panel => renderToString(createElement(Suspense, { fallback: '占位' }, createElement(Panel, { name: '星空.html' })));
-  const panel = { default: ({ name }) => createElement('p', null, name) };
-
-  const Ready = early(async () => panel);
-  await tick();
-  assert.equal(html(Ready), '<!--$--><p>星空.html</p><!--/$-->');
-
-  assert.match(html(early(() => new Promise(() => {}))), /占位/, '代码还没取到时才用占位');
-
-  let calls = 0;
-  const Flaky = early(async () => { if (!calls++) throw new Error('断网'); return panel; });
-  await tick();
-  html(Flaky);
-  assert.equal(calls, 2, '提前取失败了，打开时要再取一次');
+test('面板的代码和聊天窗口一起到', () => {
+  for (const file of windowFiles) assert.doesNotMatch(read(file), /\b(?:lazy|import)\(/,
+    file + ' 点开时才去取代码：慢了会先顶出占位再跳一次，一直取不到整个网页会变白。改成写在文件开头的 import');
+  // 两份样式里有优先级一样的规则，靠先后决定谁说了算
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /styles\/xiaolan\.css';\nimport '\.\.\/styles\/xiaolan-files\.css'/,
+    '文件面板的样式要紧跟在 xiaolan.css 后面，不然会被窗口的通用按钮样式盖掉');
+  for (const file of windowFiles) if (file.startsWith('components/'))
+    assert.doesNotMatch(read(file), /xiaolan-files\.css/, file + ' 自己引入面板样式，会排到 xiaolan.css 前面。只在 XiaolanHomeChat.tsx 里引入');
 });

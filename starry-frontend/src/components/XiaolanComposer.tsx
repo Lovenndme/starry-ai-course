@@ -1,15 +1,14 @@
-import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../assets/icons';
-import { early } from '../lib/early';
 import type { useXiaolan } from '../lib/useXiaolan';
 import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
 import { ChatIcon } from './XiaolanReply';
 import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './XiaolanControls';
+import { PendingImages } from './XiaolanImagePreview';
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanStar } from './XiaolanStar';
 
-const PendingImages = early(() => import('./XiaolanImagePreview').then(m => ({ default: m.PendingImages })));
 const extensions = 'html htm svg css js ts jsx tsx mjs cjs py java c cpp h go rs json xml yaml yml md txt csv tsv sql log pdf docx xlsx pptx zip png webp jpg jpeg gif mp4 wav mp3'
   .split(' ').map(s => '.' + s);
 export const uploadAccept = extensions.join(',');
@@ -376,9 +375,8 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
                 title={count ? '确认选择' : '发送'}><Icon name={count ? 'tick' : 'up'} size={18} strokeWidth={2.3}/></button>}
         </div>
       </form>
-      {preview && uploads.includes(preview) && <Suspense fallback={<span className="xl-spinner" role="status" aria-label="正在加载图片预览"/>}>
-        <PendingImages files={uploads.filter(f => !f.document)} first={preview} close={() => setPreview(undefined)}/>
-      </Suspense>}
+      {preview && uploads.includes(preview) &&
+        <PendingImages files={uploads.filter(f => !f.document)} first={preview} close={() => setPreview(undefined)}/>}
       {empty && !lost && <div className="xl-ideas" id={ideasId} aria-live="polite" aria-atomic="true">
         {ideas[group].filter(idea => api.video || idea.icon !== 'film').map(idea => <button type="button"
           key={idea.label} data-idea={idea.icon} title={idea.text}

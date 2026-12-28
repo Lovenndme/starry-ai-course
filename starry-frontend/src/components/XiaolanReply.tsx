@@ -3,7 +3,7 @@ import { toast } from 'sonner';
 import { marked, type Token, type Tokens } from 'marked';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media } from '../lib/xiaolan';
-import { canInspect } from './XiaolanFiles';
+import { canInspect } from '../lib/xiaolanFiles';
 
 const marks = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,

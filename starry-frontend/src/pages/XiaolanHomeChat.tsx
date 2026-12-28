@@ -6,11 +6,12 @@ import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
 import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/XiaolanSidebar';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer, type Draft } from '../components/XiaolanComposer';
-import { XiaolanFiles } from '../components/XiaolanFiles';
+import { XiaolanInspector } from '../components/XiaolanInspector';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
 import { useXiaolan } from '../lib/useXiaolan';
 import '../styles/xiaolan.css';
+import '../styles/xiaolan-files.css';
 
 function reuse(file: Media): Upload {
   return { name: file.title, dataUrl: mediaUrl(file), mediaName: file.name, size: file.size,
@@ -410,7 +411,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
       <XiaolanComposer key={sessionId} api={api} value={draft} update={update} add={add} reading={reading} open={open}
         submit={submit} newChat={() => changeChat()} search={search} inspect={() => inspect('list')} field={field} focus={focus}/>
     </div>
-    {inspector && <XiaolanFiles key={sessionId} messages={messages} selection={inspector} select={setInspector}
+    {inspector && <XiaolanInspector key={sessionId} messages={messages} selection={inspector} select={setInspector}
       close={dismissPreview} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach" size={26}/>松开添加附件</div>}
