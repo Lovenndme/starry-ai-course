@@ -127,35 +127,47 @@ test('鼠标放到「批准」上，字还看得见', () => {
 
 test('原生提问直接显示题干，MCP 仍保留来源，等待状态不会被工具标题盖住', () => {
   const controls = read('components/XiaolanControls.tsx');
-  assert.match(controls, /data-request-kind=\{questionMode \? 'user-question' : 'approval'\}/);
-  assert.match(controls, /item\.kind === 'item\/tool\/requestUserInput'/);
-  assert.match(controls, /!nativeQuestion && item\.detail/);
-  assert.match(controls, /<legend>[^]*?foxFaceUrl[^]*?q\.label[^]*?<\/legend>/);
+  assert.match(controls, /<legend>\{q\.label\}/);
+  assert.match(controls, /item\.kind !== 'item\/tool\/requestUserInput' && item\.detail && <p>/);
   assert.match(controls, /specificStatus = [^\n]*等待你回答\|等待你确认/);
   assert.match(controls, /toolRunning && !speaking && !specificStatus/);
 });
 
-test('阻塞和异步选项一行一个，长题组只滚动问题区，操作在下方', () => {
-  for (const selector of ['.xl-question', '.xl-approval[data-request-kind=user-question]']) {
-    const style = bodies(selector).join();
-    assert.match(style, /display: grid/);
-    assert.match(style, /grid-template-columns: minmax\(0, 1fr\);/);
-  }
-  assert.match(bodies('.xl-approval[data-request-kind=user-question]').join(), /grid-template-rows: minmax\(0, 1fr\) auto/);
-  assert.match(bodies('.xl-approval[data-request-kind=user-question] .xl-approval-main').join(), /overflow: auto/);
-  assert.match(bodies('.xl-question-option:has(:focus-visible)').join(), /outline:/);
-  assert.match(bodies('.xl-question input[type=text]').join(), /min-width: 0/, '自填框不能挤出窄屏');
-  assert.match(read('components/XiaolanControls.tsx'), /questions\.length > 1 && <span className="xl-question-count"/);
+test('提问站在输入框的位置上，写了一半的话还在，也不打断打字', () => {
+  const composer = read('components/XiaolanComposer.tsx');
+  assert.match(composer, /<form className="xl-form" hidden=\{!!asked\}/, '输入框只能藏起来。卸掉再装回来，光标的位置和能撤销的几步都没了');
+  assert.match(composer, /const asked = typing \? undefined : approval;/, '正在打字时先别换成提问，剩下的字会打到别的地方去');
+  assert.match(composer, /if \(e\.detail > 1\) return;/, '答完换回输入框，停止钮正好落在「↑」原来的位置上，双击的第二下会把小蓝停掉');
 });
 
-test('同题用原生单选键盘导航，选项不写进自填框，跳过不发送草稿', () => {
+test('提问的框变高变矮时，对话不跳，也不离开最后一句', () => {
+  const morph = read('components/XiaolanTransitions.tsx');
+  assert.match(morph, /getSnapshotBeforeUpdate[^}]*?footer\.style\.minHeight = footer\.offsetHeight \+ 'px'/, '换内容之前就要按住底栏的高度。晚一步，对话会先看到收回后的高度，正文掉下去再弹回来');
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /bottom\.current && node\.scrollTop >= lastTop\.current/, '往上翻才算离开最后一句。只看离底多远，电脑慢一点就会把框变高当成往上翻');
+  const grow = +morph.match(/duration: (\d+)/)[1];
+  const unbarred = +bodies('.xl-approval-main').join().match(/xl-unbarred \.(\d+)s/)[1] * 100;
+  assert.ok(unbarred > grow, `框要 ${grow} 毫秒才长高，滚动条只藏了 ${unbarred} 毫秒，会闪一下`);
+});
+
+test('阻塞和异步选项一行一个，一次只问一题，太长时只滚动问题，操作一直在下方', () => {
   const controls = read('components/XiaolanControls.tsx');
-  assert.match(controls, /firstInput\.current\?\.focus/);
-  assert.match(controls, /document\.activeElement !== document\.body/, '用户已移到其他控件时，关闭卡片不能抢焦点');
-  assert.match(controls, /type="radio" name=\{[^}]*index\}[^>]*checked=\{response === i\}/);
+  assert.match(bodies('.xl-question').join(), /display: grid; grid-template-columns: minmax\(0, 1fr\);/);
+  assert.match(bodies('.xl-approval').join(), /grid-template: minmax\(0, auto\) auto \/ minmax\(0, 1fr\); max-height: /);
+  assert.match(bodies('.xl-approval-main').join(), /overflow: auto/);
+  assert.match(bodies('.xl-question-option:has(input:focus-visible:not(:checked))').join(), /outline:/);
+  assert.match(bodies('.xl-question textarea').join(), /min-width: 0/, '自填框不能挤出窄屏');
+  assert.match(controls, /questions\.length > 1 && <small>\{step \+ 1\} \/ \{questions\.length\}<\/small>/);
+  for (const source of [controls, read('pages/XiaolanHomeChat.tsx')]) assert.match(source, /className="xl-question-option"/, '两处的选项要长得一样');
+  assert.match(bodies('.xl-chat[data-keyboard] .xl-approval').join(), /max-height: calc\(var\(--xl-keyboard-height\) - \d+px\)/, '手机弹出键盘后只剩半屏，提交钮会被压在键盘底下');
+});
+
+test('同题用原生单选，选项不写进自填框，跳过不发送草稿', () => {
+  const controls = read('components/XiaolanControls.tsx');
+  assert.match(controls, /at !== document\.body && !el\.closest\('\.xl-footer'\)!\.contains\(at\)\) return;/, '用户在搜对话时，卡片出现不能抢焦点');
+  assert.match(controls, /type="radio" name=\{titleId\}[^>]*checked=\{response === i\}/);
   assert.match(controls, /value=\{typeof response === 'string' \? response : ''\}/);
-  assert.match(controls, /q\.required && !answers\[i\]\?\.trim\(\)/);
-  assert.match(controls, /choice === 'accept' \? answers : undefined/);
+  assert.match(controls, /!!q\?\.required && !answers\[step\]\.trim\(\)/);
+  assert.match(controls, /decision === 'accept' \? answers : undefined/);
   assert.match(controls, /disabled=\{sending \|\| incomplete\}[^]*?提交回答/);
 });
 

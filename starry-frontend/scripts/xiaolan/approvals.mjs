@@ -3,8 +3,12 @@ import { id, Problem } from './storage.mjs';
 function describe({ kind, params: p }) {
   if (kind === 'item/tool/requestUserInput') {
     if (p.questions?.some(q => q.isSecret)) return null;
+    // Codex tells the model to end the label of its favourite with "(Recommended)".
+    const best = /\s*[(（](?:recommended|推荐)[)）]\s*$/i;
     return { detail: '小蓝需要你补充信息', questions: p.questions?.map(q => ({
-      label: q.question, options: q.options?.map(v => v.label), free: true, required: true,
+      label: q.question, free: true, required: true,
+      options: q.options?.map(v => v.label.replace(best, '')),
+      hints: q.options?.map(v => [best.test(v.label) && '推荐', v.description].filter(Boolean).join(' · ')),
     })) };
   }
   if (kind === 'mcpServer/elicitation/request') {

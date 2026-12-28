@@ -9,6 +9,7 @@ import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './Xiaol
 import { PendingImages } from './XiaolanImagePreview';
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanStar } from './XiaolanStar';
+import { Morph } from './XiaolanTransitions';
 
 const extensions = 'html htm svg css js ts jsx tsx mjs cjs py java c cpp h go rs json xml yaml yml md txt csv tsv sql log pdf docx xlsx pptx zip png webp jpg jpeg gif mp4 wav mp3'
   .split(' ').map(s => '.' + s);
@@ -87,6 +88,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const [cursor, setCursor] = useState(0);
   const [caret, setCaret] = useState(-1);
   const [composing, setComposing] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [editingQueue, setEditingQueue] = useState(false);
   const [preview, setPreview] = useState<Upload>();
   const [group, setGroup] = useState(0);
@@ -104,6 +106,8 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const canSend = !lock && (pendingText || !!uploads.length);
   const canQueue = !blocked && busy && chat?.requestId && !stopping && !reading && !uploads.length && pendingText && (chat.queue?.length || 0) < 5;
   const canSteer = !blocked && busy && chat?.canSteer && !stopping && !approval && !reading && !uploads.length;
+  // A question takes the place of the composer, but never in the middle of a sentence.
+  const asked = typing ? undefined : approval;
   const suggest = !lock && !dismissed && !menu && !composing;
   const keyword = draft.slice(1).toLowerCase();
   const matches = suggest && /^\/[\w-]*$/.test(draft) ? commands.filter(c => {
@@ -162,6 +166,15 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     return () => observer.disconnect();
   }, [field, archived]);
   useEffect(() => { if (lock) setMenu(undefined); }, [lock]);
+  useEffect(() => {
+    if (!typing || composing) return;
+    const timer = setTimeout(() => setTyping(false), 1000);
+    return () => clearTimeout(timer);
+  }, [typing, composing, draft]);
+  useLayoutEffect(() => {
+    // The question took the focus along. Bring it back before the composer is painted.
+    if (!asked && document.activeElement === document.body && matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
+  }, [asked, field]);
   useEffect(() => {
     if (lock || !chat?.profile || !models.length) return;
     const shortcut = (e: KeyboardEvent) => {
@@ -252,12 +265,13 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     {error && lost && <div className="xl-alert" role="alert"><ChatIcon name="warning"/><span>{error}</span>
       <button type="button" onClick={() => { void select(sessionId, chat.pending === 'new'); focus(); }}>重新连接</button>
     </div>}
-    {approval && <ApprovalBar key={approval.approvalId} item={approval} decide={api.decideApproval}/>}
     {archived ? <div className="xl-archived">这段对话已归档
       <button type="button" className="xl-action" onClick={() => void api.organize(sessionId!, { archived: false })}>
         <ChatIcon name="restore"/>恢复对话</button></div> : <>
-      <Queue api={api} pending={blocked || steering || stopping} change={changeQueue}/>
-      <form className="xl-form" onSubmit={e => {
+      <Queue api={api} pending={blocked || steering || stopping || !!asked} change={changeQueue}/>
+      <Morph on={asked?.approvalId}>
+      {asked && <ApprovalBar key={asked.approvalId} item={asked} decide={api.decideApproval} stop={api.stop} stopping={stopping}/>}
+      <form className="xl-form" hidden={!!asked} onSubmit={e => {
         e.preventDefault();
         if (blocked) return;
         if (count) void choose(chosen); else submit();
@@ -289,7 +303,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
             setCaret(selectionStart === selectionEnd ? selectionStart : -1);
           }}
           onChange={e => {
-            setDismissed(false); setCursor(0); setCaret(e.currentTarget.selectionStart);
+            setTyping(true); setDismissed(false); setCursor(0); setCaret(e.currentTarget.selectionStart);
             update({ draft: e.target.value });
           }}
           onPaste={e => {
@@ -364,7 +378,9 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
             disabled={steering}>{steering ? <i className="xl-spinner"/> : <ChatIcon name="steer"/>}</button>}
           {busy
             ? <button type="button" className="xl-send xl-stop" aria-label="停止生成" data-xl-tip="停止生成" disabled={stopping || !chat?.requestId}
-                onClick={() => {
+                onClick={e => {
+                  // The second click of a double-click on the button that was here before.
+                  if (e.detail > 1) return;
                   // Disabling the focused stop button otherwise sends keyboard shortcuts to document.body.
                   if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
                   void api.stop();
@@ -375,6 +391,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
                 data-xl-tip={count ? '确认选择' : '发送'}><Icon name={count ? 'tick' : 'up'}/></button>}
         </div>
       </form>
+      </Morph>
       {preview && uploads.includes(preview) &&
         <PendingImages files={uploads.filter(f => !f.document)} first={preview} close={() => setPreview(undefined)}/>}
       {empty && !lost && <div className="xl-ideas" id={ideasId} aria-live="polite" aria-atomic="true">

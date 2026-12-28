@@ -68,7 +68,7 @@ export interface Approval {
   approvalId: string;
   kind: string;
   detail: string;
-  questions?: Array<{ label: string; options?: string[]; required?: boolean; free?: boolean }>;
+  questions?: Array<{ label: string; options?: string[]; hints?: string[]; type?: string; required?: boolean; free?: boolean }>;
 }
 
 export type PermissionMode = 'ask' | 'approve' | 'full';

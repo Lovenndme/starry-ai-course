@@ -100,7 +100,8 @@ async function fixture(t, options = {}, nativeClient) {
         return;
       }
       if (m.text === 'questions') {
-        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？' }] } });
+        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？',
+          options: [{ label: '湖蓝 (Recommended)', description: '像夏天的海' }, { label: '草绿', description: '' }] }] } });
         first.resolve();
         emit('delta', JSON.stringify(await vote));
         return;
@@ -807,6 +808,8 @@ test('待回答问题可继续，空答案拒绝提交，中断时清理尚未�
   await app.first;
   const { approvals } = await a.open({sessionId});
   const body = {sessionId, approvalId:approvals[0].approvalId, decision:'accept'};
+  assert.deepEqual(approvals[0].questions[0].options, ['湖蓝', '草绿']);
+  assert.deepEqual(approvals[0].questions[0].hints, ['推荐 · 像夏天的海', '']);
   assert.equal((await a.request('approve',body)).status,400);
   assert.equal((await a.request('approve',{...body,answers:['青蓝']})).status,200);
   assert.match(parse(await turn.text()).at(-1).data.messages[1].text,/青蓝/);

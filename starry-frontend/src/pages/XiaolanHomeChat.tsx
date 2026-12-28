@@ -70,6 +70,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   const field = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const bottom = useRef(true);
+  const lastTop = useRef(0);
   const readingStep = useRef<Element | null>(null);
   const wasOutside = useRef(false);
   const { sessionId, messages } = chat;
@@ -116,7 +117,11 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   }, [api.error, lost, edit, setError]);
   useEffect(() => () => { toast.dismiss('xiaolan-error'); }, [sessionId]);
 
-  const focus = useCallback(() => requestAnimationFrame(() => field.current?.focus({ preventScroll: true })), []);
+  const focus = useCallback(() => requestAnimationFrame(() => {
+    // While a question stands in for the composer, the keyboard belongs to it.
+    const form = field.current?.form;
+    (form?.hidden ? form.parentElement!.querySelector<HTMLElement>('.xl-approval') : field.current)?.focus({ preventScroll: true });
+  }), []);
   const hideSidebar = useCallback(() => {
     // Ctrl+K is a one-time action. Don't replay it when the drawer mounts again.
     setSidebar(false);
@@ -131,7 +136,10 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     readingStep.current = null;
     bottom.current = true;
     setAway(false);
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    const node = scroll.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+    lastTop.current = node.scrollTop;
   }, []);
   useLayoutEffect(() => {
     // Shrinking into the drawer should not change the user's desktop preference.
@@ -376,7 +384,10 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
           });
         }} onScroll={event => {
           const node = event.currentTarget;
-          bottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 54;
+          // The box below can grow by more than this between two frames. Only going up leaves the end.
+          const stays = bottom.current && node.scrollTop >= lastTop.current;
+          lastTop.current = node.scrollTop;
+          bottom.current = stays || node.scrollHeight - node.scrollTop - node.clientHeight < 54;
           if (bottom.current) readingStep.current = null;
           setAway(!bottom.current);
         }}>
@@ -408,12 +419,12 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                   </section>}
                   {m.media.map((file, k) => <Artwork file={file} version={versions.get(file.name)} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
                   {m === tail && m.questions?.map((q, k) => <div key={k} className="xl-question">
-                    <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" disabled={blocked}
+                    <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" className="xl-question-option" disabled={blocked}
                       onClick={() => {
                         const text = [draft.draft, q.options.length && m.questions!.length > 1 ? q.title + ' ' + option : option].filter(Boolean).join('\n');
                         if (text.length > 8000) setError('消息请控制在 8000 字内。');
                         else { update({ draft: text }); focus(); }
-                      }}>{option}</button>)}
+                      }}><i aria-hidden="true">{j + 1}</i><span>{option}</span></button>)}
                   </div>)}
                   <div className="xl-after">
                     {m.note && <span role="status">{m.note}</span>}

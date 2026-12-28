@@ -42,6 +42,29 @@ export class Glide extends Component<{ welcome: boolean; covered: boolean; child
   }
 }
 
+/** One box with changing contents. Its height follows them instead of jumping. */
+export class Morph extends Component<{ on: unknown; children: ReactNode }> {
+  box = createRef<HTMLDivElement>();
+
+  getSnapshotBeforeUpdate(previous: this['props']) {
+    if (previous.on === this.props.on) return null;
+    // Hold the footer open until the box is moving. A conversation that sees the final height too early loses its place.
+    const footer = this.box.current!.closest<HTMLElement>('.xl-footer')!;
+    footer.style.minHeight = footer.offsetHeight + 'px';
+    return { footer, height: this.box.current!.offsetHeight };
+  }
+  componentDidUpdate(_props: unknown, _state: unknown, from: { footer: HTMLElement; height: number } | null) {
+    if (!from) return;
+    const box = this.box.current!;
+    if (!still()) {
+      box.getAnimations().forEach(running => running.cancel());
+      box.animate([{ height: from.height + 'px' }, { height: box.offsetHeight + 'px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+    from.footer.style.minHeight = '';
+  }
+  render() { return <div className="xl-morph" ref={this.box}>{this.props.children}</div>; }
+}
+
 /** Grey lines where text is on its way. They fade in late, so a quick answer never flashes them. */
 export function Waiting({ label, lines }: { label: string; lines: number }) {
   return <div className="xl-wait" role="status" aria-label={label}>
