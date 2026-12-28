@@ -60,6 +60,25 @@ function describe(tools: Tool[], running: boolean) {
   }).join('、');
 }
 
+// Keep the live chip short and human-readable. The full command remains behind
+// the disclosure below, while this line mirrors Codex's visible action summary.
+function actionSummary(tool: Tool) {
+  if (tool.label === '执行命令') {
+    const command = String(tool.command || '').replace(/\s+/g, ' ').trim();
+    if (/\b(?:apply_patch|Set-Content|Out-File|Add-Content|New-Item)\b/i.test(command)) return '正在修改文件';
+    if (/\b(?:Get-Content|Get-ChildItem|Get-Item|Select-Object|type|cat|head|tail|dir|ls)\b/i.test(command)) return '正在读取工作区';
+    if (/\b(?:rg|grep|findstr|Where-Object)\b/i.test(command)) return '正在搜索文件';
+    if (/\b(?:npm|pnpm|yarn|node|python|pytest|vitest|playwright)\b/i.test(command)) return '正在运行检查';
+    return '正在执行命令';
+  }
+  const labels: Record<string, string> = {
+    修改文件: '正在修改文件', 读取文件: '正在读取文件', 查看目录: '正在查看目录',
+    搜索文件: '正在搜索文件', 搜索网页: '正在搜索网页', 查看图片: '正在查看图片',
+    生成图片: '正在生成图片', 生成动画: '正在生成动画', 协作处理: '正在协作处理',
+  };
+  return labels[tool.label] || '正在' + tool.label;
+}
+
 type DisclosureProps = {
   group?: boolean; icon: ReturnType<typeof symbol>; title: string; failure?: string;
   children?: ReactNode;
@@ -148,15 +167,22 @@ const ToolRow = memo(function ToolRow({ item, running, onPreview }: {
 
 function ToolGroup({ tools, running, onPreview }: { tools: Tool[]; running: boolean; onPreview?: Preview }) {
   const failures = tools.filter(t => t.failed).length;
+  const active = running ? tools.find(t => t.running) : undefined;
   // Keep existing thumbnails mounted when another image in the group starts.
   const gallery = tools.every(t => t.image && !t.command && !t.output && !t.failed);
-  return <Disclosure group icon={symbol(tools[0].label)} title={describe(tools, running)}
-    failure={failures ? failures + ' 次未成功' : undefined}>
-    {gallery
-      ? <div className="xl-run-images">{tools.map((t, i) =>
-        <ToolImage key={t.id || i} file={t.image!} onPreview={onPreview}/>)}</div>
-      : tools.map((t, i) => <ToolRow key={t.id || i} item={t} running={running} onPreview={onPreview}/>)}
-  </Disclosure>;
+  return <div className={'xl-run-group-wrap' + (active ? ' is-running' : '')}>
+    <Disclosure group icon={symbol(tools[0].label)} title={describe(tools, running)}
+      failure={failures ? failures + ' 次未成功' : undefined}>
+      {gallery
+        ? <div className="xl-run-images">{tools.map((t, i) =>
+          <ToolImage key={t.id || i} file={t.image!} onPreview={onPreview}/>)}</div>
+        : tools.map((t, i) => <ToolRow key={t.id || i} item={t} running={running} onPreview={onPreview}/>)}
+    </Disclosure>
+    {active && <div className="xl-run-live" role="status" aria-live="polite">
+      <span className="xl-run-wave" aria-hidden="true"><i/><i/><i/><i/><i/></span>
+      <span className="xl-run-live-text">{actionSummary(active)}</span>
+    </div>}
+  </div>;
 }
 
 export const XiaolanTimeline = memo(function XiaolanTimeline({ progress, running, preview, onPreview }: {

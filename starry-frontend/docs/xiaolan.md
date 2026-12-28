@@ -26,11 +26,12 @@ npm run xiaolan:local
 
 ## Codex 会话与换机
 
-个人模式的 GPT 主对话使用当前系统用户的 Codex 会话库。Codex App Server 通过 `thread/start` 创建持久线程，管理 `~/.codex/sessions/` 下的原生记录、索引和上下文压缩。网关重启或空闲释放后，用 `thread/resume` 续接同一线程。单独执行绘图的辅助线程保持临时状态。
+个人模式的 GPT 主对话使用数据根目录下独立的 `chatgpt/openai-codex-home`。启动时只把当前系统用户的 `auth.json` 同步进去，原生会话、索引和上下文压缩不会写入桌面 Codex 的 `~/.codex`。Codex App Server 通过 `thread/start` 创建持久线程，网关重启或空闲释放后，用 `thread/resume` 续接同一线程。单独执行绘图的辅助线程保持临时状态。
 
 - 小蓝只查询当前网页用户已绑定的线程。侧栏通过 `thread/list` 限定线程编号，正文通过 `thread/turns/list` 分页读取，搜索通过 `thread/searchOccurrences` 按会话执行。重命名、归档、恢复和删除都调用 Codex 接口。请勿手工改写会话文件或原生 SQLite 表。
 - `XIAOLAN_DATA_DIR` 下的 `chats.db` 保留网页用户归属、线程和轮次编号、文件引用、过程展示、置顶与排队状态。回复结束后，只有 Codex 回读内容与网页问答一致才省去这份正文。旧版记录、中断内容及尚未确认的正文会保留。图片与作品仍在 `media/`，工作目录默认在 `work/`。
 - 旧会话首次继续时接入持久线程。DeepSeek 和项目模式使用各自运行目录下的 `codex-home`。同一个网页对话切换提供商时，各自恢复已有线程，只补入缺少的公开消息。首次承接旧记录或跨提供商补充时，最多带入 48 条、48000 个字符，工具调用不会重放。原生续聊由 Codex 管理上下文。
+- 旧版曾与桌面 Codex 共用原生线程的网页会话已迁移为正文副本并清除 `native.openai` 绑定，迁移前的共享线程已删除。迁移脚本是 `scripts/migrate-xiaolan-codex-home.mjs`，再次迁移前必须停止网关并先做 SQLite 一致性备份。迁移会在 `XIAOLAN_DATA_DIR/backups/` 保存正文快照。
 - 换电脑时，登录同一账号不会自动带回本地网页历史。请在服务停止后分别备份原生会话与网页数据，另存自定义工作目录。新浏览器还需要原有的网页身份。仅复制 `auth.json`、`chats.db` 或代码均不完整。请勿把个人登录文件交给他人。
 
 ## 日常操作
@@ -101,7 +102,7 @@ npm run xiaolan:local
 | Skill | 在受信任的项目下提供 `.agents/skills/<名称>/SKILL.md`，或使用对应 Codex 用户目录下的 `skills/<名称>/SKILL.md`。在消息中输入 `$技能名` 和任务。使用文档头部的实际名称 |
 | MCP | 在运行 Codex 的机器上为对应账号配置受信任的 MCP 服务。需要独立工作路径的 stdio 服务应设置自己的绝对 `cwd`。重启网关，再用新的对话请求调用 |
 
-个人登录使用系统用户默认的 Codex 配置。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。网页目前没有目录选择器、插件安装页、独立的 Skill 列表或 MCP 授权管理页。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
+个人登录使用 `<数据根>/chatgpt/openai-codex-home` 中的独立 Codex 配置，登录凭据来源默认是当前系统用户的 `~/.codex/auth.json`。需要指定凭据来源时设置 `XIAOLAN_SOURCE_CODEX_HOME`。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。网页目前没有目录选择器、插件安装页、独立的 Skill 列表或 MCP 授权管理页。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
 
 在上述 CLI 版本下，个人模式用 `gpt-6.3-astra / max` 和「请求批准」实测。文本中的 `$starry-pass` 触发了临时项目技能，模型读取中文路径原稿、调用本地 stdio MCP，再写出 `outputs/星票.txt`，下载内容与文件一致。该测试技能与工具只存在于临时环境，未预装。其他插件仍需分别验证授权、依赖和实际调用。
 
@@ -120,7 +121,8 @@ Windows 上，stdio MCP 可能在取消订阅后继续占用会话目录约一�
 | `XIAOLAN_CODEX_MODEL`、`XIAOLAN_CODEX_REASONING`、`XIAOLAN_IMAGE_MODEL` | 默认 `gpt-6.3-astra`、`max` 和 `gpt-image-2.6-sunburst`。上线前检查项目的 GPT 模型权限和 GIF 支持 |
 | `XIAOLAN_WORKSPACE` | 不设置时自动为每个会话建目录。本机显式设置后，各对话共用这个实际目录。项目模式将它作为各会话目录的父目录 |
 | `XIAOLAN_CODEX_PATH`、`XIAOLAN_FFMPEG` | 可指定对应原生可执行程序的绝对路径 |
-| `XIAOLAN_DATA_DIR` | 私有数据根目录。默认在 LOCALAPPDATA 或用户主目录下的 `.starry/xiaolan`，再按 `chatgpt` 与 `api` 分开。不得放在网站可下载目录 |
+| `XIAOLAN_DATA_DIR` | 私有数据根目录。默认在当前系统用户目录下的 `.starry/xiaolan`，再按 `chatgpt` 与 `api` 分开。不得放在网站可下载目录 |
+| `XIAOLAN_SOURCE_CODEX_HOME` | 本机 GPT 登录凭据的来源目录。默认是当前系统用户的 `~/.codex`，只同步 `auth.json`，不会同步桌面会话数据库 |
 | `XIAOLAN_PORT` | 网关端口，默认 4181。仅本机更换端口时同步调整前端 `VITE_XIAOLAN_API_URL` 为网关来源 |
 
 1. 正式站点同源代理 `/api/xiaolan/`。代理先验证当前登录用户，覆盖浏览器传来的 `X-Starry-User` 与 `X-Starry-Secret`。前者填稳定且不含姓名的租户内唯一账号标识，后者填服务端共享值。代理到网关的 Host 设为 `127.0.0.1:4181`，保留原站 Origin 和媒体 Range 请求。所有媒体和下载请求也要鉴权。
@@ -148,6 +150,6 @@ npm run build
 
 ### DeepSeek provider
 
-本机个人模式可在启动网关前配置 `STARRY_API_KEY`，或使用 `XIAOLAN_DEEPSEEK_API_KEY`。默认地址是 `https://wincode.winning.com.cn/ai/v1`，默认模型是 `deepseek-v4.1-flash-1214`。也可设置 `XIAOLAN_DEEPSEEK_BASE_URL` 和 `XIAOLAN_DEEPSEEK_MODEL`。重启网关后，DeepSeek 会出现在模型菜单中。右侧独立的思考强度菜单提供低、中、高和 Max。GPT 仍是默认模型。
+本机个人模式可在启动网关前配置 `XIAOLAN_DEEPSEEK_API_KEY` 或 `STARRY_API_KEY`。没有这两个显式变量时，网关会读取项目未跟踪的 `.env.local` 中的 `DEEPSEEK_API_KEY`、`DEEPSEEK_BASE_URL` 和 `DEEPSEEK_MODEL`，优先使用同一套网址和密钥，避免旧的通用环境变量串线。默认地址是 `https://wincode.winning.com.cn/ai/v1`，默认模型是 `deepseek-v4.1-flash-1214`。也可设置 `XIAOLAN_DEEPSEEK_BASE_URL` 和 `XIAOLAN_DEEPSEEK_MODEL`。重启网关后，DeepSeek 会出现在模型菜单中。右侧独立的思考强度菜单提供低、中、高和 Max。GPT 仍是默认模型。DeepSeek 网关返回 401 时会提示网关令牌无效，不再误报为 ChatGPT 登录失效。
 
 DeepSeek 的文本、多轮上下文、原生 Codex 文件工具和命令工具已在当前网关验证。请求批准模式下上游返回只读沙箱，完全访问模式下返回完整访问。DeepSeek 没有启用 GPT 原生图片和动图工具，视觉作品可使用首页受控的 `render_art` 矢量工具。当前验收也没有把 Code Mode 的 `functions.exec` 宣称为 DeepSeek 已支持能力，原生文件和命令工具以实际回执为准。不要把 DeepSeek 的矢量图描述成 GPT 图片生成。

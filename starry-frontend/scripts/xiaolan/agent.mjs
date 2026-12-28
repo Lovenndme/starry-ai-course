@@ -1,10 +1,13 @@
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import path from 'node:path';
 import { CodexClient } from './codex.mjs';
-import { LocalLogin, loginRejected } from './local-login.mjs';
+import { LocalLogin, loginRejected, loginRevision } from './local-login.mjs';
 import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
 import { planSteps, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
+import { createCommandFailureGuard } from './failure-guard.mjs';
 
 const imageTool = {
   type: 'function', name: 'draw_image',
@@ -55,12 +58,17 @@ export function userError(error) {
   if (message === 'local_login_unreadable') return '暂时无法检查 Codex 登录状态，请检查本机登录目录权限。';
   if (message === 'local_login') return '请先在本机登录 Codex，再重新连接小蓝。';
   if (message === 'local_login_changed') return 'Codex 登录已变更或失效。请确认当前账号后重新发送，小蓝会重新连接。';
+  if (error?.code === 'provider_unauthorized' || message === 'provider_unauthorized') {
+    if (error?.provider === 'deepseek') return 'DeepSeek 网关令牌无效，请更新 DeepSeek 配置后重试。';
+    return '项目模型服务授权无效，请检查服务端密钥后重试。';
+  }
   if (loginRejected(error)) return '小蓝的登录已失效，请检查登录或服务端授权后重试。';
   if (message === 'model_mismatch') return 'Codex 返回的模型或推理强度与配置不符，本轮没有继续。';
   if (/thread_unavailable|thread not (loaded|found)|no rollout|failed to resume/i.test(message)) {
     return '无法恢复原 Codex 会话。请检查原账号、会话目录或其他正在使用它的窗口。';
   }
   if (message === 'permission_mismatch') return 'Codex 没有应用所选权限，已停止本轮。';
+  if (message === 'repeated_tool_failure') return '同一类命令连续失败，小蓝已停止重试，避免进入循环。当前草稿已保留，请先检查失败原因后再继续。';
   if (message === 'workspace') return '工作目录不可用，请检查目录权限。';
   if (/out of credits|insufficient[_ ]credits|credit balance|billing_hard_limit/i.test(message)) {
     return 'Codex 工作区额度不足，本轮已停止。额度恢复后可以继续。';
@@ -111,7 +119,7 @@ function dataInput(image) {
 
 // Only the two visible message bodies are hydrated from a recorded gateway
 // turn. Never serialize raw protocol items, tool arguments or reasoning.
-function turnText(turn, requestId) {
+export function turnText(turn, requestId) {
   const question = turn.items.find(item => item.type === 'userMessage' && item.clientId === requestId);
   if (!question) return;
   const text = question.content.find(part => part.type === 'text')?.text;
@@ -150,7 +158,10 @@ export class HomeAgent {
   constructor(options, codex) {
     this.options = options;
     this.fixedClient = codex;
-    if (!codex && options.mode === 'chatgpt') this.login = new LocalLogin();
+    if (!codex && options.mode === 'chatgpt') {
+      const source = options.sourceCodexHome || path.join(homedir(), '.codex');
+      this.login = new LocalLogin(() => loginRevision(path.join(source, 'auth.json')));
+    }
     this.clients = new Map(codex ? [['full:openai', codex]] : []);
     this.live = new Map();
     this.imageQuota = { pauseUntil: 0 };
@@ -426,6 +437,7 @@ export class HomeAgent {
       }
     };
     const timeline = turnProgress({ emit, config: cfg, provider, cwd, media });
+    const failureGuard = createCommandFailureGuard();
     let directImage;
     const collaboration = plan ? 'plan' : context.wasPlanning || (restoring && binding) ? 'default' : undefined;
     context.wasPlanning = plan;
@@ -474,6 +486,17 @@ export class HomeAgent {
             return timeline.message(method, params);
           }
           timeline.tool(method, params);
+          if (method === 'item/completed' && item?.type === 'commandExecution') {
+            const repeated = failureGuard.observe(item);
+            if (repeated) {
+              emit('status', '已停止重复重试');
+              emit('progress', {
+                kind: 'update',
+                text: '同一类命令连续失败，已停止继续重试，并保留当前草稿。',
+              });
+              throw Error('repeated_tool_failure');
+            }
+          }
           if (method === 'item/completed' && item?.type === 'imageGeneration') {
             if (!written && !making && typeof item.result === 'string' &&
                 item.result.length > 100 && item.result.length < 32000000) directImage = item.result;

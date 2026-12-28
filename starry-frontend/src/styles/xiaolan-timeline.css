@@ -43,6 +43,54 @@
   border-radius: 5px;
 }
 .xl-timeline .xl-run-group { color: var(--xl-quiet); }
+.xl-run-group-wrap { min-width: 0; }
+.xl-run-group-wrap.is-running .xl-run-group { color: var(--xl-ink); }
+.xl-run-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  margin: -2px 0 2px 22px;
+  color: var(--xl-dim);
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.xl-run-wave {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  width: 21px;
+  height: 14px;
+  color: var(--xl-brand);
+}
+.xl-run-wave i {
+  display: block;
+  width: 2.5px;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  opacity: .38;
+  transform: scaleY(.25);
+  transform-origin: bottom;
+  animation: xl-command-wave .96s var(--xl-ease) infinite;
+}
+.xl-run-wave i:nth-child(2) { animation-delay: .11s; }
+.xl-run-wave i:nth-child(3) { animation-delay: .22s; }
+.xl-run-wave i:nth-child(4) { animation-delay: .33s; }
+.xl-run-wave i:nth-child(5) { animation-delay: .44s; }
+.xl-run-live-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: transparent;
+  background: linear-gradient(100deg, var(--xl-dim) 0%, var(--xl-dim) 34%, var(--xl-ink) 50%, var(--xl-dim) 66%, var(--xl-dim) 100%);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  animation: xl-command-sweep 1.65s linear infinite;
+}
 .xl-run-label {
   text-overflow: ellipsis;
   overflow: hidden;
@@ -129,4 +177,19 @@
 }
 @media (prefers-reduced-motion: no-preference) {
   .xl-timeline > *, .xl-run-list > *, .xl-tool-result { animation: xl-up .16s var(--xl-ease); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xl-run-wave i { animation: none; transform: scaleY(.6); }
+  .xl-run-live-text { animation: none; color: var(--xl-dim); background: none; }
+}
+@media (forced-colors: active) {
+  .xl-run-live-text { animation: none; color: CanvasText; background: none; }
+}
+@keyframes xl-command-wave {
+  0%, 100% { opacity: .28; transform: scaleY(.25); }
+  45% { opacity: .9; transform: scaleY(1); }
+}
+@keyframes xl-command-sweep {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
 }

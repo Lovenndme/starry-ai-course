@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { loginRejected } from './local-login.mjs';
@@ -60,8 +61,26 @@ function approvalResponse(method, params, choice) {
   return { decision: accepted ? 'accept' : 'decline' };
 }
 
+async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
+  const source = path.join(sourceCodexHome || path.join(homedir(), '.codex'), 'auth.json');
+  const target = path.join(targetCodexHome, 'auth.json');
+  const temporary = target + '.tmp-' + process.pid;
+  try {
+    await copyFile(source, temporary);
+    await rename(temporary, target);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => {});
+    if (error.code === 'ENOENT') {
+      await rm(target, { force: true });
+      return;
+    }
+    throw Error('local_login_unreadable');
+  }
+}
+
 // Never load the developer's environment into the web agent. No personal auth in project mode.
-export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace, permission = 'full' }) {
+export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace,
+  permission = 'full', sourceCodexHome, codexHome, syncAuth = true }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
   env.RUST_LOG = 'error';
   const cwd = path.resolve(workspace || path.join(dir, 'work'));
@@ -84,6 +103,11 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
       'model_providers.' + name + '.supports_websockets=false',
       'shell_environment_policy.exclude=["OPENAI_API_KEY","STARRY_API_KEY","XIAOLAN_*"]');
   } else {
+    // Keep personal credentials available to Xiaolan while putting its
+    // persistent rollout databases outside the desktop Codex home.
+    env.CODEX_HOME = codexHome || path.join(dir, 'openai-codex-home');
+    await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
+    if (syncAuth) await syncLocalAuth(sourceCodexHome, env.CODEX_HOME);
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
   }
@@ -176,6 +200,12 @@ export class CodexClient {
     if (this.options.mode === 'chatgpt' && loginRejected(error)) {
       this.loginRejected = true;
       return Error('local_login_changed');
+    }
+    if (this.options.mode !== 'chatgpt' && loginRejected(error)) {
+      return Object.assign(Error('provider_unauthorized'), {
+        code: 'provider_unauthorized',
+        provider: this.options.mode === 'deepseek' ? 'deepseek' : this.options.provider || this.options.mode,
+      });
     }
     return Object.assign(Error(error?.message || fallback), { code: error?.code });
   }

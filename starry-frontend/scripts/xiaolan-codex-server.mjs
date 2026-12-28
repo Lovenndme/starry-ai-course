@@ -5,11 +5,13 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { HomeAgent, userError } from './xiaolan/agent.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
 import { hasEncoder } from './xiaolan/scene.mjs';
+import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
 import { MAX_FILES, prepareAttachments } from './xiaolan/attachments.mjs';
 import { decide, waitForDecision } from './xiaolan/approvals.mjs';
@@ -25,9 +27,17 @@ const MAX_BODY = 12 * 1024 * 1024;
 // request. Keep the gateway alive long enough for a real task to finish.
 const MAX_TURN_MS = 45 * 60 * 1000;
 const permissions = new Set(['ask', 'approve', 'full']);
+const envFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.env.local');
 
-export function configuration(env = process.env, local = false) {
+function localDeepSeekEnv(local) {
+  if (!local) return {};
+  try { return parseEnvFile(readFileSync(envFile, 'utf8')); }
+  catch { return {}; }
+}
+
+export function configuration(env = process.env, local = false, providerFileEnv = localDeepSeekEnv(local)) {
   const mode = local ? 'chatgpt' : 'api';
+  const fileEnv = providerFileEnv || {};
   const production = env.NODE_ENV === 'production';
   const key = local ? undefined : env.XIAOLAN_API_KEY || env.OPENAI_API_KEY;
   if (production && local) throw Error('生产环境禁止桌面登录。');
@@ -37,9 +47,17 @@ export function configuration(env = process.env, local = false) {
   const imageModel = env.XIAOLAN_IMAGE_MODEL || 'gpt-image-2.6-sunburst';
   if (!/^gpt-\d[\w.-]*$/.test(model) || !['low', 'medium', 'high', 'max'].includes(reasoning) ||
       !/^gpt-image-\d[\w.-]*$/.test(imageModel)) throw Error('默认模型必须是 GPT，推理强度只能使用 low、medium、high、max。');
-  const deepseekKey = env.XIAOLAN_DEEPSEEK_API_KEY || env.STARRY_API_KEY || env.DEEPSEEK_API_KEY;
-  const deepseekBaseUrl = env.XIAOLAN_DEEPSEEK_BASE_URL || 'https://wincode.winning.com.cn/ai/v1';
-  const deepseekModel = env.XIAOLAN_DEEPSEEK_MODEL || 'deepseek-v4.1-flash-1214';
+  // The explicit XIAOLAN_* variables win. In local mode the project file is
+  // the provider bundle, so a stale generic DEEPSEEK_API_KEY from another
+  // process cannot silently override its matching URL and model.
+  const deepseekKey = env.XIAOLAN_DEEPSEEK_API_KEY || env.STARRY_API_KEY ||
+    (local ? fileEnv.DEEPSEEK_API_KEY : undefined) || env.DEEPSEEK_API_KEY;
+  const deepseekBaseUrl = env.XIAOLAN_DEEPSEEK_BASE_URL ||
+    (local ? fileEnv.DEEPSEEK_BASE_URL : undefined) || env.DEEPSEEK_BASE_URL ||
+    'https://wincode.winning.com.cn/ai/v1';
+  const deepseekModel = env.XIAOLAN_DEEPSEEK_MODEL ||
+    (local ? fileEnv.DEEPSEEK_MODEL : undefined) || env.DEEPSEEK_MODEL ||
+    'deepseek-v4.1-flash-1214';
   const deepseekEnabled = Boolean(deepseekKey && deepseekBaseUrl);
   if (deepseekEnabled) {
     try {
@@ -60,12 +78,14 @@ export function configuration(env = process.env, local = false) {
   if (secret && (!workerUser?.trim() || workerUser.length > 180)) {
     throw Error('完整工具模式需要独立的用户运行环境。请将 XIAOLAN_WORKER_USER 设为该环境唯一允许的站点用户标识。');
   }
-  const root = env.XIAOLAN_DATA_DIR || path.join(env.LOCALAPPDATA || os.homedir(), '.starry', 'xiaolan');
+  const root = env.XIAOLAN_DATA_DIR || path.join(os.homedir(), '.starry', 'xiaolan');
   const dir = path.resolve(root, mode);
+  const sourceCodexHome = path.resolve(env.XIAOLAN_SOURCE_CODEX_HOME || path.join(os.homedir(), '.codex'));
   const workspace = path.resolve(env.XIAOLAN_WORKSPACE || path.join(dir, 'work'));
   const encoder = env.XIAOLAN_FFMPEG || 'ffmpeg';
   return {
-    cli: env.XIAOLAN_CODEX_PATH || 'codex', dir, workspace, sharedWorkspace: local && Boolean(env.XIAOLAN_WORKSPACE),
+    cli: env.XIAOLAN_CODEX_PATH || 'codex', dir, workspace, sourceCodexHome,
+    sharedWorkspace: local && Boolean(env.XIAOLAN_WORKSPACE),
     key, mode, model, reasoning, imageModel, secret, workerUser,
     deepseek: deepseekEnabled ? { key: deepseekKey, baseUrl: deepseekBaseUrl, model: deepseekModel,
       efforts: ['low', 'medium', 'high', 'max'] } : null,

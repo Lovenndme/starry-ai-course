@@ -167,6 +167,15 @@ test('区分结构化 401、最终授权错误与暂时重试、限流、网络�
   }
 });
 
+test('DeepSeek 401 映射为 provider 授权错误，不冒充 ChatGPT 登录失效', () => {
+  const client = new CodexClient({ mode: 'deepseek', provider: 'deepseek' });
+  const error = client.failure({ message: '401 Unauthorized: Invalid token' });
+  assert.equal(error.code, 'provider_unauthorized');
+  assert.equal(error.provider, 'deepseek');
+  assert.match(userError(error), /DeepSeek.*令牌无效/);
+  assert.doesNotMatch(userError(error), /小蓝的登录已失效/);
+});
+
 async function gateway(f, exercise) {
   const server = createXiaolanServer(f.config, f.agent);
   server.listen(0, '127.0.0.1');

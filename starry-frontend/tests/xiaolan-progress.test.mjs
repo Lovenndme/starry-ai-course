@@ -3,8 +3,10 @@ import assert from 'node:assert/strict';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
+import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { displayCommand } from '../scripts/xiaolan/activity.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
+import { createCommandFailureGuard } from '../scripts/xiaolan/failure-guard.mjs';
 
 function fixture(provider = 'deepseek', media = []) {
   const events = [];
@@ -27,6 +29,57 @@ function fixture(provider = 'deepseek', media = []) {
 
 const shell = id => ({ type: 'commandExecution', id, command: 'Get-Content 星空.csv' });
 const text = (id, phase) => ({ type: 'agentMessage', id, phase });
+
+test('命令失败熔断，允许一次相同命令修正但阻止无限重试', () => {
+  const guard = createCommandFailureGuard();
+  const failed = command => ({ type: 'commandExecution', command, exitCode: 1 });
+  assert.equal(guard.observe(failed('apply_patch --same')), undefined);
+  assert.deepEqual(guard.observe(failed('apply_patch --same')), { count: 2, consecutive: 2 });
+
+  const reset = createCommandFailureGuard();
+  assert.equal(reset.observe(failed('one')), undefined);
+  assert.equal(reset.observe({ type: 'commandExecution', command: 'one', exitCode: 0 }), undefined);
+  assert.equal(reset.observe(failed('one')), undefined);
+  assert.equal(reset.observe(failed('two')), undefined);
+  assert.equal(reset.observe(failed('three')), undefined);
+  assert.deepEqual(reset.observe(failed('four')), { count: 1, consecutive: 4 });
+});
+
+test('代理级熔断会停止重复命令，并把停止状态公开给首页小蓝', async () => {
+  const events = [];
+  const item = id => ({ type: 'commandExecution', id, command: 'apply_patch --same', exitCode: 1 });
+  const client = {
+    epoch: 1,
+    async ready() {},
+    async startThread() { return 'thread'; },
+    async run(_threadId, _input, options) {
+      options.onStart?.('turn');
+      for (const id of ['one', 'two']) {
+        options.onEvent('item/started', { item: item(id) });
+        options.onEvent('item/completed', { item: item(id) });
+      }
+    },
+    release() {},
+    close() {},
+  };
+  const agent = new HomeAgent({ mode: 'deepseek', model: 'deepseek-test', reasoning: 'max' }, client);
+  try {
+    await assert.rejects(agent.runOnClient(client, {
+      id: 'chat',
+      messages: [{ role: 'user', text: '测试失败熔断', media: [] }],
+      emit: (type, value) => events.push({ type, value }),
+      signal: new AbortController().signal,
+      load: async () => Buffer.alloc(0),
+      save: async () => {},
+      cwd: path.resolve('测试空间'),
+      profile: { provider: 'deepseek', model: 'deepseek-test', effort: 'max' },
+    }), error => error?.message === 'repeated_tool_failure');
+  } finally {
+    agent.close();
+  }
+  assert.equal(events.some(event => event.type === 'status' && event.value === '已停止重复重试'), true);
+  assert.equal(events.some(event => event.type === 'progress' && /停止继续重试/.test(event.value?.text)), true);
+});
 
 test('无阶段标记和兼容网关误标 final_answer 都按工具分界，不把多次进度写进答案', () => {
   for (const phase of [null, 'final_answer', 'partial_answer']) {
