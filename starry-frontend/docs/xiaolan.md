@@ -174,7 +174,7 @@ DeepSeek 的文本、多轮上下文、原生 Codex 文件工具和命令工具�
 
 ### 原生用户提问
 
-Codex 的 \`item/tool/requestUserInput\` 和 MCP 表单会在输入框上方显示阻塞式回答卡片。卡片支持逐题选项、自由输入、跳过和提交，提交前必填项为空时不能继续。小蓝头像和选中勾选是首页小蓝的识别元素。普通 \`questions\` 事件仍显示在回复下方，只负责把快捷选项填回输入框，不会阻塞当前轮。
+Codex 的 \`item/tool/requestUserInput\` 和 MCP 表单会在输入框上方显示阻塞式回答卡片。卡片支持逐题选项、自由输入、跳过和提交，提交前必填项为空时不能继续。小蓝头像和选中勾选是首页小蓝的识别元素。Codex 的 \`request_user_input_async\` 会以 \`agentMessage.questions\` 和 \`delivery: \"async\"\` 发送非阻塞问题。小蓝仍把它显示在回复下方，和阻塞式卡片分开。
 
 ### 对话窗横向调整
 

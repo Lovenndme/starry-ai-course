@@ -142,5 +142,6 @@
 ## 2026-12-28 · 原生 ask-user-question 前端交互
 
 - item/tool/requestUserInput 和 MCP 表单继续走阻塞式 approval SSE。回答卡片沿用 Codex 的逐题选择、自由输入、跳过和提交语义，补充小蓝头像、选中勾选、回答后继续当前任务的轻提示，以及出现后把焦点放到第一个自由输入框。
-- 普通 questions 事件仍是助手回复下方的快捷选项，点击只填回输入框，不阻塞当前轮。不要把它和原生 ask-user-question 合并，否则会让模型在没有收到答案时继续执行。
-- 本轮真实 GPT 请求要求模型调用原生 ask-user-question，实际上游返回了普通 questions 快捷选项，未收到 item/tool/requestUserInput。这次结果证明请求链路可用，但不能把兼容上游主动触发原生提问当成已验证事实。协议测试仍覆盖原生请求、答案回传和过期处理。
+- `questions` 不是小蓝自造的降级字段。Codex 的 `request_user_input_async` 会把问题挂在 `agentMessage.questions` 上，并以 `delivery: "async"` 送达。它属于非阻塞的原生异步提问，回复下方选项只是当前前端的简化呈现。阻塞提问必须看 `item/tool/requestUserInput`，不能用 `questions` 代替。
+- Codex CLI 0.180.0-alpha.5.1 默认关闭 `features.default_mode_request_user_input`，所以模型没有明确要求阻塞工具时通常选择异步问题。小蓝现在为原生网关会话打开这一特性。真实 GPT 请求已分别触发异步 `questions` 和阻塞 `item/tool/requestUserInput`，后者在首页显示回答卡片、选项、跳过、提交和小蓝专属提示。
+- 真实阻塞请求提交蓝色答案后，上游在直接 Codex 协议调试中继续返回了“你选择了蓝色”。首页真实请求也成功显示了阻塞卡片。协议测试继续覆盖原生请求、答案回传和过期处理。

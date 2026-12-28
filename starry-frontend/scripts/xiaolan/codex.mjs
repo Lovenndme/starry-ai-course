@@ -10,6 +10,10 @@ const config = [
   // Native Codex tools remain enabled. The selected permission mode is the
   // boundary for file, command, browser and network operations.
   'check_for_update_on_startup=false', 'analytics.enabled=false', 'notify=[]', 'feedback.enabled=false',
+  // Codex keeps request_user_input behind this gate in default mode. Xiaolan
+  // renders the same blocking card, so the native event must be available to
+  // the model while async `questions` messages remain a separate path.
+  'features.default_mode_request_user_input=true',
 ];
 const permissionModes = {
   ask: { sandbox: 'workspace-write', approvalPolicy: 'on-request', reviewer: 'user' },
