@@ -3,6 +3,7 @@ import { Icon } from '../assets/icons';
 import type { useXiaolan } from '../lib/useXiaolan';
 import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
+import type { Draft } from '../lib/xiaolanPending';
 import { ChatIcon } from './XiaolanReply';
 import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './XiaolanControls';
 import { PendingImages } from './XiaolanImagePreview';
@@ -55,7 +56,6 @@ const ideas = [[
 ]] as const;
 
 type Api = ReturnType<typeof useXiaolan>;
-export type Draft = { draft: string; uploads: Upload[]; plan: boolean };
 type ComposerProps = {
   api: Api; value: Draft; update: (value: Partial<Draft>) => void; field: RefObject<HTMLTextAreaElement | null>;
   add: (files: FileList | File[] | Media) => Promise<boolean | undefined>; reading: boolean; submit: (queue?: boolean) => void;
@@ -95,7 +95,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const listId = useId();
   const ideasId = useId();
   const sessionId = chat?.sessionId;
-  const empty = !chat?.messages.length;
+  const empty = !chat.messages.length && chat.pending !== 'unknown';
   const archived = Boolean(chat?.archived);
   const blocked = connecting || lost || !sessionId || archived || editingQueue;
   const paused = !busy && !!chat?.queue?.length;
@@ -116,7 +116,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   // Only offer media that this thread already owns. A partial newer output
   // should not hide its most recent completed version.
   const available = useMemo(() => {
-    if (lock || !chat?.messages.length || uploads.length >= 6) return [];
+    if (busy || !chat?.messages.length || uploads.length >= 6) return [];
     const remaining = uploadLimit - uploads.reduce((n, f) => n + (f.size || 0), 0);
     const titles = new Set<string>();
     const duplicates = new Set<string>();
@@ -132,7 +132,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     // on the attachment chip. Reuse sends only the original media identifier.
     return files.map(file => file.kind === 'file' && file.relativePath && duplicates.has(file.title)
       ? { ...file, title: file.relativePath } : file);
-  }, [chat?.messages, uploads, lock]);
+  }, [chat?.messages, uploads, busy]);
   // Allow Chinese text directly before @, but leave e-mail addresses alone.
   const mention = suggest && available.length && caret > 0
     ? draft.slice(0, caret).match(/(?:^|[^\w.@＠%+-])[@＠]([^\s@＠]{0,160})$/u) : null;
@@ -247,10 +247,10 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   }
   const menuProps = { active: menu, disabled: lock, toggle: setMenu };
   return <footer className="xl-footer">
-    {empty && !archived && !lost && <XiaolanStar group={group} change={changeIdeas} disabled={lock} ideasId={ideasId}/>}
+    {empty && !archived && !lost && <XiaolanStar group={group} change={changeIdeas} ideasId={ideasId}/>}
     {empty && <h1 className="xl-greeting">今天想做点什么？</h1>}
     {error && lost && <div className="xl-alert" role="alert"><ChatIcon name="warning" size={17}/><span>{error}</span>
-      <button type="button" onClick={() => void select(sessionId)}>重新连接</button>
+      <button type="button" onClick={() => { void select(sessionId, chat.pending === 'new'); focus(); }}>重新连接</button>
     </div>}
     {approval && <ApprovalBar key={approval.approvalId} item={approval} decide={api.decideApproval}/>}
     {archived ? <div className="xl-archived">这段对话已归档
@@ -281,7 +281,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           placeholder={uploads.length ? '想让小蓝怎样处理附件？' : canSteer ? '补充要求，或按 Tab 排到下一轮' : busy ? '可以先写下一条消息…' :
             plan ? '描述一下想要实现的目标…' : empty ? '给小蓝布置任务，或输入 / 查看命令' :
               available.length ? '补充要求，输入 @ 引用对话文件' : '补充要求或提出新问题'}
-          readOnly={connecting || !sessionId || editingQueue}
+          readOnly={editingQueue}
           onCompositionStart={() => setComposing(true)}
           onCompositionEnd={() => setComposing(false)}
           onSelect={e => {
@@ -346,7 +346,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
             </button>
           </XiaolanMenu>}
           <PermissionMenu {...menuProps} value={chat?.permission || 'full'}
-            onSelect={permission => void select(sessionId, false, permission).then(focus)}/>
+            onSelect={permission => { void select(sessionId, false, permission); focus(); }}/>
           <div className="xl-fill"/>
           {draft.length >= 7500 && <span className="xl-limit">{draft.length}/8000</span>}
           {percent !== undefined && <span className="xl-usage" tabIndex={0} data-xl-tip={'上下文已用 ' + percent + '%'} aria-label={'上下文已用 ' + percent + '%'}>
@@ -357,7 +357,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
             </svg>
           </span>}
           {chat?.profile && <ProfileMenu {...menuProps} value={chat.profile} models={models}
-            onSelect={profile => void select(sessionId, false, undefined, profile).then(focus)}/>}
+            onSelect={profile => { void select(sessionId, false, undefined, profile); focus(); }}/>}
           {canQueue && <button type="button" className="xl-tool xl-queue-add" aria-label="加入队列" title="加入队列 (Tab)"
             disabled={steering} onClick={() => submit(true)}><ChatIcon name="queue" size={18}/></button>}
           {canSteer && pendingText && <button type="submit" className="xl-tool xl-steer" aria-label="补充要求" title="补充要求 (Enter)"
@@ -380,7 +380,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
       {empty && !lost && <div className="xl-ideas" id={ideasId} aria-live="polite" aria-atomic="true">
         {ideas[group].filter(idea => api.video || idea.icon !== 'film').map(idea => <button type="button"
           key={idea.label} data-idea={idea.icon} title={idea.text}
-          disabled={lock} onClick={() => restore(idea.text)}><ChatIcon name={idea.icon} size={16}/>{idea.label}</button>)}
+          onClick={() => restore(idea.text)}><ChatIcon name={idea.icon} size={16}/>{idea.label}</button>)}
       </div>}
     </>}
   </footer>;

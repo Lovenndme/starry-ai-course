@@ -29,8 +29,8 @@ function follow(e: PointerEvent<HTMLButtonElement>) {
 
 const sparkle = 'M0-9Q1-1 9 0Q1 1 0 9Q-1 1-9 0Q-1-1 0-9Z';
 
-export const XiaolanStar = memo(function XiaolanStar({ group, change, disabled, ideasId }: {
-  group: number; change: () => void; disabled: boolean; ideasId: string;
+export const XiaolanStar = memo(function XiaolanStar({ group, change, ideasId }: {
+  group: number; change: () => void; ideasId: string;
 }) {
   const id = useId();
   return <div className="xl-sky">
@@ -51,7 +51,7 @@ export const XiaolanStar = memo(function XiaolanStar({ group, change, disabled, 
       </g>
     </svg>
     <button className="xl-orbit" aria-label="换一组灵感" title="换一组灵感" type="button"
-      aria-controls={ideasId} disabled={disabled} onClick={change} onPointerMove={follow}>
+      aria-controls={ideasId} onClick={change} onPointerMove={follow}>
     <svg viewBox="0 0 338 138" aria-hidden="true" fill="none" className="xl-orbit-scene">
       <defs>
         <linearGradient id={id+'-brand'} x1="0" x2="1" y1=".8" y2=".2">

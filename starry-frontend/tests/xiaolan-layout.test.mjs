@@ -65,3 +65,28 @@ test('面板的代码和聊天窗口一起到', () => {
   for (const file of windowFiles) if (file.startsWith('components/'))
     assert.doesNotMatch(read(file), /xiaolan-files\.css/, file + ' 自己引入面板样式，会排到 xiaolan.css 前面。只在 XiaolanHomeChat.tsx 里引入');
 });
+
+test('点下去当场有反应，不等网关', () => {
+  const hook = read('lib/useXiaolan.ts');
+  const part = (from, to) => hook.slice(hook.indexOf(from), hook.indexOf(to, hook.indexOf(from)));
+  const select = part('const select = useCallback', 'useEffect(');
+  assert.ok(select.indexOf('setChat(') > 0 && select.indexOf('setChat(') < select.indexOf('await '),
+    '打开和切换对话要先用 standIn 换上标题和内容，再去问网关。不然点完没反应，过一会儿整页跳一下');
+  const send = part('function send(', 'function resumeQueue(');
+  assert.ok(send.includes('setChat(c => addSent('), '发出去的话要马上出现在对话里');
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /sent: \{ id, draft: text, uploads, plan \}/, '网关没确认之前要留底，没送到才能退回输入框');
+});
+
+test('一眨眼就过去的等待和失焦，不闪', () => {
+  assert.match(bodies('.xl-chat button:disabled').join(), /transition-delay: \.3s/, '网关多半 0.3 秒内就回来，按钮先别急着变淡，不然每点一次整排闪一下');
+  assert.match(bodies('.xl-form').join(), /transition: border-color \.16s \.15s, box-shadow \.16s \.15s/, '点别的按钮会借走焦点，蓝圈等一等再褪');
+  assert.match(bodies('.xl-form:focus-within').join(), /transition: none/, '换对话会换一个新的输入框，蓝圈要当场就在');
+});
+
+test('侧栏和文件面板滑着进出，半路能折回', () => {
+  const move = +bodies('.xl-chat').join().match(/--xl-move: \.(\d+)s/)[1] * 10;
+  const kept = +read('components/XiaolanTransitions.tsx').match(/still\(\) \? 0 : (\d+)/)[1];
+  assert.ok(kept >= move && kept < move + 60, `收起的面板留了 ${kept} 毫秒，滑动要 ${move} 毫秒：少了会滑到一半消失，多了会挡着`);
+  for (const [selector, body] of sheets.flatMap(rules)) if (/\.(xl-sidebar|xl-scrim|xlf-pane)$/.test(selector))
+    assert.doesNotMatch(body, /(?<![\w-])animation:/, `「${selector}」用了关键帧动画，连按两次会从头再播。改用 transition 加 @starting-style`);
+});

@@ -6,6 +6,7 @@ import type { HistoryItem } from '../lib/xiaolan';
 import type { useXiaolan } from '../lib/useXiaolan';
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
+import { Waiting } from './XiaolanTransitions';
 
 type Api = ReturnType<typeof useXiaolan>;
 type Edit = { action: 'title' | 'delete'; item: HistoryItem };
@@ -151,6 +152,9 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
     : archived ? [['已归档', rows.filter(h => h.archived)]]
     : [['置顶', rows.filter(h => h.pinned && !h.archived)], ['最近对话', rows.filter(h => !h.pinned && !h.archived)]];
   const empty = groups.every(([, items]) => !items.length);
+  const unknown = chat.pending === 'unknown' && !history.length;
+  const nothing = normalized ? '没有匹配的对话' : unknown ? api.lost ? '暂时读不到历史对话' : '正在读取历史对话…' :
+    archived ? '还没有归档' : '还没有历史对话';
   return <aside className="xl-sidebar" aria-label="历史对话" onKeyDown={e => {
     if (e.key !== 'Escape' || e.nativeEvent.isComposing || !searching) return;
     e.preventDefault(); e.stopPropagation(); exitSearch();
@@ -182,7 +186,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
           ? <Command.Item className="xl-command-topic" value="retry" onSelect={() => { setRetry(n => n + 1); field.current?.focus(); }}>
               <ChatIcon name="retry" size={16}/>重新搜索
             </Command.Item>
-          : <Command.Empty>{normalized ? '没有匹配的对话' : archived ? '还没有归档' : '还没有历史对话'}</Command.Empty>)}
+          : <Command.Empty>{nothing}</Command.Empty>)}
         {!loading && !empty && groups.map(([title, list]) => list.length > 0 && <Command.Group key={title} heading={title}>
           {list.map(item => <Command.Item key={item.id} value={item.id} keywords={[item.title]} disabled={disabled}
             className={'xl-command-topic' + (chat?.sessionId === item.id ? ' is-current' : '')}
@@ -197,8 +201,10 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
         </Command.Group>)}
       </Command.List>
     </Command> : <div className="xl-history">
-      {empty
-        ? <div className="xl-empty-history" role="status">{archived ? '还没有归档' : '还没有历史对话'}</div>
+      {unknown && !api.lost
+        ? <section><h3>最近对话</h3><Waiting label={nothing} lines={7}/></section>
+        : empty
+        ? <div className="xl-empty-history" role="status">{nothing}</div>
         : groups.map(([title, list]) => list.length > 0 && <section key={title}>
             <h3>{title}</h3>
             {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id}>

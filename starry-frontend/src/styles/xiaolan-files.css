@@ -9,11 +9,14 @@
   background: var(--xl-bg);
   color: var(--xl-ink);
   container: xl-files / inline-size;
-  animation: xlf-appear 150ms ease-out;
+  transition: margin-right var(--xl-move), transform var(--xl-move), opacity var(--xl-move);
 }
-@keyframes xlf-appear { from { opacity: 0; transform: translateX(6px); } }
-.xlf-pane.is-wide { position: absolute; inset: 0; z-index: 12; border: 0; }
-.xl-chat:has(> .xlf-pane.is-wide) > .xl-main { visibility: hidden; }
+/* It slides at its final width, so the page being previewed is laid out once. */
+.is-leaving > .xlf-pane { margin-right: calc(-1 * var(--xlf-width)); }
+@starting-style { .xlf-pane { margin-right: calc(-1 * var(--xlf-width)); } }
+.xlf-pane.is-wide { position: absolute; inset: 0; z-index: 12; border: 0; margin-right: 0; }
+.is-leaving > .xlf-pane.is-wide { margin-right: 0; opacity: 0; }
+.xl-chat:has(> .xl-linger:not(.is-leaving) > .xlf-pane.is-wide) > .xl-main { visibility: hidden; }
 .xlf-pane .xl-tool, .xlf-pane .xl-action { flex: none; text-decoration: none; }
 .xlf-handle {
   position: absolute;
@@ -190,7 +193,9 @@
 .xlf-table :is(th,td) { white-space: pre-wrap; min-width: 72px; max-width: 320px; padding: 9px 12px; overflow-wrap: anywhere; text-align: left; border-bottom: 1px solid var(--xl-line); }
 .xlf-table th { position: sticky; top: -18px; background: var(--xl-soft); font-weight: 550; }
 @container xl-chat (max-width: 900px) {
-  .xlf-pane { position: absolute; inset: 0; z-index: 12; border: 0; }
+  .xl-linger > .xlf-pane { position: absolute; inset: 0; z-index: 12; border: 0; margin-right: 0; }
+  .is-leaving > .xlf-pane { transform: translateX(100%); }
+  @starting-style { .xlf-pane { transform: translateX(100%); } }
   .xlf-pane .xlf-expand, .xlf-handle { display: none; }
 }
 @container xl-files (max-width: 385px) {
@@ -198,7 +203,4 @@
   .xlf-tabs > button:not(.xl-tool) { padding-inline: 7px; }
   .xlf-list { padding-inline: 6px; }
   .xlf-tabs > .xlf-latest { display: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .xlf-pane { animation: none; }
 }

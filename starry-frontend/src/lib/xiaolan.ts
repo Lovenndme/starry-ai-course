@@ -42,6 +42,8 @@ export interface Message {
   durationMs?: number;
   runtime?: { model: string; effort?: string; sandbox: string; reviewer: string; rerouted?: boolean; plan?: boolean };
   additions?: { id: string; text: string }[];
+  /** Sent from this window, not confirmed by the gateway yet. */
+  pending?: boolean;
 }
 
 export interface Chat {
@@ -58,6 +60,8 @@ export interface Chat {
   pinned?: number;
   archived?: number;
   queue?: Queued[];
+  /** The gateway has not answered: an earlier copy, a chat being made, one whose content is unknown, or a setting being saved. */
+  pending?: 'copy' | 'new' | 'unknown' | 'saving';
 }
 
 export interface Approval {
@@ -105,7 +109,8 @@ export type ChatEvent =
 const configured = import.meta.env.VITE_XIAOLAN_API_URL?.trim().replace(/\/$/, '');
 const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const origin = configured || (local ? 'http://' + location.hostname + ':4181' : '');
-export const mediaUrl = (file: Media) => origin + file.url;
+// A message still on its way shows the picture the browser already has.
+export const mediaUrl = (file: Media) => file.url.startsWith('/') ? origin + file.url : file.url;
 export const requestId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), b => b.toString(16).padStart(2, '0')).join('');
 
 export class ChatError extends Error {
@@ -130,8 +135,10 @@ async function post(route: string, data: unknown, signal?: AbortSignal) {
   return result;
 }
 
-export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode, profile?: Profile): Promise<Session> {
-  const response = await post('sessions', { sessionId, new: fresh, permission, profile });
+export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode, profile?: Profile,
+  signal?: AbortSignal): Promise<Session> {
+  const response = await post('sessions', { sessionId, new: fresh, permission, profile },
+    signal && AbortSignal.any([signal, AbortSignal.timeout(15000)]));
   const session = await response.json().catch(() => null);
   if (!session?.sessionId) throw new ChatError('首页小蓝服务尚未连接。');
   return session;

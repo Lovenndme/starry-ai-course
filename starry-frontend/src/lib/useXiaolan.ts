@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ChatError, approve, changeQueue, findSessions, interrupt, openSession, receiveTurn, removeSession, requestId, reviseSession, steerTurn,
   type Change, type Chat, type ChatEvent, type HistoryItem, type ModelChoice, type PermissionMode, type Profile, type Progress, type Turn, type Upload,
 } from './xiaolan';
+import { addSent, dropSent, moveDraft, settle, standIn, type Drafts } from './xiaolanPending';
 
 function updateProgress(previous: Progress[] = [], item: Progress) {
   const index = typeof item !== 'string' && item.id
@@ -22,24 +23,39 @@ function failure(e: unknown) {
   return e instanceof ChatError ? e.message : '暂时没有连接到小蓝，请重新连接。';
 }
 
-export function useXiaolan() {
-  const [chat, setChat] = useState<Chat>();
-  const [history, setHistory] = useState<HistoryItem[]>([]);
-  const [video, setVideo] = useState(false);
-  const [models, setModels] = useState<ModelChoice[]>([]);
+// Outlives the window. Reopening it, or going back to a chat, shows the last copy while the gateway answers.
+const seen = {
+  shown: { sessionId: '', title: '', messages: [], pending: 'unknown' } as Chat,
+  chats: new Map<string, Chat>(), history: [] as HistoryItem[], video: false, models: [] as ModelChoice[],
+};
+
+export function useXiaolan(drafts: Drafts) {
+  const [chat, setChat] = useState(() => standIn(seen.shown, remember(), false, seen));
+  /** Counts chats picked in this window. A new chat keeps its number when it gets its id. */
+  const [visit, setVisit] = useState(0);
+  const [history, setHistory] = useState(seen.history);
+  const [video, setVideo] = useState(seen.video);
+  const [models, setModels] = useState(seen.models);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [connecting, setConnecting] = useState(true);
   // One stream can carry multiple queued turns. A delayed interrupt response
   // for the previous turn must not disable the new turn's Stop control.
   const [stoppingId, setStoppingId] = useState<string>();
   const stopping = !!stoppingId && stoppingId === chat?.requestId;
   const [steering, setSteering] = useState(false);
   const [lost, setLost] = useState(false);
+  const connecting = !!chat.pending && !lost;
   const approval = chat?.approvals?.[0];
   const connection = useRef<AbortController | null>(null);
   const locked = useRef(false);
   const queuing = useRef(false);
+  useLayoutEffect(() => {
+    Object.assign(seen, { shown: chat, history, video, models });
+    if (chat.pending) return;
+    seen.chats.delete(chat.sessionId);
+    seen.chats.set(chat.sessionId, chat);
+    if (seen.chats.size > 12) seen.chats.delete(seen.chats.keys().next().value!);
+  }, [chat, history, video, models]);
   const watchingOther = history.some(row => row.running && row.id !== chat?.sessionId);
   useEffect(() => {
     if (!watchingOther) return;
@@ -61,9 +77,8 @@ export function useXiaolan() {
     };
   }, [watchingOther, chat?.sessionId]);
 
-  const stream = useCallback(async (turn: Turn, controller: AbortController, watch: boolean, accepted?: () => void) => {
+  const stream = useCallback(async (turn: Turn, controller: AbortController, watch: boolean) => {
     const { signal } = controller;
-    let acknowledged = watch;
     let buffered = '';
     let preview = '';
     let proposal = '';
@@ -91,9 +106,8 @@ export function useXiaolan() {
         buffered = '';
         preview = '';
         proposal = '';
-        if (!acknowledged) accepted?.();
-        acknowledged = true;
         const item = event.data;
+        settle(drafts, item);
         setChat(item);
         setHistory(items => [{ id: item.sessionId, title: item.title, updated: Date.now(), running: Number(!!item.requestId),
           pinned: item.pinned, archived: item.archived },
@@ -139,6 +153,11 @@ export function useXiaolan() {
     } catch (e) {
       if (signal.aborted) return;
       if (e instanceof ChatError && e.status && e.status < 500) {
+        if (!watch) {
+          // Turned down before it began. The text goes back into the composer.
+          settle(drafts, { sessionId: turn.sessionId, messages: [] });
+          setChat(dropSent);
+        }
         setError(e.message);
         if (e.status === 404 || e.status === 409) setLost(true);
         return;
@@ -149,7 +168,10 @@ export function useXiaolan() {
       try {
         await receiveTurn({ requestId: turn.requestId, sessionId: turn.sessionId }, true, signal, update);
       } catch {
-        if (!signal.aborted) { setError(failure(e)); setLost(true); }
+        if (signal.aborted) return;
+        setChat(c => ({ ...c, status: '连接已断开' }));
+        setError(failure(e));
+        setLost(true);
       }
     } finally {
       window.clearTimeout(timer);
@@ -160,13 +182,18 @@ export function useXiaolan() {
         locked.current = false;
       }
     }
-  }, []);
+  }, [drafts]);
 
   const select = useCallback(async (id?: string, fresh = false, permission?: PermissionMode, profile?: Profile) => {
     connection.current?.abort();
     const controller = new AbortController();
+    const { signal } = controller;
     connection.current = controller;
-    setConnecting(true);
+    const { shown } = seen;
+    const next = standIn(shown, id, fresh, seen);
+    const changed = fresh ? undefined : permission ? { permission } : profile && { profile };
+    if (fresh || next.sessionId !== shown.sessionId) setVisit(n => n + 1);
+    setChat(changed ? { ...next, ...changed, pending: 'saving' } : next);
     setError('');
     setLost(false);
     setBusy(false);
@@ -175,13 +202,17 @@ export function useXiaolan() {
     locked.current = true;
     try {
       let session;
-      try { session = await openSession(id, fresh, permission, profile); }
+      // Give up on a chat nobody waits for any more, but never on a changed setting.
+      try { session = await openSession(id, fresh, permission, profile, changed ? undefined : signal); }
       catch (e) {
         if (!(e instanceof ChatError) || e.status !== 404 || !id) throw e;
-        session = await openSession();
+        seen.chats.delete(id);
+        session = await openSession(undefined, false, undefined, undefined, signal);
       }
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
       remember(session.sessionId);
+      moveDraft(drafts, next.sessionId, session.sessionId);
+      settle(drafts, session);
       setChat(session);
       setHistory(session.history);
       setVideo(session.video);
@@ -190,14 +221,13 @@ export function useXiaolan() {
         void stream({ requestId: session.requestId, sessionId: session.sessionId }, controller, true);
       } else locked.current = false;
     } catch (e) {
-      if (controller.signal.aborted) return;
+      if (signal.aborted) return;
+      if (changed) setChat(next);
       setError(failure(e));
       setLost(true);
       locked.current = false;
-    } finally {
-      if (!controller.signal.aborted) setConnecting(false);
     }
-  }, [stream]);
+  }, [stream, drafts]);
 
   useEffect(() => {
     // Schedule after StrictMode's mount check, avoiding a second empty conversation.
@@ -208,7 +238,8 @@ export function useXiaolan() {
     };
   }, [select]);
 
-  function send(text: string, files: Upload[] = [], accepted?: () => void, plan = false, continueDraft?: string) {
+  /** Shows the message at once and returns its id, or nothing if it cannot be sent now. */
+  function send(text: string, files: Upload[] = [], plan = false, continueDraft?: string) {
     if (locked.current || !chat || lost || (!text.trim() && !files.length)) return;
     if (chat.archived) { setError('请先恢复这段对话。'); return; }
     if (chat.queue?.length) { setError('请先继续或移除暂停的排队消息。'); return; }
@@ -219,8 +250,11 @@ export function useXiaolan() {
     const attachments = files.map(file => file.mediaName ? { mediaName: file.mediaName }
       : file.document ? { dataUrl: file.dataUrl, filename: file.name }
         : { dataUrl: file.dataUrl, imageName: file.name });
-    void stream({ sessionId: chat.sessionId, requestId: requestId(), text: text.trim(), attachments, plan, continueDraft,
-      profile: chat.profile, permission: chat.permission }, ctrl, false, accepted);
+    const id = requestId();
+    setChat(c => addSent(c, id, text.trim(), files));
+    void stream({ sessionId: chat.sessionId, requestId: id, text: text.trim(), attachments, plan, continueDraft,
+      profile: chat.profile, permission: chat.permission }, ctrl, false);
+    return id;
   }
   function resumeQueue() {
     const item = chat?.queue?.[0];
@@ -303,12 +337,13 @@ export function useXiaolan() {
   async function remove(id: string) {
     try {
       await removeSession(id);
+      seen.chats.delete(id);
+      setHistory(rows => rows.filter(h => h.id !== id));
       if (chat?.sessionId === id) await select();
-      else setHistory(rows => rows.filter(h => h.id !== id));
       return true;
     } catch (e) { setError(failure(e)); return false; }
   }
 
-  return { chat, history, video, models, error, setError, busy, connecting, stopping, steering, lost, approval,
+  return { chat, visit, history, video, models, error, setError, busy, connecting, stopping, steering, lost, approval,
     decideApproval, select, send, stop, steer, remove, queue, unqueue, resumeQueue, organize, search: findSessions };
 }
