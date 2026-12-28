@@ -233,6 +233,9 @@ async function execute(active, agent, chats, pending) {
   const started = reply.startedAt || Date.now();
   const timeout = setTimeout(() => controller.abort(Error('timeout')), MAX_TURN_MS);
   const broadcast = (type, data) => sendToListeners(active, type, data);
+  // Only the App Server can acknowledge a blocking answer. Card dismissal
+  // happens earlier and also happens on decline, expiry and cancellation.
+  const answers = new Map();
   let lastFlush = Date.now();
   const emit = (type, value) => {
     if (controller.signal.aborted) return;
@@ -264,6 +267,7 @@ async function execute(active, agent, chats, pending) {
       if (items.length > 256) items.shift();
       if (Date.now() - lastFlush > 3000) { chats.put(chat); lastFlush = Date.now(); }
     } else if (type === 'resolved') {
+      if (answers.get(value) === 'submitted') answers.set(value, 'resolved');
       for (const item of active.approvals.values()) if (item.requestId === value) item.finish('decline');
       return;
     }
@@ -293,7 +297,14 @@ async function execute(active, agent, chats, pending) {
         active.nativeTurn = { provider, turnId, parentTurnId };
         chats.put(chat);
       },
-      onApproval: request => waitForDecision(active, request, broadcast),
+      async onApproval(request) {
+        const choice = await waitForDecision(active, request, broadcast);
+        if (request.kind === 'item/tool/requestUserInput') {
+          const submitted = request.requestId != null && choice?.decision === 'accept' && choice.answers?.length;
+          answers.set(request.requestId, submitted ? 'submitted' : 'skipped');
+        }
+        return choice;
+      },
       load: file => chats.load(chat.id, file),
       save,
     });
@@ -305,13 +316,24 @@ async function execute(active, agent, chats, pending) {
     collect = null;
     if (await finishFiles(save, controller.signal, linked)) reply.note = '部分文件未附上，请检查工作区。';
     controller.signal.throwIfAborted();
-    if (!reply.text.trim() && !reply.proposal?.trim() && !reply.media.length && !reply.questions?.length) throw Error('empty');
-    reply.status = 'completed';
+    const empty = !reply.text.trim() && !reply.proposal?.trim() && !reply.media.length && !reply.questions?.length;
+    const answered = answers.size && !active.approvals.size && [...answers.values()].every(state => state === 'resolved');
+    if (empty && !answered) throw Error('empty');
+    let confirmed;
     if (active.nativeTurn) {
       // Retain the recovery text if Codex hasn't finished indexing the turn.
       // Never replay an already completed model request on a read failure.
-      try { await agent.confirmTurn(chat, active.nativeTurn); } catch { /* keep the recovery copy */ }
+      try { confirmed = await agent.confirmTurn(chat, active.nativeTurn, { recoverFinal: empty, signal: controller.signal }); }
+      catch { /* keep the recovery copy */ }
+      controller.signal.throwIfAborted();
     }
+    if (empty && !reply.text.trim()) {
+      // Asking the question can itself be the entire task. A receipt is UI
+      // metadata, never assistant prose or a substitute for failed work.
+      if (!confirmed || reply.note || reply.progress?.some(item => item.failed || item.running)) throw Error('empty');
+      reply.note = '已提交答案';
+    }
+    reply.status = 'completed';
   } catch (error) {
     // A provider failure can race an in-flight image request or FFmpeg export.
     if (!controller.signal.aborted) controller.abort(error);

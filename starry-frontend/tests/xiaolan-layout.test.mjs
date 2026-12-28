@@ -121,20 +121,42 @@ test('一眨眼就过去的等待和失焦，不闪', () => {
 });
 
 test('鼠标放到「批准」上，字还看得见', () => {
-  const [, body = ''] = rules('xiaolan.css').find(([selector]) => selector === '.xl-chat .xl-approval button:is(.is-accept, [aria-pressed=true])') || [];
+  const body = bodies('.xl-chat .xl-approval button.is-accept').join();
   assert.match(body, /color: var\(--xl-bg\); background: var\(--xl-ink\)/, '选择器写短了会输给 .xl-chat button:not(:disabled):hover，鼠标一放上去，字就和底色一样黑');
 });
 
-test('原生用户提问有独立的回答卡片，选项和焦点行为接近 Codex', () => {
+test('原生提问直接显示题干，MCP 仍保留来源，等待状态不会被工具标题盖住', () => {
   const controls = read('components/XiaolanControls.tsx');
-  const css = read('styles/xiaolan.css');
   assert.match(controls, /data-request-kind=\{questionMode \? 'user-question' : 'approval'\}/);
-  assert.match(controls, /小蓝收到后会继续当前任务/);
+  assert.match(controls, /item\.kind === 'item\/tool\/requestUserInput'/);
+  assert.match(controls, /!nativeQuestion && item\.detail/);
+  assert.match(controls, /<legend>[^]*?foxFaceUrl[^]*?q\.label[^]*?<\/legend>/);
+  assert.match(controls, /specificStatus = [^\n]*等待你回答\|等待你确认/);
+  assert.match(controls, /toolRunning && !speaking && !specificStatus/);
+});
+
+test('阻塞和异步选项一行一个，长题组只滚动问题区，操作在下方', () => {
+  for (const selector of ['.xl-question', '.xl-approval[data-request-kind=user-question]']) {
+    const style = bodies(selector).join();
+    assert.match(style, /display: grid/);
+    assert.match(style, /grid-template-columns: minmax\(0, 1fr\);/);
+  }
+  assert.match(bodies('.xl-approval[data-request-kind=user-question]').join(), /grid-template-rows: minmax\(0, 1fr\) auto/);
+  assert.match(bodies('.xl-approval[data-request-kind=user-question] .xl-approval-main').join(), /overflow: auto/);
+  assert.match(bodies('.xl-question-option:has(:focus-visible)').join(), /outline:/);
+  assert.match(bodies('.xl-question input[type=text]').join(), /min-width: 0/, '自填框不能挤出窄屏');
+  assert.match(read('components/XiaolanControls.tsx'), /questions\.length > 1 && <span className="xl-question-count"/);
+});
+
+test('同题用原生单选键盘导航，选项不写进自填框，跳过不发送草稿', () => {
+  const controls = read('components/XiaolanControls.tsx');
   assert.match(controls, /firstInput\.current\?\.focus/);
-  assert.match(controls, /aria-pressed=\{answers\[index\] === option\}/);
-  assert.match(controls, /提交回答/);
-  assert.match(css, /\.xl-approval-head img/);
-  assert.match(css, /\.xl-question legend/);
+  assert.match(controls, /document\.activeElement !== document\.body/, '用户已移到其他控件时，关闭卡片不能抢焦点');
+  assert.match(controls, /type="radio" name=\{[^}]*index\}[^>]*checked=\{response === i\}/);
+  assert.match(controls, /value=\{typeof response === 'string' \? response : ''\}/);
+  assert.match(controls, /q\.required && !answers\[i\]\?\.trim\(\)/);
+  assert.match(controls, /choice === 'accept' \? answers : undefined/);
+  assert.match(controls, /disabled=\{sending \|\| incomplete\}[^]*?提交回答/);
 });
 
 test('圆角、字号、字重、影子都从一套规格里挑', () => {

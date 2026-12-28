@@ -55,6 +55,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
 }) {
   const api = useXiaolan(drafts);
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
+  const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
   const [expanded, setExpanded] = useState(false);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 960);
   const [sidebar, setSidebar] = useState(() => window.innerWidth >= 960);
@@ -395,8 +396,8 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                 </article>
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
               : <article key={'to ' + messages[i - 1]?.id} className="xl-reply" aria-label="小蓝的回复">
-                  <ExecutionDetails message={m} onPreview={inspect} liveTitle={m === tail ? chat?.liveTitle : undefined}
-                    status={stopping ? '正在停止' : approval ? '等待你确认' : chat?.status ||
+                  <ExecutionDetails message={m} onPreview={inspect} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
+                    status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={inspect}/>}
                   {m.proposal && <section className="xl-proposal" aria-label="计划">

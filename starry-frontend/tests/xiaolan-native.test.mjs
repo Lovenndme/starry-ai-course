@@ -105,3 +105,76 @@ test('按轮和用户消息 ID 读取原生正文，忽略其他会话、私有�
   turn.items[0].clientId = 'wrong';
   await assert.rejects(agent.hydrate(chat), /thread_unavailable/);
 });
+
+test('提问回执只允许恢复同一条已完成的公开最终正文', async t => {
+  const user = question(1);
+  const input = { type: 'userMessage', clientId: user.id, content: [{ type: 'text', text: user.text }] };
+  const final = { type: 'agentMessage', phase: 'final_answer', text: '正式答复' };
+  const token = { provider: 'deepseek', turnId: 'now' };
+  let turn;
+  const agent = new HomeAgent({ deepseek: {} }, {
+    close() {}, async *savedTurns(id, limit) {
+      assert.equal(id, 'current-thread');
+      assert.equal(limit, 1);
+      yield turn;
+    },
+  });
+  t.after(() => agent.close());
+  for (const [item, changes, expected] of [
+    [final, { id: 'other' }],
+    [final, { status: 'failed' }],
+    [final, { status: 'inProgress' }],
+    [final, { items: [{ ...input, content: [{ type: 'text', text: '另一条问题' }] }, final] }],
+    [{ ...final, phase: null }],
+    [{ ...final, text: '【进度：整理选项】\n下一步再写。' }],
+    [{ ...final, questions: [{ title: '继续吗？' }] }],
+    [{ ...final, text: 'a'.repeat(100001) }],
+    [{ ...final, delivery: 'async' }, {}, ''],
+    [{ ...final, phase: 'commentary' }, {}, ''],
+    [{ type: 'reasoning', text: 'private' }, {}, ''],
+    [final, {}, '正式答复'],
+  ]) {
+    const reply = { ...answer(1), text: '' };
+    const ref = { id: 'current-thread', turns: {} };
+    const chat = { native: { deepseek: ref }, messages: [user, reply] };
+    turn = { id: 'now', status: 'completed', items: [input, item], ...changes };
+    const matched = await agent.confirmTurn(chat, token, { recoverFinal: true });
+    assert.equal(!!matched, expected !== undefined);
+    assert.equal(reply.text, expected || '');
+    assert.deepEqual(ref.turns, expected === undefined ? {} : { q1: 'now' });
+  }
+});
+
+test('提问历史复查可中断且有时限，迟到的答复不修改会话', { timeout: 5000 }, async t => {
+  for (const mode of ['before', 'during', 'timeout']) {
+    const user = question(1), reply = { ...answer(1), text: '' };
+    const ref = { id: 'current-thread', turns: {} };
+    const chat = { native: { openai: ref }, messages: [user, reply] };
+    const controller = new AbortController(), late = Promise.withResolvers();
+    let reads = 0;
+    const agent = new HomeAgent({}, {
+      close() {}, async *savedTurns() {
+        if (++reads === 1) {
+          if (mode === 'before') controller.abort();
+          return;
+        }
+        if (mode === 'during') controller.abort();
+        await late.promise;
+        yield { id: 'now', status: 'completed', items: [
+          { type: 'userMessage', clientId: user.id, content: [{ type: 'text', text: user.text }] },
+          { type: 'agentMessage', phase: 'final_answer', text: '迟到的答复' },
+        ] };
+      },
+    });
+    t.after(() => agent.close());
+    const read = agent.confirmTurn(chat, { provider: 'openai', turnId: 'now' },
+      { recoverFinal: true, signal: controller.signal });
+    if (mode === 'timeout') assert.equal(await read, undefined);
+    else await assert.rejects(read, { name: 'AbortError' });
+    late.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(reads, mode === 'before' ? 1 : 2);
+    assert.equal(reply.text, '');
+    assert.deepEqual(ref.turns, {});
+  }
+});

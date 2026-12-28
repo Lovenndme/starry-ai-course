@@ -115,45 +115,70 @@ export function ApprovalBar({ item, decide }: {
 }) {
   const [sending, setSending] = useState(false);
   const questions = item.questions || [];
-  const [answers, setAnswers] = useState<string[]>(() => questions.map(() => ''));
+  // A choice is an index, even when its label matches something the user could type.
+  const [responses, setResponses] = useState<(number | string)[]>(() => questions.map(() => ''));
+  const answers = questions.map((q, index) => {
+    const response = responses[index];
+    return typeof response === 'number' ? String(q.options?.[response] ?? '') : response ?? '';
+  });
+  const incomplete = questions.some((q, i) => q.required && !answers[i]?.trim());
   const firstInput = useRef<HTMLInputElement>(null);
   const titleId = useId();
   const questionMode = questions.length > 0;
+  const nativeQuestion = questionMode && item.kind === 'item/tool/requestUserInput';
   useEffect(() => {
-    if (questionMode) firstInput.current?.focus({ preventScroll: true });
+    if (!questionMode) return;
+    const previous = document.activeElement;
+    const composer = firstInput.current?.closest('.xl-footer')?.querySelector('textarea');
+    firstInput.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement !== document.body) return;
+      const target = previous instanceof HTMLElement && previous.isConnected && previous !== document.body ? previous : composer;
+      target?.focus({ preventScroll: true });
+    };
   }, [item.approvalId, questionMode]);
   async function choose(choice: 'accept' | 'decline') {
-    if (sending) return;
+    if (sending || (choice === 'accept' && incomplete)) return;
     setSending(true);
-    try { await decide(choice, questions.length ? answers : undefined); }
+    try { await decide(choice, questionMode && choice === 'accept' ? answers : undefined); }
     finally { setSending(false); }
   }
-  return <form className="xl-approval" aria-label="待处理请求" aria-labelledby={titleId} aria-busy={sending}
+  return <form className="xl-approval" aria-label={questionMode ? '需要你的回答' : '待处理请求'}
+    aria-labelledby={questionMode ? undefined : titleId} aria-busy={sending}
     data-request-kind={questionMode ? 'user-question' : 'approval'}
     onSubmit={e => { e.preventDefault(); void choose('accept'); }}>
     <div className="xl-approval-main">
-      <div className="xl-approval-head">
-        {questionMode && <img src={foxFaceUrl} alt="" aria-hidden="true"/>}
-        <div>
-          <strong id={titleId}>{questionMode ? '需要你的回答' : '允许小蓝执行这项操作吗？'}</strong>
-          {questionMode && <small>小蓝收到后会继续当前任务</small>}
-        </div>
-      </div>
-      {questionMode ? <p className="xl-approval-detail">{item.detail}</p> : <pre>{item.detail}</pre>}
+      {!questionMode && <>
+        <strong id={titleId}>允许小蓝执行这项操作吗？</strong>
+        <pre>{item.detail}</pre>
+      </>}
+      {questionMode && !nativeQuestion && item.detail && <p className="xl-approval-detail">{item.detail}</p>}
       {questions.map((q, index) => {
-        const set = (text: string) => setAnswers(prev => prev.map((v, i) => index === i ? text : v));
-        return <fieldset key={index} className="xl-question">
-          <legend>{q.label}{q.required && <span className="xl-question-required">必填</span>}</legend>
-          {q.options?.map(option => <button key={option} type="button" aria-pressed={answers[index] === option}
-            onClick={() => set(option)}>{answers[index] === option && <Icon name="tick"/>}{option}</button>)}
-          {(q.free || !q.options?.length) && <input aria-label={q.label} maxLength={4000} value={answers[index]}
-            ref={index === 0 ? firstInput : undefined} placeholder="输入你的回答" onChange={e => set(e.target.value)}/>}
+        const response = responses[index];
+        const set = (value: number | string) => setResponses(prev => prev.map((v, i) => index === i ? value : v));
+        return <fieldset key={index} className="xl-question" disabled={sending}>
+          <legend>
+            {index === 0 && <img src={foxFaceUrl} alt=""/>}
+            <span>{q.label}{q.required && <span className="xl-question-required">必填</span>}</span>
+          </legend>
+          {q.options?.map((option, i) => <label key={i} className="xl-question-option">
+            <input type="radio" name={titleId + '-' + index} value={option} checked={response === i}
+              ref={index === 0 && i === 0 ? firstInput : undefined} onChange={() => set(i)}/>
+            <span>{option}</span>
+          </label>)}
+          {(q.free || !q.options?.length) && <input type="text" aria-label={q.options?.length ? q.label + '，其他回答' : q.label}
+            maxLength={4000} value={typeof response === 'string' ? response : ''}
+            ref={index === 0 && !q.options?.length ? firstInput : undefined}
+            placeholder={q.options?.length ? '输入其他回答' : '输入你的回答'} onChange={e => set(e.target.value)}/>}
         </fieldset>;
       })}
     </div>
     <div className="xl-decision">
+      {questions.length > 1 && <span className="xl-question-count" role="status">
+        已答 {answers.filter(answer => answer.trim()).length} / {questions.length}
+      </span>}
       <button type="button" disabled={sending} onClick={() => void choose('decline')}>{questionMode ? '跳过' : '拒绝'}</button>
-      <button type="submit" className="is-accept" disabled={sending || questions.some((q,i) => q.required && !answers[i]?.trim())}>
+      <button type="submit" className="is-accept" disabled={sending || incomplete}>
         {sending ? '提交中…' : questionMode ? '提交回答' : '批准'}
       </button>
     </div>
@@ -209,7 +234,7 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   // A stripped progress preview can arrive long before a tool's arguments.
   // Show the model caption under that preview for the whole interval.
   const speaking = !!(message.text || message.proposal || (message.preview && !liveTitle));
-  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|额度不足|导出/.test(status);
+  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|等待你回答|等待你确认|额度不足|导出/.test(status);
   const waiting = live && !speaking && !toolRunning && (!status || /^(?:等待.*回复|正在处理|正在思考)$/.test(status));
   const heading = waiting && (liveTitle || (status === '正在思考' ? status : ''));
   const last = progress.at(-1);

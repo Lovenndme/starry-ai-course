@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { CodexClient } from './codex.mjs';
 import { LocalLogin, loginRejected, loginRevision } from './local-login.mjs';
 import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
-import { displayCommand, planSteps, usageSummary } from './activity.mjs';
+import { displayCommand, planSteps, splitDeepSeekProgress, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
 import { createCommandFailureGuard } from './failure-guard.mjs';
 import { outputTool, outputWriter, workspaceFor } from './workspace.mjs';
@@ -224,24 +225,52 @@ export class HomeAgent {
     return this.clientFor(permission || 'ask', provider);
   }
 
-  async confirmTurn(chat, { provider, turnId, parentTurnId }) {
+  async confirmTurn(chat, { provider, turnId, parentTurnId }, { recoverFinal = false, signal } = {}) {
     const ref = chat.native[provider];
     const client = this.historyClient(provider, chat.permission);
     const [question, answer] = chat.messages.slice(-2);
-    let continuation;
-    for await (const turn of client.savedTurns(ref.id, parentTurnId ? 2 : 1)) {
-      if (parentTurnId && !continuation) {
-        if (turn.id !== turnId) return;
-        continuation = turn;
-        continue;
+    const lookup = async () => {
+      let continuation;
+      for await (const turn of client.savedTurns(ref.id, parentTurnId ? 2 : 1)) {
+        if (parentTurnId && !continuation) {
+          if (turn.id !== turnId) return;
+          continuation = turn;
+          continue;
+        }
+        if (turn.id !== (parentTurnId || turnId)) return;
+        return { turn, response: continuation || turn, pair: turnText(turn, question.id, continuation) };
       }
-      const pair = turn.id === (parentTurnId || turnId) && turnText(turn, question.id, continuation);
-      if (pair && pair[0] === question.text && pair[1] === answer.text) {
-        ref.turns[question.id] = turn.id;
-        if (continuation) (ref.continuations ??= {})[question.id] = turnId;
-      }
-      break;
+    };
+    const recover = recoverFinal && !answer.text.trim();
+    let match = await lookup();
+    // turn/completed can precede the native history projection. Recheck the
+    // latest page once, only for an acknowledged answer with no streamed body.
+    // Late reads must not be able to mutate the chat after cancellation.
+    if (recover && (!match || (match.response.status === 'inProgress' && !match.response.error &&
+        (match.pair?.[0] === question.text || !match.turn.items.some(item => item.type === 'userMessage'))))) {
+      await delay(120, undefined, { signal });
+      const timer = new AbortController();
+      const until = signal ? AbortSignal.any([signal, timer.signal]) : timer.signal;
+      try { match = await Promise.race([lookup(), delay(750, undefined, { signal: until })]); }
+      finally { timer.abort(); }
     }
+    signal?.throwIfAborted();
+    if (!match?.pair || match.pair[0] !== question.text) return;
+    const { turn, response, pair } = match;
+    if (recover) {
+      if (response.status !== 'completed' || response.error || pair[1].length > 100000) return;
+      // The native index may omit an empty final entirely. For nonempty
+      // recovery, never promote unphased text, questions or progress.
+      const finals = response.items.filter(item => item.type === 'agentMessage' &&
+        item.phase === 'final_answer' && item.delivery !== 'async');
+      if ((!finals.length && pair[1].trim()) || finals.some(item => typeof item.text !== 'string' ||
+          item.questions?.length || (provider === 'deepseek' && splitDeepSeekProgress(item.text).tagged))) return;
+      answer.text = pair[1];
+    }
+    if (pair[1] !== answer.text) return;
+    ref.turns[question.id] = turn.id;
+    if (parentTurnId) (ref.continuations ??= {})[question.id] = turnId;
+    return true;
   }
 
   async hydrate(chat) {

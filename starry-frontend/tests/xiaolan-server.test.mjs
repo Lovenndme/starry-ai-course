@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-server.mjs';
+import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
+import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
@@ -23,13 +25,13 @@ const parse = s => s.split('\n\n').filter(x => x.startsWith('event:')).map(x => 
   return { event: name.slice(7), data: JSON.parse(data.slice(6)) };
 });
 
-async function fixture(t, options = {}) {
+async function fixture(t, options = {}, nativeClient) {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-'));
   const cfg = { dir, model: 'gpt-test', mode: 'chatgpt', origins: [origin], ...options };
   let base, server, calls = 0;
   const first = Promise.withResolvers(), gate = Promise.withResolvers();
   const additions = [];
-  const agent = {
+  const agent = nativeClient ? new HomeAgent(cfg, nativeClient) : {
     client: { ready: async () => {} },
     close() {}, release() {},
     async steer(sessionId, messageId, text) { additions.push({ sessionId, messageId, text }); },
@@ -814,6 +816,96 @@ test('待回答问题可继续，空答案拒绝提交，中断时清理尚未�
   const result = parse(await next.text()).at(-1).data;
   assert.equal(result.messages.at(-1).status,'interrupted');
   assert.deepEqual(result.approvals, []);
+});
+
+test('原生提问按同轮提交回执收尾，恢复正文且不重放请求', { timeout: 20000 }, async t => {
+  const final = text => ({ type: 'agentMessage', phase: 'final_answer', text });
+  const previous = turn => [{ ...turn, id: 'old', items: [turn.items[0], final('其他回答')] }];
+  const indexing = turn => [{ ...turn, status: 'inProgress' }];
+  for (const sample of [
+    { name: '计划模式的历史没有 agentMessage', plan: true, receipt: true },
+    { name: '普通模式的历史保留空 final_answer', history: final(''), receipt: true },
+    { name: '流缺失时只恢复同轮的最终正文', history: final('原生答复'), text: '原生答复' },
+    { name: '已流式交付的正文不重复', live: final('流式答复'), history: final('流式答复'), text: '流式答复' },
+    { name: '索引初次为空，复查确认空答', first: () => [], reads: 2, history: final(''), receipt: true },
+    { name: '初次仍是上一轮，复查恢复本轮正文', first: previous, reads: 2,
+      history: final('本轮答复'), text: '本轮答复' },
+    { name: '本轮索引仍在写入，复查确认已完成', first: indexing, reads: 2, receipt: true },
+    { name: '两次均是上一轮，禁止串答', first: previous, second: previous, reads: 2 },
+    { name: '复查时读取失败，禁止当作空答成功', first: () => [], second: () => { throw Error('offline'); }, reads: 2 },
+    { name: '已有流式正文时不复查旧索引', first: previous, live: final('流式答复'), text: '流式答复' },
+    { name: '索引写入期间发现 clientId 不符，不复查', first: indexing, mismatch: true },
+    { name: '跳过提问', skip: true },
+    { name: '原生请求在用户提交前失效', expired: true },
+    { name: '无关请求的 resolved 不算回执', unrelated: true },
+    { name: '原生读取失败', unavailable: true },
+    { name: '用户消息标识不符', mismatch: true, history: final('其他回答') },
+    { name: '作答后仍有工具失败', live: { id: 'read', type: 'commandExecution',
+      command: 'exit 1', status: 'failed', exitCode: 1 } },
+    { name: '中断', status: 'interrupted' },
+    { name: '上游失败', status: 'failed' },
+  ]) await t.test(sample.name, async t => {
+    // Exercise the actual JSON-RPC, approval, SSE, persistence and hydration
+    // paths. Only the App Server process is replaced by protocol fixtures.
+    const client = new CodexClient({});
+    const threadId = id(), turnId = id(), started = Promise.withResolvers(), sent = Promise.withResolvers();
+    let runs = 0, reads = 0, turn;
+    client.child = { stdin: { end() {} }, exitCode: 0 };
+    client.ready = async () => {};
+    client.startThread = async () => threadId;
+    client.savedThreads = async () => [];
+    client.send = message => sent.resolve(message);
+    client.rpc = async (method, params) => {
+      if (method === 'thread/unsubscribe') return;
+      assert.equal(params.threadId, threadId);
+      if (method === 'thread/turns/list') {
+        reads++;
+        if (sample.unavailable) throw Error('offline');
+        if (reads === 1 && sample.first) return { data: sample.first(turn) };
+        if (reads === 2 && sample.second) return { data: sample.second(turn) };
+        return { data: [turn] };
+      }
+      assert.equal(method, 'turn/start');
+      runs++;
+      const user = { type: 'userMessage', content: params.input, clientId: sample.mismatch ? id() : params.clientUserMessageId };
+      turn = { id: turnId, status: sample.status || 'completed', items: [user, ...(sample.history ? [sample.history] : [])] };
+      started.resolve();
+      return { turn };
+    };
+    const api = (await fixture(t, {}, client)).client();
+    const { sessionId } = await api.open();
+    const job = { sessionId, requestId: id(), plan: sample.plan, text: '只提问，不输出普通文字' };
+    const stream = await api.request('turns', job);
+    await started.promise;
+    const notify = (method, params, id) => client.receive({ method, id, params: { threadId, turnId, ...params } });
+    notify('item/tool/requestUserInput', { questions: [{ id: 'color', question: '选什么颜色？' }] }, 0);
+    const { approvals } = await api.open({ sessionId });
+    assert.equal(approvals.length, 1);
+    const body = { sessionId, approvalId: approvals[0].approvalId, decision: sample.skip ? 'decline' : 'accept', answers: ['青蓝'] };
+    if (sample.expired) notify('serverRequest/resolved', { requestId: 0 });
+    assert.equal((await api.request('approve', body)).status, sample.expired ? 409 : 200);
+    const answers = sample.expired || sample.skip ? {} : { color: { answers: ['青蓝'] } };
+    assert.deepEqual(await sent.promise, { id: 0, result: { answers } });
+    if (!sample.expired) notify('serverRequest/resolved', { requestId: sample.unrelated ? 1 : 0 });
+    if (sample.live) notify('item/completed', { item: sample.live });
+    notify('turn/completed', { turn: { id: turn.id, status: turn.status } });
+    const events = parse(await stream.text());
+    assert.equal(events.at(-1).event, 'done');
+    assert.equal(events.filter(e => e.event === 'approvalClosed').length, 1);
+    assert.equal(reads, sample.reads ?? (sample.expired || sample.skip || sample.unrelated || sample.status ? 0 : 1));
+    const replay = (await api.turn(job)).at(-1).data;
+    for (const state of [events.at(-1).data, replay, await api.open({ sessionId })]) {
+      assert.deepEqual(state.approvals, []);
+      const reply = state.messages.at(-1);
+      assert.equal(reply.text, sample.text || '');
+      assert.equal(reply.status, sample.receipt || sample.text ? 'completed' : sample.status || 'failed');
+      if (sample.receipt) assert.equal(reply.note, '已提交答案');
+      else if (sample.text) assert.equal(reply.note, undefined);
+      else assert.doesNotMatch(reply.note, /已提交答案/);
+      assert.doesNotMatch(JSON.stringify(reply), /青蓝|其他回答/);
+    }
+    assert.equal(runs, 1);
+  });
 });
 
 test('网页上传文件、生成 HTML、预览隔离、中文下载、重读与跨会话校验', async t => {
