@@ -14,7 +14,7 @@ type SelectorProps = {
 const modes = [
   { id: 'ask', label: '请求批准', hint: '编辑工作区外的文件或联网时询问我' },
   { id: 'approve', label: '帮我批准', hint: '由 Codex 先审查，需要时再询问我' },
-  { id: 'full', label: '完全访问权限', hint: '可访问互联网和运行小蓝的电脑上的文件' },
+  { id: 'full', label: '完全访问', hint: '可访问互联网和运行小蓝的电脑上的文件' },
 ] as const;
 const effortNames: Record<string, string> = { low: '低', medium: '中', high: '高', xhigh: '极高', max: 'Max', ultra: 'Ultra' };
 const pretty = (model: string) => {
@@ -33,7 +33,7 @@ export function PermissionMenu({ value, disabled, onSelect, active, toggle }: Se
       aria-label={'权限模式，' + current.label} data-xl-tip={current.hint} aria-haspopup="menu" aria-expanded={open}
       disabled={disabled} onClick={() => toggle(open ? undefined : 'permission')}
       onKeyDown={e => { if (e.key.startsWith('Arrow')) { e.preventDefault(); toggle('permission'); } }}>
-      <ChatIcon name="shield" size={16}/><span>{current.label}</span><Icon name="down" size={13}/>
+      <span>{current.label}</span>
     </button>
     {open && <XiaolanMenu anchor={trigger} label="权限模式" close={() => toggle()} className="xl-mode-list">
       <div className="xl-menu-head">如何批准小蓝的操作？<a href="https://learn.chatgpt.com/docs/permission-modes" target="_blank" rel="noopener noreferrer">了解更多</a></div>

@@ -573,7 +573,6 @@
   .xl-ideas { display: grid; grid-template-columns: auto auto; column-gap: 16px; }
   .xl-ideas button { justify-content: flex-start; }
   .xl-ideas button:nth-child(odd):last-child { grid-column: 1/-1; justify-self: center; }
-  .xl-controls .xl-permission > span { display: none; }
   .xl-controls .xl-model { padding-inline: 4px; }
   .xl-controls .xl-send { margin-left: 3px; }
   .xl-file .xl-file-open { display: none; }
@@ -586,7 +585,6 @@
   .xl-content { width: calc(100cqw - 22px); }
   .xl-footer { width: 100%; padding-inline: 11px; }
   .xl-controls .xl-tool { width: 27px; }
-  .xl-controls .xl-permission svg:last-child { display: none; }
 }
 @media (max-width: 960px), (max-height: 600px) {
   .xl-top .xl-expand { display: none; }
