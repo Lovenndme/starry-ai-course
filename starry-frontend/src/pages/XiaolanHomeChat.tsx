@@ -14,6 +14,7 @@ import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } fro
 import { groupFiles, versionName } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { useXiaolan } from '../lib/useXiaolan';
+import type { News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
 
@@ -47,13 +48,15 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
   </figure>;
 }
 
+export { FileCover } from '../components/XiaolanCover';
 export type XiaolanDraft = Draft;
 const fullText = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)].join('\n');
 
-export default function XiaolanHomeChat({ onClose, drafts }: {
-  onClose: () => void; drafts: Map<string, XiaolanDraft>;
+export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
+  onClose: () => void; drafts: Map<string, XiaolanDraft>; /** The chat to open, otherwise the last one. */ first?: string;
+  /** Hears how the chat on screen is doing. */ tell: (chat?: News) => void;
 }) {
-  const api = useXiaolan(drafts);
+  const api = useXiaolan(drafts, first);
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
   const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
   const [expanded, setExpanded] = useState(false);
@@ -76,6 +79,9 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   const { sessionId, messages } = chat;
   const welcome = !messages.length && chat.pending !== 'unknown';
   const tail = messages.at(-1);
+  const state = approval ? approval.questions?.length ? 'answer' : 'approval'
+    : tail?.status === 'running' ? 'running' : tail?.status === 'completed' ? 'done' : tail?.status && 'unfinished';
+  useEffect(() => tell(state && { id: sessionId, title: chat.title, state, media: [] }), [tell, sessionId, chat.title, state]);
   // A work delivered once needs no number.
   const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);

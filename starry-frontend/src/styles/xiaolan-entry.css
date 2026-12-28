@@ -1,6 +1,7 @@
 /* 0%–100% is the available travel of the button's top-left corner. */
 .xl-track {
   --size: 66px;
+  --ask: #ffb01f;
   --edge: 12px;
   position: fixed;
   z-index: 40;
@@ -11,10 +12,9 @@
   pointer-events: none;
 }
 
+.xl-spot { position: absolute; left: 100%; top: min(100%, 96px); }
 .xl-launch {
-  position: absolute;
-  left: 100%;
-  top: min(100%, 96px);
+  position: relative;
   width: var(--size);
   height: var(--size);
   border-radius: 50%;
@@ -32,9 +32,24 @@
 }
 .xl-launch > * { pointer-events: none; }
 .xl-launch img { width: 98%; transition: transform .2s; }
-.xl-launch svg { position: absolute; width: 39%; right: -6%; bottom: -6%; filter: drop-shadow(0 2px 2px #195a932b); }
+.xl-badge { position: absolute; width: 39%; right: -6%; bottom: -6%; fill: #287de2; filter: drop-shadow(0 2px 2px #195a932b); }
+.xl-launch[data-waiting] .xl-badge { fill: var(--ask); }
+.xl-badge text { fill: white; font-size: 13.5px; font-weight: 800; }
+.xl-launch[data-waiting] .xl-badge text { fill: #5e3600; }
+/* On the white edge of the ball. An arc runs round while Xiaolan works and closes when it is done.
+   While it waits for the student, the ring empties with the time that is left. */
+.xl-ring {
+  position: absolute; inset: -3px; fill: none; stroke: #287de2; stroke-width: 3; stroke-linecap: round;
+  opacity: 0; transition: opacity .3s .4s; animation: xl-lap 1.2s linear infinite paused;
+}
+.xl-ring circle { stroke-dasharray: 100 100; transition: stroke-dasharray .4s ease-out; }
+.xl-ring[data-on] { opacity: 1; transition-delay: 0s; animation-play-state: running; }
+.xl-ring[data-on] circle { stroke-dasharray: 26 100; }
+.xl-ring.is-time { stroke: var(--ask); opacity: 1; rotate: -90deg; animation: none; }
+.xl-ring.is-time circle { transition: stroke-dasharray 1s linear; }
+@keyframes xl-lap { to { transform: rotate(1turn); } }
 .xl-launch::after {
-  content: attr(aria-label);
+  content: attr(data-label);
   position: absolute;
   right: calc(100% + 14px);
   pointer-events: none;
@@ -49,7 +64,8 @@
   opacity: 0;
   transition: opacity .14s;
 }
-.xl-launch[data-side=left]::after { right: auto; left: calc(100% + 14px); }
+.xl-spot[data-side=left] .xl-launch::after { right: auto; left: calc(100% + 14px); }
+.xl-launch:has(+ .xl-news[data-shown])::after { content: none; }
 @media (hover: hover) {
   .xl-launch:hover:not(:active) img { transform: translateY(-3px) rotate(-6deg); }
   .xl-launch:hover:not(:active)::after { opacity: 1; transition-delay: .25s; }
@@ -62,22 +78,64 @@
 }
 .xl-launch[aria-busy=true] { cursor: progress; }
 .xl-launch[aria-expanded=true] { opacity: 0; pointer-events: none; }
+
+/* What Xiaolan calls out from the ball. It pops out of it and stays clear of the far edge of the screen. */
+.xl-news {
+  --xl-dim: #5b7a96; --xl-panel: #edf5fe; --xl-line: #d3e5f7; --xl-r1: 8px;
+  position: absolute; top: 50%; right: calc(100% + 14px); display: flex; align-items: center;
+  --most: min(300px, calc(var(--room, 1) * (100vw - 2 * var(--edge) - var(--size)) - 6px));
+  width: max-content; max-width: var(--most);
+  border-radius: 18px; background: white; box-shadow: 0 0 0 1px #d3e5f7, 0 8px 24px #255f9b33;
+  transform: translateY(-50%) scale(.6); transform-origin: calc(100% + 14px + var(--size) / 2) 50%;
+  opacity: 0; visibility: hidden; transition: opacity .14s, transform .2s, visibility .2s;
+}
+.xl-spot[data-side=left] .xl-news { right: auto; left: calc(100% + 14px); transform-origin: calc(-14px - var(--size) / 2) 50%; }
+/* The tail of the bubble, towards the ball. */
+.xl-news::after {
+  content: ''; position: absolute; top: 50%; right: -5px; width: 10px; height: 10px; margin-top: -5px; rotate: 45deg;
+  border-radius: 0 3px 0 0; background: white; box-shadow: 1px -1px 0 #d3e5f7;
+}
+.xl-spot[data-side=left] .xl-news::after { right: auto; left: -5px; border-radius: 0 0 0 3px; box-shadow: -1px 1px 0 #d3e5f7; }
+.xl-news[data-shown] {
+  opacity: 1; visibility: visible; transform: translateY(-50%); pointer-events: auto;
+  animation: xl-call .34s cubic-bezier(.3, 1.45, .5, 1);
+}
+@keyframes xl-call { from { opacity: 0; transform: translateY(-50%) scale(.6); } }
+/* Out of the way while the ball is being moved. */
+.xl-launch:active + .xl-news { opacity: 0; transition: opacity .1s; }
+.xl-track .xl-news button:active { transform: none; }
+.xl-news-open { min-width: 0; padding: 9px 2px 9px 9px; border-radius: 18px 0 0 18px; text-align: left; }
+.xl-news-open > span:last-child { min-width: 0; padding-left: 7px; }
+.xl-news :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-news b { color: #1667af; font-size: 14px; font-weight: 700; line-height: 20px; }
+.xl-news small { color: var(--xl-dim); font-size: 12px; line-height: 17px; font-variant-numeric: tabular-nums; }
+.xl-news-fold { flex: none; width: 28px; height: 28px; margin-right: 4px; border-radius: 50%; color: #7d99b3; }
+.xl-news-fold svg { width: 12px; height: 12px; }
+/* Left out where the words would have no room beside it: on a phone, with the ball in the middle of the screen. */
+.xl-news .xl-cover { --xl-cover: 74; flex: none; width: clamp(0px, (var(--most) - 200px) * 99, 72px); height: 45px; margin-right: 3px; border: 0; }
+.xl-news .xl-cover::after { content: ''; position: absolute; inset: 0; border: 1px solid var(--xl-line); border-radius: inherit; }
+.xl-news .xl-cover > svg { width: 18px; height: 18px; }
+@media (hover: hover) {
+  .xl-news-open:hover b { color: #0d559a; }
+  .xl-news-fold:hover { color: #1667af; background: #edf5fe; }
+}
+.xl-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 /* Leave the lesson controls, achievement totals and mobile profile actions clear.
    A position chosen by the student overrides these defaults on every page. */
 @media (max-width: 1360px), (max-height: 760px) {
   .xl-track { --size: 56px; }
 }
-[data-route="#4"] .xl-launch { top: min(100%, 196px); }
+[data-route="#4"] .xl-spot { top: min(100%, 196px); }
 @media (min-width: 721px) {
-  [data-route="#2"] .xl-launch { left: calc(100% - 24px); }
-  :is([data-route="#6"], [data-route="#achievements"], .app-stage:has(.ld-main)) .xl-launch {
+  [data-route="#2"] .xl-spot { left: calc(100% - 24px); }
+  :is([data-route="#6"], [data-route="#achievements"], .app-stage:has(.ld-main)) .xl-spot {
     top: min(100%, 196px);
   }
 }
 @media (max-width: 720px) {
-  [data-route="#profile"] .xl-launch { top: min(100%, 196px); }
-  .app-stage:has(.ld-main) .xl-launch { top: min(100%, 84px); }
+  [data-route="#profile"] .xl-spot { top: min(100%, 196px); }
+  .app-stage:has(.ld-main) .xl-spot { top: min(100%, 84px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .xl-launch, .xl-launch img, .xl-launch::after { transition: none; }
+  .xl-launch, .xl-launch img, .xl-launch::after, .xl-ring, .xl-ring circle, .xl-news, .xl-news[data-shown] { transition: none; animation: none; }
 }

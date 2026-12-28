@@ -5,6 +5,7 @@ import { mediaUrl, type Approval, type Media, type Message, type PermissionMode,
 import { ChatIcon } from './XiaolanReply';
 import { FileCover } from './XiaolanCover';
 import { XiaolanMenu } from './XiaolanMenu';
+import { TimeLeft } from './XiaolanNews';
 import { XiaolanTimeline } from './XiaolanTimeline';
 import { Morph } from './XiaolanTransitions';
 import { canInspect, fileSize } from '../lib/xiaolanFiles';
@@ -121,6 +122,7 @@ export function ApprovalBar({ item, decide, stop, stopping }: {
   const questions = item.questions || [];
   const [step, setStep] = useState(0);
   const [sending, setSending] = useState(false);
+  const [until] = useState(() => item.left && Date.now() + item.left);
   // A choice is an index, even when its label matches something the user could type.
   const [responses, setResponses] = useState<(number | string)[]>(() => questions.map(() => ''));
   const answers = questions.map((q, i) => {
@@ -207,6 +209,7 @@ export function ApprovalBar({ item, decide, stop, stopping }: {
       <button type="button" className="xl-tool" aria-label="停止生成" data-xl-tip="停止生成" disabled={stopping} onClick={stop}><ChatIcon name="halt"/></button>
       {step > 0 && <button type="button" disabled={sending} onClick={() => go(step - 1)}>上一题</button>}
       <div className="xl-fill"/>
+      {!!until && <small><TimeLeft until={until}/>后自动</small>}
       <button type="button" disabled={sending} onClick={() => void finish('decline')}>{!q ? '拒绝' : questions.length > 1 ? '全部跳过' : '跳过'}</button>
       {!q ? <button type="submit" className="is-accept" disabled={sending}>批准</button> :
         <button type="submit" className="xl-send" disabled={sending || incomplete} aria-label={last ? '提交回答' : '下一题'}

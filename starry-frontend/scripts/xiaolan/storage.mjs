@@ -122,6 +122,13 @@ export class Chats {
       filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
   }
 
+  /** What the launcher speaks of while no window is open: chats at work, and works nobody has seen yet. */
+  news(owner) {
+    return this.db.prepare("SELECT id,title,running,unread,CASE unread WHEN 'completed' THEN json_extract(messages,'$[#-1].media') END AS media " +
+      "FROM chats WHERE owner=? AND archived=0 AND (running=1 OR unread<>'') ORDER BY updated DESC LIMIT 20").all(owner)
+      .map(row => ({ ...row, media: JSON.parse(row.media || '[]') }));
+  }
+
   bindings(owner) {
     return this.db.prepare("SELECT id, native, archived, permission, title FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
       .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));

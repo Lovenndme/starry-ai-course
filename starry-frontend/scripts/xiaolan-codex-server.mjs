@@ -9,6 +9,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, timingSafeEqual } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { HomeAgent, userError } from './xiaolan/agent.mjs';
 import { publicActivity } from './xiaolan/activity.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
@@ -20,7 +21,7 @@ import { decide, waitForDecision } from './xiaolan/approvals.mjs';
 
 const localOrigins = ['127.0.0.1', 'localhost'].flatMap(host =>
   [5173, 4173].map(port => 'http://' + host + ':' + port));
-const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'organize', 'queue']);
+const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'organize', 'queue']);
 const prefix = '/api/xiaolan/';
 const sha = value => createHash('sha256').update(value).digest();
 const cookieName = 'starry_home_v1';
@@ -382,7 +383,7 @@ async function execute(active, agent, chats, pending) {
     }
     pending.delete(chat.id);
     // Whoever watched it end or stopped it by hand knows already.
-    if (!listeners.size && !active.stopped) chat.unread = reply.status;
+    chat.unread = listeners.size || active.stopped ? '' : reply.status;
     try { chats.put(chat); } catch { reply.note = '本地保存失败，刷新前请先复制内容或下载作品。'; }
     broadcast('done', snapshot(chat));
     for (const res of listeners) res.end();
@@ -442,8 +443,15 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   // Only a live turn can wait for the user, so this is never stored.
   const withWaiting = rows => rows.map(row => {
     const [first] = pending.get(row.id)?.approvals.values() || [];
-    return first ? { ...row, waiting: first.view.questions?.length ? 'answer' : 'approval' } : row;
+    return first ? { ...row, waiting: first.view.questions?.length ? 'answer' : 'approval', left: first.view.left } : row;
   });
+  const atWork = owner => sha(JSON.stringify([...pending.values()].filter(run => run.chat.owner === owner)
+    .map(run => [run.chat.id, ...run.approvals.keys()]))).toString('hex');
+  // Held while nothing changes. A page out of sight may use its timers only once a minute, but it hears an answer at once.
+  async function news(owner, seen, res) {
+    for (let i = 0; i < 50 && seen === atWork(owner) && !res.destroyed; i++) await sleep(500);
+    return { seen: atWork(owner), chats: withWaiting(chats.news(owner)) };
+  }
   // A shared Codex process may still be serving other conversations. Never
   // stop it to unlock a folder. Retry only previously verified empty folders.
   const cleanups = new Set();
@@ -504,6 +512,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         if (typeof body.query !== 'string' || body.query.length > 100) throw new Problem(400, '搜索词请控制在 100 字内。');
         return json(res, 200, withWaiting(await historyFor(owner, body.query.trim())));
       }
+      if (route === 'news') return json(res, 200, await news(owner, body.seen, res));
       if (route === 'sessions') {
         if (body.permission !== undefined && !permissions.has(body.permission)) throw new Problem(400, '权限模式无效。');
         const history = await historyFor(owner);

@@ -68,6 +68,8 @@ export interface Approval {
   approvalId: string;
   kind: string;
   detail: string;
+  /** Milliseconds until Xiaolan goes on without an answer, when this was sent. */
+  left?: number;
   questions?: Array<{ label: string; options?: string[]; hints?: string[]; type?: string; required?: boolean; free?: boolean }>;
 }
 
@@ -84,6 +86,7 @@ export interface HistoryItem {
   unread?: '' | 'completed' | 'failed' | 'interrupted';
   /** Held up until the student answers or allows something. */
   waiting?: 'answer' | 'approval';
+  left?: number;
 }
 
 export interface Session extends Chat {
@@ -153,6 +156,9 @@ export const reviseSession = async (sessionId: string, change: Change): Promise<
   (await post('organize', { sessionId, change })).json();
 export const findSessions = async (query: string, signal: AbortSignal): Promise<HistoryItem[]> =>
   (await post('history', { query: query.trim().slice(0, 100) }, signal)).json();
+/** Chats at work, and works nobody has seen. Answered at once, or as soon as that is no longer what was `seen`. */
+export const readNews = async (seen: string, signal: AbortSignal): Promise<{ seen: string; chats: (HistoryItem & { media: Media[] })[] }> =>
+  (await post('news', { seen }, AbortSignal.any([signal, AbortSignal.timeout(40000)]))).json();
 export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
   (await post('queue', { sessionId, id, requestId, text })).json();
 export const interrupt = async (turn: Turn) => { await post('interrupt', { sessionId: turn.sessionId, requestId: turn.requestId }); };

@@ -29,8 +29,8 @@ const seen = {
   chats: new Map<string, Chat>(), history: [] as HistoryItem[], video: false, models: [] as ModelChoice[],
 };
 
-export function useXiaolan(drafts: Drafts) {
-  const [chat, setChat] = useState(() => standIn(seen.shown, remember(), false, seen));
+export function useXiaolan(drafts: Drafts, first?: string) {
+  const [chat, setChat] = useState(() => standIn(seen.shown, first || remember(), false, seen));
   /** Counts chats picked in this window. A new chat keeps its number when it gets its id. */
   const [visit, setVisit] = useState(0);
   const [history, setHistory] = useState(seen.history);
@@ -231,12 +231,12 @@ export function useXiaolan(drafts: Drafts) {
 
   useEffect(() => {
     // Schedule after StrictMode's mount check, avoiding a second empty conversation.
-    const tick = window.setTimeout(() => void select(remember()), 0);
+    const tick = window.setTimeout(() => void select(first || remember()), 0);
     return () => {
       window.clearTimeout(tick);
       connection.current?.abort();
     };
-  }, [select]);
+  }, [select, first]);
 
   /** Shows the message at once and returns its id, or nothing if it cannot be sent now. */
   function send(text: string, files: Upload[] = [], plan = false, continueDraft?: string) {

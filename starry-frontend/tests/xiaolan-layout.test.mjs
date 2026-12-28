@@ -65,6 +65,11 @@ test('主应用共用一个聊天入口，切换课程不重复挂载，点开�
   assert.doesNotMatch(app + launcher, /^import (?!type )[^\n]*\/XiaolanHomeChat['"]/m);
 });
 
+test('悬浮球上的倒计时和网关等人的时间一样长', () => {
+  const minutes = file => read(file).match(/const patience = ([^;]+);/)[1];
+  assert.equal(minutes('components/XiaolanNews.tsx'), minutes('../scripts/xiaolan/approvals.mjs'), '只改一边，圈会一开始就缺一块，或者还没走完就跳过了');
+});
+
 test('自由对话窗可从两侧调整宽度，并保留可恢复和窄屏边界', () => {
   const resize = read('components/XiaolanResize.tsx');
   const css = read('styles/xiaolan.css');

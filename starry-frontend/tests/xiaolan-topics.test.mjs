@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { topicState } from '../src/lib/xiaolanTopics.ts';
+import { newsOf, topicState } from '../src/lib/xiaolanTopics.ts';
 
 const row = more => ({ id: 'star', title: '夏夜星图', updated: 1, running: 0, unread: '', ...more });
 const elsewhere = { sessionId: 'hello', title: '你好', messages: [] };
@@ -21,4 +21,12 @@ test('眼前这段：点开当场就算看过，等不等人以窗口里的为�
   assert.equal(topicState(row({ running: 1 }), here({ approvals: [{ detail: '', questions: [{ label: '什么颜色？' }] }] })), 'answer');
   assert.equal(topicState(row({ running: 1, waiting: 'approval' }), here({ approvals: [] })), 'running', '刚答完，列表还是旧的');
   assert.equal(topicState(row({ running: 1, waiting: 'approval' }), here({ pending: 'copy' })), 'approval', '刚点开、网关还没回话时，先别换来换去地闪');
+});
+
+test('悬浮球先说最要紧的：等人的，再是做好的，还在做的最后', () => {
+  const rows = [{ running: 1 }, { unread: 'failed' }, { running: 1, waiting: 'approval', left: 2000 }, { unread: 'completed' }, { running: 1, waiting: 'answer', left: 1000 }];
+  const news = newsOf(rows.map((more, i) => ({ ...row(more), id: String(i), media: [] })));
+  assert.deepEqual(news.map(item => item.state), ['answer', 'approval', 'done', 'unfinished', 'running']);
+  assert.ok(Math.abs(news[0].until - Date.now() - 1000) < 100, '剩下的时间换成这台电脑上的钟点');
+  assert.equal(news[2].until, undefined);
 });

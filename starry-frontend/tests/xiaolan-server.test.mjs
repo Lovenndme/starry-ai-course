@@ -11,6 +11,7 @@ import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-ser
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
+import { patience } from '../scripts/xiaolan/approvals.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
 
@@ -766,6 +767,64 @@ test('没人看着就结束的对话记成没看过，打开才算看过，次�
   assert.equal(question.waiting, 'answer');
   await a.request('interrupt', question);
   await until(hello, ended);
+});
+
+test('窗口关着也问得到谁在做、谁在等、谁做好了，没变化就先不回话', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const news = async (seen, who = a) => (await who.request('news', { seen })).json();
+  const states = ({ chats }) => chats.map(row => [row.id, row.waiting || (row.running ? 'running' : row.unread)]);
+  const { sessionId } = await a.open();
+  const leave = async text => {
+    const job = { sessionId, text, requestId: id() };
+    await (await a.request('turns', job)).body.cancel();
+    return job;
+  };
+  assert.deepEqual((await news()).chats, []);
+
+  await leave('wait');
+  await app.first;
+  const working = await news();
+  assert.deepEqual(states(working), [[sessionId, 'running']]);
+  assert.deepEqual((await news('', b)).chats, [], '别人的对话一个字也不给');
+  const held = news(working.seen);
+  assert.equal(await Promise.race([held, delay(700)]), undefined, '没变化还马上回话，网页就会一刻不停地问');
+  app.resume();
+  let now = await held;
+  assert.deepEqual(states(now), [[sessionId, 'completed']]);
+
+  const job = await leave('questions');
+  while (!now.chats[0]?.waiting) now = await news(now.seen);
+  assert.deepEqual(states(now), [[sessionId, 'answer']]);
+  const { left } = now.chats[0];
+  assert.ok(left > patience - 10000 && left <= patience, '还剩多少时间：' + left);
+  await delay(20);
+  assert.ok((await a.open({ sessionId })).approvals[0].left < left, '晚一点打开窗口，剩下的时间也要跟着少');
+  const answered = news(now.seen);
+  await a.request('interrupt', job);
+  assert.deepEqual((await answered).chats, [], '自己按停的不用再说');
+});
+
+test('悬浮球带着作品，看过的、收起来的、别人的都不提', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-test-'));
+  const chats = new Chats(dir);
+  t.after(async () => { chats.close(); await rm(dir, { recursive: true, force: true }); });
+  const end = (owner, title, status) => {
+    const chat = Object.assign(chats.create(owner), { title, unread: status, messages: [
+      { role: 'user', text: '画一张', media: [{ name: '参考.png' }] },
+      { role: 'assistant', text: '好了', status, media: [{ name: title + '.html' }] },
+    ] });
+    chats.put(chat);
+    return chat;
+  };
+  const star = end('a', '星图', 'completed'), rain = end('a', '雨声', 'completed');
+  end('a', '半成品', 'failed');
+  end('b', '别人的', 'completed');
+  const media = () => Object.fromEntries(chats.news('a').map(row => [row.title, row.media.map(file => file.name)]));
+  assert.deepEqual(media(), { 星图: ['星图.html'], 雨声: ['雨声.html'], 半成品: [] }, '没做完的不拿草稿当作品');
+  chats.read(star);
+  await chats.organize(rain, { archived: true });
+  assert.deepEqual(media(), { 半成品: [] });
 });
 
 test('权限保存到会话，自动审查转给用户的请求不能静默放行，刷新、并发批准与拒绝互不覆盖', async t => {

@@ -1,5 +1,8 @@
 import { id, Problem } from './storage.mjs';
 
+// How long a question or an operation waits for the student.
+export const patience = 5 * 60000;
+
 function describe({ kind, params: p }) {
   if (kind === 'item/tool/requestUserInput') {
     if (p.questions?.some(q => q.isSecret)) return null;
@@ -38,10 +41,12 @@ export function waitForDecision(active, request, broadcast) {
     return 'decline';
   }
   const approvalId = id();
-  const view = { approvalId, kind: request.kind, ...prompt };
+  const until = Date.now() + patience;
+  // Worked out whenever it is sent: a window opened later shows the time that is left by then.
+  const view = { approvalId, kind: request.kind, ...prompt, get left() { return until - Date.now(); } };
   return new Promise(resolve => {
     const decline = () => finish('decline');
-    const timer = setTimeout(decline, 5 * 60000).unref();
+    const timer = setTimeout(decline, patience).unref();
     const finish = (decision, answers) => {
       if (!active.approvals.delete(approvalId)) return;
       clearTimeout(timer);
