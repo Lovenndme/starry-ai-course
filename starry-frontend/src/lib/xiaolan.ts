@@ -2,6 +2,8 @@ export interface Media {
   kind: 'upload' | 'image' | 'vector' | 'video' | 'gif' | 'file' | 'attachment';
   size?: number;
   draft?: boolean;
+  /** Still being made. Only the gateway's memory has it, and `url` is empty until there is something to see. */
+  live?: boolean;
   relativePath?: string;
   name: string;
   url: string;
@@ -56,6 +58,8 @@ export interface Chat {
   liveTitle?: string;
   permission?: PermissionMode;
   approvals?: Approval[];
+  /** What Xiaolan is making in this turn. */
+  live?: Media[];
   profile?: Profile;
   pinned?: number;
   archived?: number;
@@ -111,6 +115,7 @@ export type ChatEvent =
   | { type: 'runtime'; data: NonNullable<Message['runtime']> }
   | { type: 'canSteer'; data: boolean }
   | { type: 'media'; data: Media }
+  | { type: 'live'; data: Media[] }
   | { type: 'approval'; data: Approval };
 
 const configured = import.meta.env.VITE_XIAOLAN_API_URL?.trim().replace(/\/$/, '');

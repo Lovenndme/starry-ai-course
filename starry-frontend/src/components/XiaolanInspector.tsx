@@ -4,6 +4,7 @@ import { Icon } from '../assets/icons';
 import { mediaUrl, type Media, type Message } from '../lib/xiaolan';
 import { canInspect, canRender, compareText, fileSize, groupFiles, isHtml, isText, tablePreview, versionName } from '../lib/xiaolanFiles';
 import { FileCover } from './XiaolanCover';
+import { LivePage } from './XiaolanLivePage';
 import { XiaolanMenu } from './XiaolanMenu';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
 
@@ -22,9 +23,10 @@ const types: Record<string, string> = {
 };
 const maxText = 1024 * 1024;
 const clamp = (n: number) => Math.min(62, Math.max(32, n));
-const canReuse = (file: Media) => !file.draft && file.kind !== 'gif' && file.kind !== 'video' && (file.size || 0) <= 8388608;
+const canReuse = (file: Media) => !file.draft && !file.live && file.kind !== 'gif' && file.kind !== 'video' && (file.size || 0) <= 8388608;
 
 function Download({ file }: { file: Media }) {
+  if (file.live) return null;
   return <a className="xl-tool" download={file.title} href={mediaUrl(file) + '?download'} data-xl-tip="下载" aria-label={'下载 ' + file.title}>
     <ChatIcon name="download"/>
   </a>;
@@ -56,13 +58,14 @@ function FileList({ groups, select, reuse }: Pick<InspectorProps, 'select' | 're
         <h3>{label}</h3>
         {rows.map(versions => {
           const last = versions.at(-1)!;
+          const done = versions.filter(v => !v.live).length;
           const label = (counts.get(last.title) || 0) > 1 && last.relativePath ? last.relativePath : last.title;
           return <div className="xlf-row" key={last.name}>
             <button type="button" disabled={!canInspect(last)} className="xlf-open"
               aria-label={'查看 ' + label} onClick={() => select(last)}>
               <FileCover file={last}/>
               <span><strong data-xl-tip={label}>{label}</strong>
-                <small>{[last.draft && '未完成草稿', versions.length > 1 && versions.length + ' 个版本',
+                <small>{[last.live ? '正在做' : last.draft && '未完成草稿', done > 1 && done + ' 个版本',
                   fileSize(last.size) || (last.width && last.height && last.width + ' × ' + last.height)].filter(Boolean).join(' · ')}</small></span>
             </button>
             {canReuse(last) && <button type="button" className="xl-tool" data-xl-tip="添加到输入框" aria-label={'引用 ' + last.title}
@@ -84,7 +87,8 @@ function TextView({ text, before }: { text: string; before?: string }) {
     if (!first.current) return;
     const pre = first.current.parentElement!;
     pre.scrollTop = Math.max(0, first.current.offsetTop - 70);
-  }, [diff]);
+    // Only as it opens. A file still being made changes while it is read.
+  }, []);
   if (diff === null) return <div className="xlf-notice">改动较多，请切换版本查看源文件。</div>;
   if (diff && !diff.added && !diff.removed) return <div className="xlf-notice">与上个版本的文字内容相同</div>;
   const firstChange = diff?.lines.findIndex(l => l.type !== 'same');
@@ -141,6 +145,8 @@ function Viewer({ file, previous, tab, files, select }: {
   const [source, setSource] = useState<{ text: string; before?: string }>();
   const [blob, setBlob] = useState('');
   const [retry, setRetry] = useState(0);
+  // Opened while Xiaolan was making it. It stays the same page when it is finished.
+  const [following] = useState(!!file.live);
   const preview = tab === 'preview' && canRender(file);
   const html = preview && isHtml(file);
   const original = !['file', 'attachment'].includes(file.kind);
@@ -149,7 +155,8 @@ function Viewer({ file, previous, tab, files, select }: {
   const tooLarge = !asBlob && !html && !original &&
     ((file.size || 0) > maxText || (tab === 'diff' && (previous?.size || 0) > maxText));
   useEffect(() => {
-    if (tooLarge || html || original) return;
+    setError('');
+    if (tooLarge || html || original || !file.url) return;
     const ctrl = new AbortController();
     let objectUrl: string | undefined;
     async function load(item: Media) {
@@ -172,18 +179,19 @@ function Viewer({ file, previous, tab, files, select }: {
         if (!ctrl.signal.aborted) setSource({ text, before });
       }
     }
-    read().catch(() => { if (!ctrl.signal.aborted) setError('未能读取这个文件'); });
+    read().catch(() => { if (!ctrl.signal.aborted && !file.live) setError('未能读取这个文件'); });
     return () => {
       ctrl.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [asBlob, ext, file, html, original, previous, retry, tab, tooLarge]);
-  if (tooLarge) return <div className="xlf-notice">源文件超过 1 MB，请下载查看。<Download file={file}/></div>;
+  }, [asBlob, ext, file.url, html, original, previous, retry, tab, tooLarge]);
+  if (tooLarge) return <div className="xlf-notice">{file.live ? '源文件超过 1 MB，做好以后可以下载查看。' : '源文件超过 1 MB，请下载查看。'}<Download file={file}/></div>;
   if (error) return <div role="alert" className="xlf-notice">{error}
     <button className="xl-action" type="button" onClick={() => { setError(''); setBlob(''); setRetry(n => n + 1); }}>重试</button>
   </div>;
   // Only gateway-produced HTML is executable. Never place arbitrary file
   // contents in srcDoc or use a same-origin frame, including for uploaded HTML.
+  if (html && following) return <LivePage file={file}/>;
   if (html) return <iframe title={file.title} sandbox="allow-scripts" referrerPolicy="no-referrer" src={mediaUrl(file)}/>;
   if (original || blob) {
     const src = blob || mediaUrl(file);
@@ -211,7 +219,9 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
   const [refresh, setRefresh] = useState(0);
   const pane = useRef<HTMLElement>(null);
   const groups = useMemo(() => groupFiles(messages), [messages]);
-  const file = selection === 'list' ? undefined : selection;
+  const picked = selection === 'list' ? undefined : selection;
+  // A work still being made changes while it is open, and can be gone.
+  const file = picked?.live ? groups.flat().find(f => f.name === picked.name) : picked;
   const allVersions = file ? groups.find(g => g.some(f => f.name === file.name)) || [file] : [];
   const versions = allVersions.filter(canInspect);
   const version = versions.findIndex(f => f.name === file?.name);
@@ -250,7 +260,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
         {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
           <ChatIcon name="files"/>
         </button>}
-        <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
+        <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.live ? '正在做 · ' : file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
       </div>
       {file && (tabs.length > 1 || versions.length > 1) && <>
         <div className="xlf-versions">

@@ -1,4 +1,4 @@
-import { Component, createRef, useEffect, useReducer, useRef, type ReactNode } from 'react';
+import { Component, createRef, useEffect, useReducer, useRef, useState, type ReactNode } from 'react';
 
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -90,4 +90,23 @@ export function Waiting({ label, lines }: { label: string; lines: number }) {
   return <div className="xl-wait" role="status" aria-label={label}>
     {Array.from({ length: lines }, (_, i) => <i key={i}/>)}
   </div>;
+}
+
+/** Pages that follow one another in the same place. The old one stays on show until the new one has loaded and had `settle` ms to draw. */
+export function useSwap(src: string | undefined, settle: number) {
+  // The one on show, and for the length of a fade the one below it.
+  const [on, setOn] = useState<string[]>([]);
+  const timer = useRef(0);
+  const later = (run: () => void, ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(run, ms); };
+  useEffect(() => () => clearTimeout(timer.current), [src]);
+  return {
+    layers: [...new Set(src ? [...on, src] : on)],
+    shown: on.at(-1),
+    loaded(layer: string) {
+      if (layer !== src || on.includes(layer)) return;
+      if (!on.length) setOn([layer]);
+      else later(() => { setOn([on.at(-1)!, layer]); later(() => setOn([layer]), 240); }, settle);
+    },
+    clear() { clearTimeout(timer.current); setOn([]); },
+  };
 }

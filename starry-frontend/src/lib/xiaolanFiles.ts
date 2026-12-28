@@ -4,8 +4,8 @@ export const textType = /\.(?:html?|svg|css|[mc]?js|[jt]sx?|py|java|c|cpp|h|go|r
 const visualType = /\.(?:png|webp|jpe?g|gif|mp4|mp3|wav)$/i;
 export const isText = (file: Media) => ['file','attachment'].includes(file.kind) && textType.test(file.title);
 // A draft can be reviewed as inert text. It is never a runnable preview.
-export const canInspect = (file: Media) => isText(file) || (!file.draft &&
-  (file.kind !== 'attachment' && file.kind !== 'file' || visualType.test(file.title)));
+export const canInspect = (file: Media) => file.url !== '' && (isText(file) || (!file.draft &&
+  (file.kind !== 'attachment' && file.kind !== 'file' || visualType.test(file.title))));
 export const isHtml = (file: Media) => file.kind === 'file' && !file.draft && /\.html?$/i.test(file.title);
 /** Shown as an image, wherever it came from. */
 export const isPicture = (file: Media) => !file.draft &&
@@ -39,7 +39,14 @@ export function groupFiles(messages: Message[]) {
   return Array.from(groups.values()).reverse();
 }
 
-export const versionName = (versions: Media[], i: number) =>
+/** The works still being made stand in the last reply, until each is delivered under the same name. */
+export function withLive(messages: Message[], live: Media[] = []) {
+  const last = messages.at(-1);
+  const making = live.filter(work => !last?.media.some(file => file.name === work.name));
+  return last && making.length ? [...messages.slice(0, -1), { ...last, media: [...last.media, ...making] }] : messages;
+}
+
+export const versionName = (versions: Media[], i: number) => versions[i].live ? '正在做' :
   '版本 ' + (i + 1) + (versions[i].draft ? ' · 草稿' : i === versions.length - 1 ? ' · 最新' : '');
 
 export type DiffLine = { type: 'same' | 'add' | 'remove'; text: string; left?: number; right?: number };

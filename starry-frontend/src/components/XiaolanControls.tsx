@@ -326,7 +326,7 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   </div>;
 }
 
-export function FileResult({ file, version, preview }: { file: Media; version?: string; preview: () => void }) {
+export function FileResult({ file, version = file.live ? '正在做' : undefined, preview }: { file: Media; version?: string; preview: () => void }) {
   const [over, setOver] = useState(false);
   const canOpen = canInspect(file);
   const action = file.draft ? '查看源码' : '预览';
@@ -335,13 +335,13 @@ export function FileResult({ file, version, preview }: { file: Media; version?: 
     <FileCover file={file} playing={over}/>
     <span><b>{file.title}</b><small>{about}</small></span>
   </>;
-  return <div className="xl-file">
+  return <div className={file.live ? 'xl-file is-live' : 'xl-file'}>
     {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={[action, file.title, version].filter(Boolean).join(' ')} data-xl-tip={file.title}
       onPointerEnter={e => setOver(e.pointerType === 'mouse' && !matchMedia('(prefers-reduced-motion: reduce)').matches)} onPointerLeave={() => setOver(false)}>
       {body}<span className="xl-file-open">{action}</span>
     </button> : <div className="xl-file-name" data-xl-tip={file.title}>{body}</div>}
-    <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} data-xl-tip="下载">
+    {file.live ? <i className="xl-spinner" aria-hidden="true"/> : <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} data-xl-tip="下载">
       <ChatIcon name="download"/>
-    </a>
+    </a>}
   </div>;
 }

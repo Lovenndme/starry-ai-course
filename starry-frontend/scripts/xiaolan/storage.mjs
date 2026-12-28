@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { imageSize } from 'image-size';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
-import { coverPage } from './cover.mjs';
+import { coverPage, keepPage } from './cover.mjs';
 import { isOpening, pageTitle, workTitle } from './titles.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
@@ -74,6 +74,26 @@ function webMessages(chat) {
 function decode(row) {
   return { ...row, messages: JSON.parse(row.messages), profile: JSON.parse(row.profile),
     queue: JSON.parse(row.queue), native: JSON.parse(row.native) };
+}
+
+/** Sets the headers for a file that Xiaolan or the student made. If it goes out as a page, returns what to do to it first. */
+export function presentFile(res, media, query) {
+  const download = query.has('download'), cover = query.has('cover');
+  // Never execute generated HTML with the origin or cookies of the site.
+  const page = !download && media.kind === 'file' && !media.draft && /\.html?$/i.test(media.title);
+  res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+    "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
+  if (page) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  else if (picture) {
+    // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
+    res.setHeader('Content-Type', picture);
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+  }
+  else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
+    encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
+  return page && (cover ? coverPage : query.has('keep') && keepPage);
 }
 
 // One local gateway process owns this directory.
@@ -256,7 +276,7 @@ export class Chats {
     return path.join(this.root, sessionId, name);
   }
 
-  async save(sessionId, bytes, kind, title, dimensions = { width: 960, height: 540 }) {
+  async save(sessionId, bytes, kind, title, dimensions = { width: 960, height: 540 }, known) {
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 24 * 1024 * 1024) throw Error('media_size');
     const video = kind === 'video';
     if (video && bytes.toString('ascii', 4, 8) !== 'ftyp') throw Error('encoding');
@@ -264,7 +284,7 @@ export class Chats {
     const { mime, ext, width, height } = document ? { mime: 'application/octet-stream', ext: 'file' }
       : video ? { mime: 'video/mp4', ext: 'mp4', ...dimensions }
       : kind === 'gif' ? { mime: 'image/gif', ext: 'gif', ...imageSize(bytes) } : identify(bytes);
-    const name = id() + '.' + ext;
+    const name = known || id() + '.' + ext;
     const filename = this.file(sessionId, name);
     mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
     await writeFile(filename, bytes, { mode: 0o600, flag: 'wx' });
@@ -280,7 +300,7 @@ export class Chats {
     await rm(this.file(sessionId, file.name), { force: true });
   }
 
-  async serve(req, res, owner, sessionId, name, download, cover) {
+  async serve(req, res, owner, sessionId, name, query) {
     const file = this.file(sessionId, name);
     const chat = this.get(owner, sessionId);
     const media = chat.messages.flatMap(m => m.media).find(item => item.name === name);
@@ -290,26 +310,13 @@ export class Chats {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', media.mime);
     if (media.kind === 'file' || media.kind === 'attachment') {
-      // Never execute generated HTML with the origin or cookies of the site.
-      const preview = !download && media.kind === 'file' && !media.draft && /\.html?$/i.test(media.title);
-      res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-        "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
-      res.setHeader('Referrer-Policy', 'no-referrer');
-      const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
-      if (preview) res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      else if (picture) {
-        // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
-        res.setHeader('Content-Type', picture);
-        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
-      }
-      else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
-        encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
-      if (preview && cover) {
-        const page = Buffer.from(coverPage(await readFile(file, 'utf8')));
+      const prepare = presentFile(res, media, query);
+      if (prepare) {
+        const page = Buffer.from(prepare(await readFile(file, 'utf8')));
         res.setHeader('Content-Length', page.length);
         return res.end(req.method === 'HEAD' ? undefined : page);
       }
-    } else if (download) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
+    } else if (query.has('download')) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
     if (req.headers.range) {
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
       if (range && range[1]) {

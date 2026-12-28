@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { groupFiles, tablePreview, compareText, canRender, canInspect, isHtml, isPicture, versionName } from '../src/lib/xiaolanFiles.ts';
-import { coverPage } from '../scripts/xiaolan/cover.mjs';
+import { groupFiles, tablePreview, compareText, canRender, canInspect, isHtml, isPicture, versionName, withLive } from '../src/lib/xiaolanFiles.ts';
+import { coverPage, keepPage } from '../scripts/xiaolan/cover.mjs';
 
 test('文件版本按相对路径归组，重用不会产生新版本，同名输入不合并', () => {
   const file = { name:'one', title:'首页.html', relativePath:'outputs/首页.html', kind:'file' };
@@ -33,6 +33,44 @@ test('卡片和文件面板用同一套版本叫法，没写完的不当图片�
   assert.equal(isPicture({...file, draft:true}), false);
   assert.equal(isPicture({...file, title:'小蓝画的', mime:'image/png'}), true);
   assert.equal(isPicture({...file, title:'短片', mime:'video/mp4'}), false);
+});
+
+test('正在做的作品站在最后一条回复里，交付以后由同名的正式作品接上', () => {
+  const file = (name, more) => ({ kind:'file', name, title:name + '.html', relativePath:'outputs/' + name + '.html', url:'/' + name, ...more });
+  const old = file('旧', { relativePath:'outputs/新.html' }), making = [file('新', { live:true }), file('另', { live:true, url:'' })];
+  const messages = [{ media:[old] }, { media:[] }];
+  assert.equal(withLive(messages), messages, '没有正在做的就还是原来那份，不用重画');
+  const shown = withLive(messages, making);
+  assert.deepEqual([shown[1].media, messages[1].media, shown[0]], [making, [], messages[0]]);
+  const versions = groupFiles(shown).find(group => group.length === 2);
+  assert.deepEqual(versions.map((_, i) => versionName(versions, i)), ['版本 1','正在做']);
+  assert.deepEqual(making.map(canInspect), [true, false], '还没有样子的点不开');
+  const done = file('新'), delivered = [{ media:[old] }, { media:[done] }];
+  assert.deepEqual(withLive(delivered, making)[1].media, [done, making[1]], '一件一件交付时不会多出一张');
+  assert.deepEqual(withLive([], making), []);
+});
+
+test('还在做的网页换新的一张时，说得出滚到了哪里，也不抢键盘', () => {
+  const [, script] = /^<!doctype html><script>([^]*)<\/script><p>$/.exec(keepPage('<!doctype html><p>'));
+  const on = {}, sent = [], moved = [], focused = [];
+  class HTMLElement { focus() { focused.push('元素'); } }
+  const page = { parent: { postMessage: data => sent.push(data) }, HTMLElement, SVGElement: class { focus() {} }, navigator: { userActivation: {} },
+    scrollX: 0, scrollY: 640, scrollTo: at => moved.push(at), focus: () => focused.push('窗口'), addEventListener: (name, fn) => { on[name] = fn; } };
+  page.window = page;
+  vm.runInNewContext(script, page);
+  on.scroll();
+  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ type:'starry:place', x:0, y:640 }]);
+  let hidden = 0;
+  const say = (data, source) => on.message({ data, source, stopImmediatePropagation() { hidden++; } });
+  say(sent[0], {}); say({ type:'别的' }, page.parent); say(undefined, page.parent);
+  assert.deepEqual([moved, hidden], [[], 0], '别的页面说了不算，不是给它的话原样放过');
+  say(sent[0], page.parent);
+  assert.deepEqual([JSON.parse(JSON.stringify(moved)), hidden], [[{ left:0, top:640, behavior:'instant' }], 1]);
+  new HTMLElement().focus(); page.focus();
+  assert.deepEqual(focused, [], '学生还在输入框里打字');
+  page.navigator.userActivation.hasBeenActive = true;
+  new HTMLElement().focus(); page.focus();
+  assert.deepEqual(focused, ['元素','窗口'], '点过它以后，里面的输入框照常能用');
 });
 
 test('网页封面走一会儿就停住，鼠标移上来从原处接着动', () => {

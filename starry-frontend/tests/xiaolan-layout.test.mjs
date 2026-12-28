@@ -107,6 +107,13 @@ test('聊天里的网页小窗都隔离，封面不碰键盘，几个一起来�
   assert.match(/<iframe\b[^]*?\/>/.exec(cover)[0], /loading="lazy"/, '几个小窗同时装上时，作品的脚本先跑、窗口尺寸后到，按窗口大小建的画布是 0，会一直空着');
 });
 
+test('正在做的作品换新的一张时不闪，做完还是同一张卡片', () => {
+  for (const file of ['components/XiaolanCover.tsx', 'components/XiaolanLivePage.tsx'])
+    assert.match(read(file), /layers\.map\((\w+) => <iframe key=\{\1\}/, file + ' 要把新旧两张叠着放，新的画好才换上来。只改同一个小窗的地址，会先白一下');
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /<Artwork file=\{file\} version=[^\n]* key=\{file\.name\} /, '网关让做好的作品沿用正在做时的名字。key 里再加别的，做完那一刻整张卡片会重来');
+  assert.match(read('styles/xiaolan.css'), /@starting-style \{ \.xl-scroll\[data-open\] \.xl-file\.is-live \{/, '打开对话时本来就在的卡片，不用再长一遍');
+});
+
 test('点下去当场有反应，不等网关', () => {
   const hook = read('lib/useXiaolan.ts');
   const part = (from, to) => hook.slice(hook.indexOf(from), hook.indexOf(to, hook.indexOf(from)));

@@ -15,6 +15,7 @@ import { publicActivity } from './xiaolan/activity.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
 import { openingTitle } from './xiaolan/titles.mjs';
 import { hasEncoder } from './xiaolan/scene.mjs';
+import { liveWorks } from './xiaolan/live.mjs';
 import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
 import { MAX_FILES, prepareAttachments } from './xiaolan/attachments.mjs';
@@ -160,6 +161,7 @@ function snapshot(chat, active) {
   return { sessionId: chat.id, title: chat.title, messages: chat.messages.map(publicActivity), requestId: active?.requestId,
     profile: chat.profile, pinned: chat.pinned || 0, archived: chat.archived || 0, queue: chat.queue || [],
     approvals: active ? [...active.approvals.values()].map(a => a.view) : [],
+    live: active?.live?.list(),
     status: active?.status, liveTitle: active?.liveTitle || undefined,
     canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
 }
@@ -267,7 +269,7 @@ async function execute(active, agent, chats, pending) {
   };
   const publish = async (bytes, kind, title, dimensions, signal, draft) => {
     signal.throwIfAborted();
-    const file = await chats.save(chat.id, bytes, kind, title, dimensions);
+    const file = await chats.save(chat.id, bytes, kind, title, dimensions, active.live?.nameOf(dimensions?.relativePath));
     if (signal.aborted || pending.get(chat.id) !== active) {
       await chats.discard(chat.id, file);
       throw signal.reason || Error('interrupted');
@@ -281,6 +283,7 @@ async function execute(active, agent, chats, pending) {
   let collect;
   try {
     collect = await trackWorkspace(cwd, shared);
+    const live = active.live = liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
     await agent.run({
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
       profile: chat.profile, plan: active.plan,
@@ -299,7 +302,7 @@ async function execute(active, agent, chats, pending) {
       },
       load: file => chats.load(chat.id, file),
       save,
-    });
+    }).finally(live.stop);
     controller.signal.throwIfAborted();
     const source = reply.draftFrom && chat.messages.find(m => m.id === reply.draftFrom);
     const linked = source && !reply.questions?.length && !reply.proposal
@@ -364,7 +367,7 @@ async function execute(active, agent, chats, pending) {
       const state = appendTurn(chat, next.id, next.text, [], next.plan);
       try {
         chats.put(chat);
-        Object.assign(active, state, { nativeTurn: undefined });
+        Object.assign(active, state, { nativeTurn: undefined, live: undefined });
         broadcast('snapshot', snapshot(chat, active));
         active.done = execute(active, agent, chats, pending);
         return;
@@ -496,9 +499,14 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       if (!owner) { res.writeHead(204); return res.end(); }
       const url = new URL(req.url, 'http://127.0.0.1');
       const route = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
+      const work = /^live\/([^/]+)\/([^/]+)$/.exec(route);
+      if (work && ['HEAD', 'GET'].includes(req.method)) {
+        if (pending.get(chats.get(owner, work[1]).id)?.live?.serve(req, res, work[2], url.searchParams)) return;
+        throw new Problem(404, '找不到这段对话或作品。');
+      }
       const media = /^media\/([^/]+)\/([^/]+)$/.exec(route);
       if (media && ['HEAD', 'GET'].includes(req.method)) {
-        return await chats.serve(req, res, owner, media[1], media[2], url.searchParams.has('download'), url.searchParams.has('cover'));
+        return await chats.serve(req, res, owner, media[1], media[2], url.searchParams);
       }
       if (route === 'health' && req.method === 'GET') {
         try { await (agent.ready ? agent.ready() : agent.client.ready()); } catch (e) { throw new Problem(503, userError(e)); }

@@ -163,7 +163,7 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
         target = target.replaceAll('\\','/').replace(/#L\d+.*$|:\d+(?::\d+)?$/i, '');
         const file = files.find(f => f.kind === 'file' && f.relativePath && (target === f.relativePath || target.endsWith('/' + f.relativePath))) ||
           files.find(f => f.kind === 'file' && f.title === target.split('/').pop());
-        if (!file) return <Fragment key={i}>{parts(t.tokens)}</Fragment>;
+        if (!file || file.live) return <Fragment key={i}>{parts(t.tokens)}</Fragment>;
         const download = /^[\s*_~\x60]*(?:下载|download\b)/i.test(t.text);
         if (canInspect(file) && !download) return <button type="button" key={i} className="xl-file-link" onClick={() => open(file)}>{parts(t.tokens)}</button>;
         return <a key={i} href={mediaUrl(file) + '?download'} download={file.title}>{parts(t.tokens)}</a>;

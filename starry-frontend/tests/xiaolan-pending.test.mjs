@@ -33,6 +33,12 @@ test('先显示的旧内容里，没有要小蓝在场才能用的按钮', () =>
     for (const key of ['requestId', 'canSteer', 'status', 'liveTitle', 'approvals', 'queue']) assert.equal(copy[key], undefined, key);
 });
 
+test('关窗时正在做的作品，再打开时卡片先在，旧地址不拿去加载', () => {
+  const work = { kind: 'file', live: true, name: 'w', title: '首页.html', url: '/api/xiaolan/live/star/1' };
+  assert.deepEqual(standIn({ ...star, live: [work] }, 'star', false, seen()).live, [{ ...work, url: '' }], '那一轮可能已经做完了，旧地址打开是一行报错');
+  assert.equal(standIn(star, 'star', false, seen()).live, undefined);
+});
+
 test('发出去的话马上出现，小蓝收到以后换成正式的那条', () => {
   const chat = addSent(star, 'r1', '再亮一点', [picture, { ...picture, name: '说明.md', document: true }]);
   const [question, answer] = chat.messages.slice(-2);

@@ -55,10 +55,29 @@ function holdStill() {
   addEventListener('load', () => frame(count));
 }
 
-export function coverPage(html) {
+// A page that is still being made is replaced while the student looks at it. It tells where it has been scrolled to, and the
+// next one is put at the same place. This one is sent ahead of the page's own scripts, too.
+function keepPlace() {
+  const chat = parent, go = scrollTo;
+  addEventListener('scroll', () => chat.postMessage({ type: 'starry:place', x: window.scrollX, y: window.scrollY }, '*'));
+  addEventListener('message', event => {
+    if (event.source !== chat || event.data?.type !== 'starry:place') return;
+    event.stopImmediatePropagation();
+    go({ left: event.data.x, top: event.data.y, behavior: 'instant' });
+  });
+  // Until somebody uses this page, it must not take the keyboard away from the message being typed.
+  for (const target of [window, HTMLElement.prototype, SVGElement.prototype]) {
+    const { focus } = target;
+    target.focus = function (options) { if (navigator.userActivation?.hasBeenActive) focus.call(this, options); };
+  }
+}
+
+function runFirst(script, html) {
   // Anything but a comment ahead of the doctype would switch the page to quirks mode.
   const doctype = /<!doctype[^>]*>/i.exec(html);
   const first = doctype && !html.slice(0, doctype.index).replace(/<!--[^]*?-->/g, '').trim();
   const start = first ? doctype.index + doctype[0].length : 0;
-  return html.slice(0, start) + '<script>(' + holdStill + ')()</script>' + html.slice(start);
+  return html.slice(0, start) + '<script>(' + script + ')()</script>' + html.slice(start);
 }
+export const coverPage = html => runFirst(holdStill, html);
+export const keepPage = html => runFirst(keepPlace, html);

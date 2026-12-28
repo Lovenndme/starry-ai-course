@@ -213,32 +213,35 @@ export async function linkedDrafts(text, source, load) {
   return verified;
 }
 
+// The file that was listed, and nothing that has taken its place since.
+async function readListed(file, info) {
+  if (path.relative(file, await realpath(file))) return;
+  const handle = await open(file, 'r');
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || st.nlink !== 1 || st.dev !== info.dev || st.ino !== info.ino || st.size !== info.size) return;
+    const data = Buffer.alloc(st.size);
+    const { bytesRead } = await handle.read(data, 0, st.size, 0);
+    if (bytesRead === st.size) return data;
+  } finally { await handle.close(); }
+}
+
 export async function trackWorkspace(root, shared = false) {
   await ensureFolder(root, 'outputs');
   const cwd = await realpath(root);
   const before = await inventory(cwd, shared);
-  return async (save, signal, linked) => {
+  const same = (key, info) => JSON.stringify(before.get(key)) === JSON.stringify(info);
+  async function collect(save, signal, linked) {
     const after = await inventory(cwd, shared);
     let count = 0, total = 0, omitted = 0;
     for (const [key, info] of after) {
       const relativePath = key.split(path.sep).join('/');
-      const unchanged = JSON.stringify(before.get(key)) === JSON.stringify(info);
+      const unchanged = same(key, info);
       const original = unchanged && linked?.get(relativePath);
       if (unchanged && !original) continue;
       signal.throwIfAborted();
       if (count >= 12 || total + info.size > maxTransfer) { omitted++; continue; }
-      const file = path.join(cwd, key);
-      const bytes = await (async () => {
-        if (path.relative(file, await realpath(file))) return;
-        const handle = await open(file, 'r');
-        try {
-          const st = await handle.stat();
-          if (!st.isFile() || st.nlink !== 1 || st.dev !== info.dev || st.ino !== info.ino || st.size !== info.size) return;
-          const data = Buffer.alloc(st.size);
-          const { bytesRead } = await handle.read(data, 0, st.size, 0);
-          if (bytesRead === st.size) return data;
-        } finally { await handle.close(); }
-      })().catch(() => null);
+      const bytes = await readListed(path.join(cwd, key), info).catch(() => null);
       if (!bytes) { omitted++; continue; }
       if (original) {
         const draft = await original().catch(() => null);
@@ -249,5 +252,10 @@ export async function trackWorkspace(root, shared = false) {
       total += bytes.length;
     }
     return omitted;
-  };
+  }
+  // For a look while the turn is still running: by the same rules, and never outside outputs/.
+  return Object.assign(collect, {
+    changed: async () => new Map([...await inventory(cwd, true)].filter(([key, info]) => !same(key, info))),
+    read: (key, info) => readListed(path.join(cwd, key), info),
+  });
 }

@@ -108,6 +108,10 @@
 .xlf-versions > button.xlf-latest { color: var(--xl-ink); }
 .xlf-body, .xlf-text { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
 .xlf-body iframe { display: block; width: 100%; height: 100%; flex: 1; min-height: 0; border: 0; background: white; }
+/* A page still being made: the next copy lies on top, unseen until it is drawn. */
+.xlf-live { position: relative; flex: 1; min-height: 0; }
+.xlf-live > iframe { position: absolute; inset: 0; transition: opacity .2s; }
+.xlf-live > [inert] { opacity: 0; }
 .xlf-visual {
   display: grid;
   flex: 1;

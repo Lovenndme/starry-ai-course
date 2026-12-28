@@ -12,7 +12,7 @@ import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
-import { groupFiles, versionName } from '../lib/xiaolanFiles';
+import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { useXiaolan } from '../lib/useXiaolan';
 import type { News } from '../lib/xiaolanTopics';
@@ -81,7 +81,8 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
   const readingStep = useRef<Element | null>(null);
   const place = useRef<{ el: Element; top: number }>(undefined);
   const wasOutside = useRef(false);
-  const { sessionId, messages } = chat;
+  const { sessionId } = chat;
+  const messages = useMemo(() => withLive(chat.messages, chat.live), [chat.messages, chat.live]);
   const welcome = !messages.length && chat.pending !== 'unknown';
   const tail = messages.at(-1);
   const state = approval ? approval.questions?.length ? 'answer' : 'approval'
@@ -137,7 +138,6 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
   useLayoutEffect(() => { if (!sidebar) setSearchTick(0); }, [sidebar]);
   // A drawer left open must not come back the next time room runs out.
   useLayoutEffect(() => { if (!overlay) setDrawer(false); }, [overlay]);
-  const inspect = setInspector;
   /** What is being read: the thing just pressed, or else the first block that starts on screen. */
   function hold(node: Element, el?: Element) {
     const { top } = node.getBoundingClientRect(), y = (el: Element) => el.getBoundingClientRect().top - top;
@@ -197,6 +197,8 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     const node = scroll.current;
     if (!node?.firstElementChild) return;
     const observer = new ResizeObserver(() => {
+      // From here on a new work slides in. What was there as the chat opened just stands there.
+      node.dataset.open = '';
       if (bottom.current) jump();
       else {
         // A column that changes its width wraps the text above anew. What is being read stays where it is.
@@ -210,7 +212,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
     });
     observer.observe(node);
     observer.observe(node.firstElementChild);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); delete node.dataset.open; };
   }, [sessionId, !!messages.length, jump]);
 
   // The launcher keeps drafts in memory across closes, thread changes and page switches.
@@ -393,7 +395,7 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
             {messages.map((m, i) => m.role === 'user'
               ? <article key={m.id} className="xl-user" aria-label="我" inert={m.pending}>
                   {m.media.length > 0 && <div className={'xl-user-files' + (m.media.length > 1 ? ' is-many' : '')}>
-                    {m.media.map((file, k) => <Artwork file={file} key={k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
+                    {m.media.map((file, k) => <Artwork file={file} key={k} preview={() => setInspector(file)} edit={() => void add(file)}/>)}
                   </div>}
                   {m.text && <p className="xl-plain">{m.text}</p>}
                   {m.additions?.map(extra => <p key={extra.id} className="xl-plain xl-addition">{extra.text}</p>)}
@@ -405,17 +407,17 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
                 </article>
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
               : <article key={'to ' + messages[i - 1]?.id} className="xl-reply" aria-label="小蓝的回复">
-                  <ExecutionDetails message={m} onPreview={inspect} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
+                  <ExecutionDetails message={m} onPreview={setInspector} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
                     status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
-                  {m.text && <XiaolanReply text={m.text} files={m.media} open={inspect}/>}
+                  {m.text && <XiaolanReply text={m.text} files={m.media} open={setInspector}/>}
                   {m.proposal && <section className="xl-proposal" aria-label="计划">
                     <header><ChatIcon name="plan"/>计划<CopyButton value={m.proposal} label="复制计划"/></header>
-                    <XiaolanReply text={m.proposal} files={m.media} open={inspect}/>
+                    <XiaolanReply text={m.proposal} files={m.media} open={setInspector}/>
                     {m === tail && m.status === 'completed' && <button className="xl-primary" type="button" disabled={disabled}
                       onClick={implement}>实施这个计划<Icon name="right"/></button>}
                   </section>}
-                  {m.media.map((file, k) => <Artwork file={file} version={versions.get(file.name)} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
+                  {m.media.map(file => <Artwork file={file} version={versions.get(file.name)} key={file.name} preview={() => setInspector(file)} edit={() => void add(file)}/>)}
                   {m === tail && m.questions?.map((q, k) => <div key={k} className="xl-question">
                     <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" className="xl-question-option" disabled={blocked}
                       onClick={() => {
@@ -444,14 +446,14 @@ export default function XiaolanHomeChat({ onClose, drafts, first, tell }: {
         {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
-        submit={submit} newChat={() => changeChat()} search={search} inspect={() => inspect('list')} field={field} focus={focus}/>
+        submit={submit} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
     </Glide>
     <Linger>{inspector && <XiaolanInspector key={visit} messages={messages} selection={inspector} select={setInspector}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
       <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
-        onClick={() => inspector ? dismissPreview() : inspect(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>
+        onClick={() => inspector ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>
       <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
         onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
       <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
