@@ -7,6 +7,10 @@ const W = 960, H = 540, FPS = 24;
 const TAU = 2 * Math.PI;
 const effects = ['clear', 'stars', 'snow', 'rain', 'fireflies', 'bubbles', 'confetti'];
 const motions = ['still', 'float', 'sway', 'wave', 'spin', 'bounce', 'pulse', 'twinkle', 'fly', 'drift'];
+const MAX_LAYERS = 24;
+const MAX_SHAPES_PER_LAYER = 100;
+const MAX_TOTAL_SHAPES = 380;
+const MAX_ART_CHARS = 12000;
 const str = (description, values) => ({ type: 'string', description, ...(values && { enum: values }) });
 const numbers = { type: 'array', items: { type: 'number' } };
 export const sceneTool = {
@@ -20,9 +24,9 @@ export const sceneTool = {
       seconds: { type: 'number', description: '动画秒数，2 至 12' },
       background: str('从上到下的渐变，两种十六进制颜色用空格分隔，例如 #0c2057 #6f9bea'),
       effect: str('远景粒子特效', effects),
-      layers: { type: 'array', description: '画布固定 960×540。由远到近分层，不要边框。精细完整，角色需要细节和表情，身体、关节、运动部件可单独分层。最多 24 层。',
+      layers: { type: 'array', description: '画布固定 960×540。由远到近分层，不要边框。精细完整，角色需要细节和表情，身体、关节、运动部件可单独分层。最多 24 层，每层最多 100 个形状，整幅图最多 380 个形状。复杂主体请拆成连续图层，合法的超复杂图层也会由工具自动拆分。',
         items: { type: 'object', additionalProperties: false, required: ['art', 'motion'], properties: {
-          art: str('仅写本层的 SVG 形状片段，用画布绝对坐标。仅支持 path (d)，rect (x y width height rx)，ellipse (cx cy rx ry)，circle (cx cy r)，line，polygon (points)，text (x y font-size，居中)。样式限 fill、stroke（#RRGGBB 或 none）、stroke-width、opacity 属性，不用 style、分组、变换、滤镜、外部引用或 emoji。'),
+          art: str('仅写本层的 SVG 形状片段，用画布绝对坐标。仅支持 path (d)，rect (x y width height rx)，ellipse (cx cy rx ry)，circle (cx cy r)，line，polygon (points)，text (x y font-size，居中)。单个拆分后的图层不超过 12000 个字符。样式限 fill、stroke（#RRGGBB 或 none）、stroke-width、opacity 属性，不用 style、分组、变换、滤镜、外部引用或 emoji。'),
           motion: str('在关键帧上叠加的循环动作。still 为仅按关键帧运动。fly 从左飞到右，drift 缓慢水平浮动，wave 适合挥手。', motions),
           pivot: { ...numbers, description: '旋转/缩放锚点 [x,y]。摇摆、挥手须用关节坐标。' },
           cycles: { type: 'number', description: '全片循环次数，默认 2' },
@@ -34,21 +38,99 @@ export const sceneTool = {
   },
 };
 
-function check(ok) {
-  if (!ok) throw Error('invalid_art');
+function invalidArt(publicToolError, details = {}) {
+  const error = Error('invalid_art');
+  error.publicToolError = publicToolError;
+  error.details = details;
+  return error;
+}
+function check(ok, publicToolError = '绘图参数不符合工具要求。', details) {
+  if (!ok) throw invalidArt(publicToolError, details);
 }
 function n(input, fallback = 0, min = -4000, max = 4000) {
   const value = parseFloat(input);
   return Number.isFinite(value) ? Math.max(min, Math.min(max, value)) : fallback;
 }
 const color = (s, fallback) => /^#(?:[\da-f]{3}|[\da-f]{6}|[\da-f]{8})$/i.test(s) ? s : fallback;
+const shapePattern = () => /<(path|circle|rect|ellipse|polygon|line|text)\b([^<>]{1,6000})>(?:([^<>]{0,100})<\/text>)?/gi;
+const layerName = index => `第 ${index + 1} 层`;
+
+function shapeMatches(art, layerIndex) {
+  const label = layerName(layerIndex);
+  check(typeof art === 'string', `${label}缺少 art 字段。`, { layer: layerIndex + 1, code: 'missing_art' });
+  const matches = [...art.matchAll(shapePattern())];
+  let end = 0;
+  for (const match of matches) {
+    if (art.slice(end, match.index).trim()) {
+      throw invalidArt(`${label}包含不支持的绘图标记或文本。只保留基础形状片段。`, {
+        layer: layerIndex + 1, code: 'unsupported_markup',
+      });
+    }
+    end = match.index + match[0].length;
+  }
+  if (art.slice(end).trim()) {
+    throw invalidArt(`${label}末尾包含不支持的绘图标记或文本。只保留基础形状片段。`, {
+      layer: layerIndex + 1, code: 'unsupported_markup',
+    });
+  }
+  check(matches.length > 0, `${label}没有可绘制的基础形状。`, { layer: layerIndex + 1, code: 'empty_art' });
+  return matches;
+}
+
+function splitLayer(layer, layerIndex) {
+  const label = layerName(layerIndex);
+  check(layer && typeof layer === 'object', `${label}不是有效的图层对象。`, {
+    layer: layerIndex + 1, code: 'invalid_layer',
+  });
+  const matches = shapeMatches(layer.art, layerIndex);
+  const chunks = [];
+  let current = [];
+  let length = 0;
+  const push = () => {
+    if (!current.length) return;
+    chunks.push({ ...layer, art: current.join('') });
+    current = [];
+    length = 0;
+  };
+  for (const match of matches) {
+    const fragment = match[0];
+    if (current.length && (current.length >= MAX_SHAPES_PER_LAYER || length + fragment.length > MAX_ART_CHARS)) push();
+    current.push(fragment);
+    length += fragment.length;
+  }
+  push();
+  return chunks;
+}
+
+export function normalizeArtSpec(spec) {
+  check(spec && typeof spec === 'object', '绘图参数必须是对象。', { code: 'invalid_spec' });
+  check(Array.isArray(spec.layers) && spec.layers.length > 0 && spec.layers.length <= MAX_LAYERS,
+    `图层数量必须在 1 到 ${MAX_LAYERS} 层之间。`, { code: 'layer_limit', layers: spec.layers?.length });
+  check(JSON.stringify(spec).length <= 48000, '绘图描述超过 48000 个字符，请减少细节。', { code: 'spec_size' });
+  const layers = spec.layers.flatMap((layer, index) => splitLayer(layer, index));
+  check(layers.length <= MAX_LAYERS,
+    `复杂图层拆分后需要 ${layers.length} 层，最多只能有 ${MAX_LAYERS} 层。请减少细节。`, {
+      code: 'split_layer_limit', layers: layers.length, maxLayers: MAX_LAYERS,
+    });
+  const normalized = { ...spec, layers };
+  check(JSON.stringify(normalized).length <= 48000, '自动拆分后绘图描述超过 48000 个字符，请减少细节。', {
+    code: 'normalized_spec_size',
+  });
+  return normalized;
+}
 
 // Parse a small drawing vocabulary. No XML/HTML execution, file paths, URL fetches or scripts.
-function paint(ctx, art) {
-  check(typeof art === 'string' && art.length <= 12000);
-  let count = 0;
-  for (const [, tag, attrs, content] of art.matchAll(/<(path|circle|rect|ellipse|polygon|line|text)\b([^<>]{1,6000})>(?:([^<>]{0,100})<\/text>)?/gi)) {
-    check(++count <= 100);
+function paint(ctx, art, layerIndex) {
+  const label = layerName(layerIndex);
+  check(art.length <= MAX_ART_CHARS, `${label}超过 ${MAX_ART_CHARS} 个字符，请拆分图层。`, {
+    layer: layerIndex + 1, code: 'layer_size', chars: art.length, maxChars: MAX_ART_CHARS,
+  });
+  const matches = shapeMatches(art, layerIndex);
+  check(matches.length <= MAX_SHAPES_PER_LAYER,
+    `${label}包含 ${matches.length} 个形状，单层最多 ${MAX_SHAPES_PER_LAYER} 个。请拆分复杂主体。`, {
+      layer: layerIndex + 1, code: 'layer_shape_limit', shapes: matches.length, maxShapes: MAX_SHAPES_PER_LAYER,
+    });
+  for (const [shapeIndex, [, tag, attrs, content]] of matches.entries()) {
     const a = Object.fromEntries([...attrs.matchAll(/([\w-]+)\s*=\s*["']([^'"]{1,5400})["']/g)].map(([, k, v]) => [k, v]));
     const shape = new Path2D();
     const x = n(a.x), y = n(a.y);
@@ -72,21 +154,29 @@ function paint(ctx, art) {
       }
       default: {
         const d = tag === 'polygon' ? 'M' + a.points + 'Z' : a.d;
-        check(d && /^[MmLlHhVvCcSsQqTtAaZz\d\s,.-]+$/.test(d) && !/\d{6,}/.test(d));
-        try { shape.addPath(new Path2D(d)); } catch { throw Error('invalid_art'); }
+        check(d && /^[MmLlHhVvCcSsQqTtAaZz\d\s,.-]+$/.test(d) && !/\d{6,}/.test(d),
+          `${label}第 ${shapeIndex + 1} 个 ${tag} 的路径无效。只使用数字、空格、逗号和标准 SVG 路径命令。`, {
+            layer: layerIndex + 1, shape: shapeIndex + 1, code: 'invalid_path', tag,
+          });
+        try { shape.addPath(new Path2D(d)); } catch {
+          throw invalidArt(`${label}第 ${shapeIndex + 1} 个 ${tag} 的路径无法解析。`, {
+            layer: layerIndex + 1, shape: shapeIndex + 1, code: 'invalid_path', tag,
+          });
+        }
       }
     }
     if (fill) ctx.fill(shape);
     if (stroke) ctx.stroke(shape);
   }
-  check(count > 0);
-  return count;
+  return matches.length;
 }
 
-function makeLayer(spec) {
-  check(spec && typeof spec === 'object');
+function makeLayer(spec, layerIndex) {
+  check(spec && typeof spec === 'object', `${layerName(layerIndex)}不是有效的图层对象。`, {
+    layer: layerIndex + 1, code: 'invalid_layer',
+  });
   const canvas = createCanvas(W, H);
-  const shapes = paint(canvas.getContext('2d'), spec.art);
+  const shapes = paint(canvas.getContext('2d'), spec.art, layerIndex);
   const keys = (Array.isArray(spec.keys) ? spec.keys : []).slice(0, 20).filter(Array.isArray).map(k =>
     [n(k[0], 0, 0, 1), n(k[1]), n(k[2]), n(k[3], 1, 0, 6), n(k[4]), n(k[5], 1, 0, 1)]
   ).sort((a,b) => a[0] - b[0]);
@@ -165,14 +255,21 @@ export function hasEncoder(ffmpeg) {
   return result.status === 0 && /\blibx264\b/.test(result.stdout);
 }
 
-export async function renderArt(spec, { ffmpeg, signal, progress }) {
-  check(Array.isArray(spec.layers) && spec.layers.length > 0 && spec.layers.length <= 24);
-  check(JSON.stringify(spec).length <= 48000 && ['mp4','png'].includes(spec.format));
-  const video = spec.format === 'mp4';
-  const layers = spec.layers.map(makeLayer);
-  check(layers.reduce((sum, layer) => sum + layer.shapes, 0) <= 380);
-  if (video) check(layers.some(l => l.animated));
-  const [sky, ground] = String(spec.background).trim().split(/\s+/);
+export async function renderArt(spec, { ffmpeg, signal, progress, onNormalize }) {
+  const normalized = normalizeArtSpec(spec);
+  if (normalized.layers.length !== spec.layers.length) {
+    onNormalize?.({ originalLayers: spec.layers.length, layers: normalized.layers.length });
+  }
+  check(['mp4','png'].includes(normalized.format), 'format 只能是 mp4 或 png。', { code: 'format' });
+  const video = normalized.format === 'mp4';
+  const layers = normalized.layers.map(makeLayer);
+  const shapeCount = layers.reduce((sum, layer) => sum + layer.shapes, 0);
+  check(shapeCount <= MAX_TOTAL_SHAPES,
+    `整幅图包含 ${shapeCount} 个形状，最多 ${MAX_TOTAL_SHAPES} 个。请减少细节。`, {
+      code: 'total_shape_limit', shapes: shapeCount, maxShapes: MAX_TOTAL_SHAPES,
+    });
+  if (video) check(layers.some(l => l.animated), 'MP4 至少需要一层可运动图层。', { code: 'missing_motion' });
+  const [sky, ground] = String(normalized.background).trim().split(/\s+/);
   const canvas = createCanvas(W, H), ctx = canvas.getContext('2d');
   const gradient = ctx.createLinearGradient(0, 0, 0, H);
   gradient.addColorStop(0, color(sky, '#0c2057'));
@@ -180,7 +277,7 @@ export async function renderArt(spec, { ffmpeg, signal, progress }) {
   function frame(t) {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, W, H);
-    particles(ctx, spec.effect, t);
+    particles(ctx, normalized.effect, t);
     for (const layer of layers) layer.draw(ctx, t);
   }
   signal.throwIfAborted();
@@ -189,7 +286,7 @@ export async function renderArt(spec, { ffmpeg, signal, progress }) {
     return canvas.encode('png');
   }
   if (!ffmpeg) throw Error('no_encoder');
-  const frames = Math.round(n(spec.seconds, 6, 2, 12) * FPS);
+  const frames = Math.round(n(normalized.seconds, 6, 2, 12) * FPS);
   const child = spawn(ffmpeg, ['-hide_banner','-loglevel','error','-f','rawvideo','-pixel_format','rgba',
     '-video_size', W + 'x' + H, '-framerate', String(FPS), '-i','pipe:0','-an','-c:v','libx264',
     '-threads','2','-preset','veryfast','-crf','18','-pix_fmt','yuv420p','-movflags','+frag_keyframe+empty_moov+default_base_moof',

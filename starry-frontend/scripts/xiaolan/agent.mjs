@@ -92,7 +92,7 @@ export function userError(error) {
   if (/model.*(available|supported|exist)|model_not_found/i.test(message)) return '当前配置的 GPT 模型不可用，请检查服务端的模型权限。';
   if (/ENOENT/.test(message)) return '未找到 Codex 程序，请检查服务端安装。';
   if (/image_refused|safety|moderation|content.policy/i.test(message)) return '这次没有生成图片。可以换个安全的画面描述。';
-  if (message === 'invalid_art') return '小蓝没能绘制完整画面，请简化场景后再试。';
+  if (message === 'invalid_art') return error?.publicToolError || '小蓝没能绘制完整画面，请简化场景后再试。';
   if (message === 'invalid_animation') return '这次没有收到有效的多帧动画，请换个简单的动作再试。';
   if (message === 'image_failed') return '图片生成没有完成，请稍后再试。';
   return '小蓝这次没能完成，请稍后重试。';
@@ -444,7 +444,14 @@ export class HomeAgent {
           if (++renderAttempts > 2) throw Error('invalid_art');
           if (video && !cfg.ffmpeg) throw Error('no_encoder');
           emit('status', video ? '正在制作动画' : '正在绘制插画');
-          const bytes = await renderArt(args, { ffmpeg: cfg.ffmpeg, signal, progress: p => emit('status', '正在导出动画 ' + p + '%') });
+          const bytes = await renderArt(args, {
+            ffmpeg: cfg.ffmpeg,
+            signal,
+            progress: p => emit('status', '正在导出动画 ' + p + '%'),
+            onNormalize: ({ originalLayers, layers }) => {
+              if (layers > originalLayers) emit('status', `正在拆分复杂图层（${originalLayers} → ${layers} 层）并重试绘制`);
+            },
+          });
           signal.throwIfAborted();
           const title = String(args.title || '').trim().slice(0, 48) || (video ? '小蓝动画' : '小蓝插画');
           await save(bytes, video ? 'video' : 'vector', title);
@@ -464,7 +471,7 @@ export class HomeAgent {
           emit('status', '绘图额度不足，正在尝试矢量绘制');
           return '图片额度不足。若是原创插画，请使用 render_art 绘制矢量版并说明。若是照片或精确改图请直接告知限制。';
         }
-        if (e.message === 'invalid_art' && renderAttempts < 2) return '绘图格式无效。仅用规范基础形状、十六进制颜色、数字坐标并至少一层运动，简化后再试一次。';
+        if (e.message === 'invalid_art' && renderAttempts < 2) return userError(e) + ' 请修正后再试一次。';
         blockFurther = true;
         return userError(e) + ' 此次没有作品，不要换工具或继续重试。';
       } finally {

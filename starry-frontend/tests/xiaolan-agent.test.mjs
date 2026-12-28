@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { HomeAgent, projectImage, userError, publicHistory } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient, modelChoices } from '../scripts/xiaolan/codex.mjs';
-import { hasEncoder, renderArt } from '../scripts/xiaolan/scene.mjs';
+import { hasEncoder, normalizeArtSpec, renderArt } from '../scripts/xiaolan/scene.mjs';
 import { gifInfo, loopToVideo } from '../scripts/xiaolan/loop.mjs';
 
 const art = {
@@ -209,6 +209,33 @@ test('矢量画为真实 PNG，拒绝空白无动作影片、异常输入和已�
   await assert.rejects(renderArt({ ...art, layers:[{art:'<image/>',motion:'float'}] },opts), /invalid_art/);
   await assert.rejects(renderArt(art, { ...opts, signal:AbortSignal.abort(Error('cancel')) }),/cancel/);
   await assert.rejects(renderArt(art, { ...opts, ffmpeg:null }),/no_encoder/);
+});
+
+test('复杂矢量图层自动拆分，保留动画参数并返回具体校验提示', async () => {
+  const complex = Array.from({ length: 123 }, (_, i) =>
+    `<circle cx="${i}" cy="20" r="3" fill="#abc"/>`).join('');
+  const spec = {
+    title: '复杂图层', format: 'png', seconds: 2, background: '#000 #fff', effect: 'clear',
+    layers: [{ art: complex, motion: 'pulse', pivot: [320, 240], cycles: 3 }],
+  };
+  const normalized = normalizeArtSpec(spec);
+  assert.equal(normalized.layers.length, 2);
+  assert.deepEqual(normalized.layers.map(layer => layer.motion), ['pulse', 'pulse']);
+  assert.deepEqual(normalized.layers.map(layer => layer.pivot), [[320, 240], [320, 240]]);
+  const notices = [];
+  const png = await renderArt(spec, {
+    signal: signal(), progress() {}, onNormalize: info => notices.push(info),
+  });
+  assert.equal(png.subarray(1, 4).toString('ascii'), 'PNG');
+  assert.deepEqual(notices, [{ originalLayers: 1, layers: 2 }]);
+
+  const invalid = { ...spec, layers: [{ art: '<path d="M0,0 @"/>', motion: 'still' }] };
+  await assert.rejects(renderArt(invalid, { signal: signal(), progress() {} }), error => {
+    assert.equal(error.message, 'invalid_art');
+    assert.match(error.publicToolError, /第 1 层/);
+    assert.match(error.publicToolError, /路径无效/);
+    return true;
+  });
 });
 
 test('多帧 GIF 校验拒绝单帧、空值及截断内容', () => {
