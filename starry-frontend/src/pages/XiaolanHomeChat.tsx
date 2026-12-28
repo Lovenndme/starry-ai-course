@@ -78,6 +78,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
   const current = history.find(h => h.id === sessionId);
+  const wanted = history.some(h => h.id !== sessionId && !h.archived && (h.waiting || h.unread));
   const draft = drafts.get(sessionId) || blank;
   // Let a sent message or a changed setting reach the gateway first.
   const switchingDisabled = reading || chat.pending === 'saving' || (busy && !chat?.requestId);
@@ -343,7 +344,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     <Glide welcome={welcome} covered={covered}>
       <header className="xl-top">
         <div className="xl-top-tools" inert={beside}><div>
-          <button type="button" className="xl-tool" aria-label="历史对话" data-xl-tip="显示侧栏 (Ctrl+B)"
+          <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
             onClick={() => setSidebar(true)}><ChatIcon name="panel"/></button>
           <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
             onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>

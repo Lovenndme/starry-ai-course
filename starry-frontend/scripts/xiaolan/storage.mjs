@@ -93,16 +93,18 @@ export class Chats {
     for (const [key, schema] of Object.entries({
       pinned: 'INTEGER NOT NULL DEFAULT 0', archived: 'INTEGER NOT NULL DEFAULT 0',
       profile: 'TEXT', queue: "TEXT NOT NULL DEFAULT '[]'", native: "TEXT NOT NULL DEFAULT '{}'",
+      // How the last reply ended, if nobody had the chat open.
+      unread: "TEXT NOT NULL DEFAULT ''",
     })) {
       if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
     }
-    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
       'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
-      'profile=excluded.profile,queue=excluded.queue,native=excluded.native WHERE owner=excluded.owner');
+      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread WHERE owner=excluded.owner');
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
       const chat = decode(row);
       const last = chat.messages.at(-1);
-      last.status = 'interrupted';
+      chat.unread = last.status = 'interrupted';
       finishActivity(last);
       last.note = '服务重启，已保留收到的内容。';
       this.put(chat);
@@ -116,7 +118,7 @@ export class Chats {
       "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
-    return this.db.prepare("SELECT id,title,updated,running,pinned,archived FROM chats WHERE owner=? AND messages<>'[]'" +
+    return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND messages<>'[]'" +
       filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
   }
 
@@ -172,7 +174,13 @@ export class Chats {
     chat.updated = Date.now();
     chat.running = Number(chat.messages.at(-1)?.status === 'running');
     this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
-      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}));
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '');
+  }
+
+  /** Not a put(): reading a chat must not move it to the top of the history. */
+  read(chat) {
+    this.db.prepare("UPDATE chats SET unread='' WHERE owner=? AND id=? AND unread<>''").run(chat.owner, chat.id);
+    chat.unread = '';
   }
 
   emptyWorkspaces() {

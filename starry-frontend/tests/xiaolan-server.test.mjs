@@ -699,7 +699,70 @@ test('异常退出后历史中的运行状态改为中断，不重复扣费或�
   const next = new Chats(dir);
   t.after(async () => { next.close(); await rm(dir, { recursive: true, force: true }); });
   assert.equal(next.get('a', chat.id).messages[0].status, 'interrupted');
+  assert.equal(next.list('a')[0].unread, 'interrupted', '人不在的时候断掉的，侧栏要标出来');
   await assert.rejects(normalizeUpload(dataUrl.replace('image/png', 'image/jpeg')));
+});
+
+test('没人看着就结束的对话记成没看过，打开才算看过，次序不变', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const list = async () => (await a.request('history', { query: '' })).json();
+  const until = async (sessionId, ready) => {
+    for (let i = 0; i < 200; i++, await delay(10)) {
+      const row = (await list()).find(item => item.id === sessionId);
+      if (ready(row)) return row;
+    }
+    assert.fail('等不到那个状态');
+  };
+  const ended = row => !row.running;
+
+  const star = (await a.open()).sessionId;
+  const left = await a.request('turns', { sessionId: star, text: 'wait', requestId: id() });
+  await app.first;
+  await left.body.cancel();
+  assert.equal((await list())[0].unread, '', '还没做完，没有结果可看');
+  app.resume();
+  assert.equal((await until(star, ended)).unread, 'completed');
+
+  const hello = (await a.open({ new: true })).sessionId;
+  await a.turn({ sessionId: hello, text: '你好', requestId: id() });
+  const before = await list();
+  assert.deepEqual(before.map(row => [row.id, row.unread]), [[hello, ''], [star, 'completed']], '看着它做完的，不用再标');
+
+  assert.equal((await (await a.request('organize', { sessionId: star, change: { pinned: true } })).json()).unread, 'completed', '置顶和改名不算看过');
+  assert.equal((await b.request('sessions', { sessionId: star })).status, 404);
+  await app.restart();
+  assert.equal((await list())[1].unread, 'completed', '别人打不开，重启也不丢');
+  assert.deepEqual((await a.open({ sessionId: star })).history.map(row => [row.id, row.unread, row.updated]),
+    before.map(row => [row.id, '', row.updated]), '打开就是看过，排的位置不动');
+
+  const ask = async (sessionId, text) => {
+    const job = { sessionId, text, requestId: id() };
+    const stream = await a.request('turns', job);
+    const { waiting } = await until(sessionId, row => row.waiting);
+    await stream.body.cancel();
+    return { ...job, waiting };
+  };
+  const allow = await ask(star, 'approvals');
+  assert.equal(allow.waiting, 'approval');
+  const { history } = await a.open({ sessionId: hello });
+  assert.equal(history[0].waiting, 'approval', '换到别的对话，还看得见这一段在等人');
+  for (const { approvalId } of (await a.open({ sessionId: star })).approvals) {
+    assert.equal((await a.request('approve', { sessionId: star, approvalId, decision: 'accept' })).status, 200);
+  }
+  const allowed = await until(star, ended);
+  assert.deepEqual([allowed.waiting, allowed.unread], [undefined, 'completed'], '答应了就不再等人');
+  await (await a.request('watch', allow)).text();
+  assert.equal((await list())[0].unread, '', '断线期间做完的，接回来就看到了');
+
+  const stop = await ask(star, 'approvals');
+  await a.request('interrupt', stop);
+  assert.equal((await until(star, ended)).unread, '', '自己按停的，不用再提醒');
+
+  const question = await ask(hello, 'questions');
+  assert.equal(question.waiting, 'answer');
+  await a.request('interrupt', question);
+  await until(hello, ended);
 });
 
 test('权限保存到会话，自动审查转给用户的请求不能静默放行，刷新、并发批准与拒绝互不覆盖', async t => {

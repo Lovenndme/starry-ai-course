@@ -80,6 +80,10 @@ export interface HistoryItem {
   running: number;
   pinned?: number;
   archived?: number;
+  /** How the last reply ended, if nobody had the chat open. Opening it clears this. */
+  unread?: '' | 'completed' | 'failed' | 'interrupted';
+  /** Held up until the student answers or allows something. */
+  waiting?: 'answer' | 'approval';
 }
 
 export interface Session extends Chat {

@@ -359,6 +359,8 @@ async function execute(active, agent, chats, pending) {
       }
     }
     pending.delete(chat.id);
+    // Whoever watched it end or stopped it by hand knows already.
+    if (!listeners.size && !active.stopped) chat.unread = reply.status;
     try { chats.put(chat); } catch { reply.note = '本地保存失败，刷新前请先复制内容或下载作品。'; }
     broadcast('done', snapshot(chat));
     for (const res of listeners) res.end();
@@ -415,6 +417,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     catch { throw new Problem(503, '暂时无法搜索 Codex 会话，请重试。'); }
     return chats.list(owner).filter(row => matches.has(row.id));
   }
+  // Only a live turn can wait for the user, so this is never stored.
+  const withWaiting = rows => rows.map(row => {
+    const [first] = pending.get(row.id)?.approvals.values() || [];
+    return first ? { ...row, waiting: first.view.questions?.length ? 'answer' : 'approval' } : row;
+  });
   // A shared Codex process may still be serving other conversations. Never
   // stop it to unlock a folder. Retry only previously verified empty folders.
   const cleanups = new Set();
@@ -473,7 +480,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       const body = await readBody(req, route === 'turns' ? MAX_BODY : ['steer','approve','queue'].includes(route) ? 32000 : 1024);
       if (route === 'history') {
         if (typeof body.query !== 'string' || body.query.length > 100) throw new Problem(400, '搜索词请控制在 100 字内。');
-        return json(res, 200, await historyFor(owner, body.query.trim()));
+        return json(res, 200, withWaiting(await historyFor(owner, body.query.trim())));
       }
       if (route === 'sessions') {
         if (body.permission !== undefined && !permissions.has(body.permission)) throw new Problem(400, '权限模式无效。');
@@ -506,8 +513,9 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
           chats.put(chat);
         }
         if (!active) await hydrate(chat);
+        chats.read(chat);
         return json(res, 200, { ...snapshot(active?.chat || chat, active), profile: chat.profile || defaultProfile,
-          models, history: chats.list(owner), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek) });
+          models, history: withWaiting(chats.list(owner)), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek) });
       }
       const chat = chats.get(owner, body.sessionId);
       const active = pending.get(chat.id);
@@ -524,8 +532,8 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
             if (e instanceof Problem) throw e;
             throw new Problem(409, 'Codex 没有完成此操作，请稍后重试。');
           } finally { preparing.delete(chat.id); }
-          const { id, title, pinned, archived, updated, running } = current;
-          const row = { id, title, pinned, archived, updated, running };
+          const { id, title, pinned, archived, updated, running, unread } = current;
+          const [row] = withWaiting([{ id, title, pinned, archived, updated, running, unread }]);
           if (active) sendToListeners(active, 'metadata', row);
           return json(res, 200, row);
         }
@@ -558,7 +566,10 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       const { requestId } = body;
       if (!validId(requestId)) throw new Problem(400, '消息编号无效。');
       if (route === 'interrupt') {
-        if (active?.requestId === requestId) active.controller.abort(Error('interrupted'));
+        if (active?.requestId === requestId) {
+          active.stopped = true;
+          active.controller.abort(Error('interrupted'));
+        }
         return json(res, 200, { ok: true, stopped: active?.requestId === requestId });
       }
       if (route === 'steer') {
@@ -584,7 +595,10 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       }
       if (active?.requestId === requestId) return watch(res, active);
       if (route === 'watch' && active && chat.messages.some(m => m.id === requestId && m.role === 'user')) return watch(res, active);
-      if (chat.messages.some(m => m.id === requestId)) return terminal(res, active?.chat || await hydrate(chat));
+      if (chat.messages.some(m => m.id === requestId)) {
+        chats.read(chat);
+        return terminal(res, active?.chat || await hydrate(chat));
+      }
       if (route === 'watch') throw new Problem(404, '这条消息尚未送达。');
       if (active || preparing.has(chat.id)) throw new Problem(409, '小蓝正在回复上一条消息。');
       if (chat.messages.length >= 160) throw new Problem(409, '这段对话已满，请开启新对话。');

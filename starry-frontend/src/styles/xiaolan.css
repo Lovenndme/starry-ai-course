@@ -1,8 +1,8 @@
 /* Scope free chat to its dialog, independent of the current page and teaching chat. */
 .xl-chat {
   /* One look for the whole window. Hairlines, space and text colour tell the layers apart.
-     Ink is the only strong colour. Blue is for links and keyboard focus, the rest belongs
-     to Xiaolan and to the student's work.
+     Ink is the only strong colour. Blue is for links, keyboard focus and chats that want
+     the student, the rest belongs to Xiaolan and to the student's work.
      Radius  r1 small buttons and inline code, r2 rows, buttons and fields, r3 cards, menus
              and bubbles, r4 the composer, the window and dialogs. Or fully round.
      Type    12 times and notes, 13 tools and code, 14 interface, 15 prose and typing,
@@ -212,6 +212,9 @@
 .xl-top-tools { display: grid; flex: none; grid-template-columns: 1fr; transition: grid-template-columns var(--xl-move), margin var(--xl-move), opacity var(--xl-move); }
 .xl-top-tools[inert] { grid-template-columns: 0fr; margin-right: -4px; opacity: 0; }
 .xl-top-tools > div { display: flex; align-items: center; gap: inherit; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+/* The same dot as in the sidebar, while that is folded away. */
+.xl-top-tools [data-wanted] { position: relative; }
+.xl-top-tools [data-wanted=true]::after { content: ''; position: absolute; top: 5px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: var(--xl-blue); animation: xl-menu-in .2s; }
 .xl-top h2 {
   margin: 0 4px 0 8px; font-size: 14px; font-weight: 400; min-width: 0; max-width: 68%;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -303,9 +306,10 @@
 .xl-row:is(:hover, :focus-within, .is-current, :has([aria-expanded=true])) .xl-topic { color: var(--xl-ink); }
 .xl-row time { flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--xl-quiet); }
 :is(.xl-row, .xl-command-topic).is-current > time { color: var(--xl-dim); }
+:is(.xl-row, .xl-command-topic) > small { flex: none; font-size: 12px; color: var(--xl-blue); }
 .xl-row .xl-more { position: absolute; right: 4px; width: 26px; height: 26px; border-radius: var(--xl-r1); opacity: 0; }
 .xl-row:is(:hover, :focus-within, :has([aria-expanded=true])) .xl-more { opacity: 1; }
-.xl-row:is(:hover, :focus-within, :has([aria-expanded=true])) > :is(time,i) { visibility: hidden; }
+.xl-row:is(:hover, :focus-within, :has([aria-expanded=true])) > .xl-topic + * { visibility: hidden; }
 .xl-chat .xl-row .xl-more:is(:hover:not(:disabled), [aria-expanded=true]) { background: var(--xl-active); }
 .xl-topic-dialog {
   border: 0; border-radius: var(--xl-r4); margin: auto; width: min(calc(100vw - 32px), 388px);
@@ -488,6 +492,9 @@
 .xl-steps li i { width: 12px; height: 12px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; margin: 5px 2px 0; flex: none; }
 .xl-spinner { display: inline-block; flex: none; width: 14px; height: 14px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; }
 .xl-steps li i.xl-spinner, .xl-spinner { border-top-color: currentColor; animation: xl-spin .85s linear infinite; }
+/* Paused, not removed: the ring stops where it is and closes into the dot. */
+.xl-spinner { transition: scale var(--xl-move), background-color var(--xl-move), border-color var(--xl-move); }
+.xl-spinner.is-done { scale: .43; border-color: transparent; background-color: var(--xl-blue); animation-play-state: paused; }
 .xl-working-star { display: inline-flex; flex: none; color: var(--xl-brand); animation: xl-thinking 2.1s ease-in-out infinite; }
 .xl-proposal { margin-top: 12px; padding: 16px; border-radius: var(--xl-r3); border: 1px solid var(--xl-line); }
 .xl-proposal header { margin-bottom: 12px; display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 700; }

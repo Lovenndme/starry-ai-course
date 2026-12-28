@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Command } from 'cmdk';
 import { toast } from 'sonner';
 import { foxFaceUrl, Icon } from '../assets/icons';
-import type { HistoryItem } from '../lib/xiaolan';
+import type { Chat, HistoryItem } from '../lib/xiaolan';
+import { topicState } from '../lib/xiaolanTopics';
 import type { useXiaolan } from '../lib/useXiaolan';
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
@@ -93,6 +94,18 @@ function relativeTime(timestamp: number) {
   if (seconds < 604800) return Math.floor(seconds / 86400) + ' 天';
   const date = new Date(timestamp);
   return date.getMonth() + 1 + '/' + date.getDate();
+}
+
+const words = { answer: '等你回答', approval: '等你确认', unfinished: '没做完' };
+
+/** The end of a row. A ring while it works, a dot for a result not seen yet, words when the student is needed. */
+function TopicEnd({ item, chat }: { item: HistoryItem; chat: Chat }) {
+  const state = topicState(item, chat);
+  // One element for both, so the ring closes into the dot.
+  if (state === 'running' || state === 'done') return <i role="status" aria-label={state === 'done' ? '做完了，还没看' : '正在生成'}
+    className={'xl-spinner' + (state === 'done' ? ' is-done' : '')}/>;
+  if (state) return <small>{words[state]}</small>;
+  return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>;
 }
 
 type SidebarProps = {
@@ -195,8 +208,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
             }}>
             <ChatIcon name={item.running ? 'terminal' : 'history'}/>
             <span>{item.title}</span>
-            {item.running ? <i className="xl-spinner" role="status" aria-label="正在生成"/> :
-              <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
+            <TopicEnd item={item} chat={chat}/>
           </Command.Item>)}
         </Command.Group>)}
       </Command.List>
@@ -210,8 +222,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
             {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
               <button type="button" className="xl-topic" disabled={disabled} aria-current={chat?.sessionId === item.id}
                 onClick={() => changeChat(item.id)}>{item.title}</button>
-              {item.running ? <i className="xl-spinner" role="status" aria-label="正在生成"/> :
-                <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
+              <TopicEnd item={item} chat={chat}/>
               <TopicActions item={item} api={api} edit={edit}/>
             </div>)}
           </section>)}
