@@ -4,6 +4,14 @@ node_modules/
 .deepseek-test-logs/
 .xiaolan/
 dist/
+
+# 本地浏览器回归与生成/验收产物
+.playwright-cli/
+/output/
+/starry-frontend/output/
+/-
+/starry-frontend/-
+
 starry-frontend/docs/pipeline/preview/
 
 # 内部材料，只留在本机
