@@ -1,27 +1,43 @@
-import { describeAction, displayFilter, publicSummarySentence, publicSummaryTitle, toolDetails } from './activity.mjs';
+import { describeAction, displayFilter, publicProgressTitle, publicSummaryTitle, publicTitle, splitDeepSeekProgress, toolDetails } from './activity.mjs';
+import { deepSeekTitle } from './deepseek-title.mjs';
 
 // A turn owns one ordered log. App Server IDs are only correlation keys and are
 // never exposed to the browser. Interleaved calls retain their original slots.
-export function turnProgress({ emit, config, provider, cwd, media }) {
+export function turnProgress({ emit, config, provider, cwd, media, task, signal }) {
   const clean = displayFilter(config, cwd);
   const tools = new Map();
   const finished = new Set();
   const waiting = provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复';
   let serial = 0, remaining = 128 * 1024;
   let lastMessage, disposed = false;
+  let needsAnswer = false, blocked = false;
   const next = () => String(++serial);
   // Keep just one ephemeral heading. Consecutive sections can arrive in the
   // same item, with or without summaryPartAdded for index zero.
   let section, title = '';
+  let captionRequest;
+  function fillMissingTitle(action) {
+    if (provider !== 'deepseek' || !config.deepseek?.baseUrl || !task || !signal || signal.aborted ||
+        title || captionRequest || blocked || action.failed) return;
+    // One optional request per *web* turn, including any continuation.
+    // Never wait for it or let a late result replace the main stream.
+    captionRequest = new AbortController();
+    const pending = AbortSignal.any([signal, captionRequest.signal, AbortSignal.timeout(5000)]);
+    deepSeekTitle(config.deepseek, task, action.label, clean, pending).then(value => {
+      if (value && !pending.aborted && !disposed && !title && !blocked) showTitle(value);
+    }).catch(() => {}); // The normal live tool receipt remains available.
+  }
   function showTitle(value) {
+    captionRequest?.abort();
     if (title === value) return;
     title = value;
     emit('liveTitle', value);
   }
-  function clearTitle() {
+  function clearTitle(hold = false) {
     if (section) finished.add(section.id);
     section = undefined;
-    showTitle('');
+    if (hold) captionRequest?.abort();
+    else showTitle('');
   }
   function summary(method, { item, itemId, summaryIndex, delta }) {
     const id = item?.id || itemId;
@@ -39,8 +55,7 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
     if (method === 'item/completed') {
       const parts = item.summary;
       if (Array.isArray(parts) && parts.length > (section?.index ?? -1)) {
-        const caption = publicSummaryTitle(parts.at(-1), clean) ||
-          (provider === 'deepseek' && publicSummarySentence(parts.at(-1), clean));
+        const caption = publicSummaryTitle(parts.at(-1), clean);
         if (caption) showTitle(caption);
       }
       finished.add(id);
@@ -51,23 +66,52 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
     if (!section || summaryIndex > section.index) section = { id, index: summaryIndex, prefix: '' };
     if (method !== 'item/reasoning/summaryTextDelta' || typeof delta !== 'string' || section.prefix == null) return;
     const prefix = section.prefix + delta.slice(0, 160 - section.prefix.length);
-    const caption = publicSummaryTitle(prefix, clean) ||
-      (provider === 'deepseek' && publicSummarySentence(prefix, clean));
+    const caption = publicSummaryTitle(prefix, clean);
     if (caption) showTitle(caption);
     // Stop buffering as soon as the heading closes or the prefix is not a heading.
     section.prefix = caption || prefix.length >= 160 || /[\r\n]/.test(prefix) ||
       !/^[ \t]*(?:\*?$|\*\*)/.test(prefix) ? null : prefix;
   }
-  function update(id, text) {
-    if (!text) return;
-    emit('progress', { id, kind: 'update', text: text.slice(0, 4096), updatedAt: Date.now() });
+  // DeepSeek may omit phase, so the next tool (or turn end) decides whether
+  // this message is progress or the answer. Only the answer uses the original.
+  function setText(part, text, streaming = false) {
+    part.text = text;
+    if (provider !== 'deepseek') {
+      part.body = text;
+      return;
+    }
+    const { heading, body, tagged } = splitDeepSeekProgress(text, streaming);
+    part.tagged = tagged;
+    part.body = body;
+    if (heading !== part.heading || (!heading && title && body)) {
+      part.heading = heading;
+      // A standalone Markdown strong span can be the entire final answer.
+      // Only a tag or a known commentary phase is unambiguous while streaming.
+      if (tagged || part.kind === 'update') showTitle(publicTitle(heading, clean));
+      else if (body) showTitle('');
+    }
   }
-  function commit(final = false) {
+  function update(part) {
+    if (!part.body) return;
+    emit('progress', { id: part.id, kind: 'update', text: part.body.slice(0, 4096), updatedAt: Date.now(),
+      ...(part.heading && { titleSeparated: true }) });
+  }
+  function progressTitle(part) {
+    if (provider !== 'deepseek') return;
+    if (part.heading) return showTitle(publicTitle(part.heading, clean));
+    if (title || !part.body) return;
+    const caption = publicProgressTitle(part.body, clean);
+    if (caption) showTitle(caption);
+  }
+  function commit(final = false, followedByTool = false) {
     const part = lastMessage;
     lastMessage = undefined;
     if (!part?.text || part.kind === 'answer') return;
-    if (final && part.kind === 'pending') emit('delta', part.text);
-    else update(part.id, part.text);
+    if (final && part.kind === 'pending' && !part.tagged) emit('delta', part.text);
+    else {
+      if (followedByTool) progressTitle(part);
+      update(part);
+    }
   }
   function message(method, { item, itemId, delta }) {
     if (disposed) return;
@@ -78,34 +122,39 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
         part.streamed = true;
         emit('delta', delta);
       } else {
-        part.text = (part.text + delta).slice(0, 100001);
-        if (provider === 'deepseek' && (part.kind === 'update' || part.kind === 'pending')) {
-          const caption = publicSummaryTitle(part.text, clean);
-          if (caption) showTitle(caption);
-        }
-        if (part.kind === 'pending') emit('previewDelta', delta);
-        else if (Date.now() - part.sentAt >= 90) {
-          update(part.id, part.text);
+        const sent = part.body.length;
+        const chunk = delta.slice(0, 100001 - part.text.length);
+        // Once body text starts, later chunks cannot change the first line.
+        if (sent) {
+          part.text += chunk;
+          part.body = part.heading ? part.body + chunk : part.text;
+        } else setText(part, part.text + chunk, true);
+        if (part.kind === 'pending') {
+          const visible = sent ? chunk : part.body;
+          if (visible) emit('previewDelta', visible);
+        } else if (part.body && Date.now() - part.sentAt >= 90) {
+          update(part);
           part.sentAt = Date.now();
         }
       }
       return;
     }
     if (item?.type !== 'agentMessage' || (item.id && finished.has(item.id))) return;
-    const carriedTitle = provider === 'deepseek' && title &&
-      publicSummaryTitle(item.text || '', clean) === title;
-    if (!carriedTitle) clearTitle();
     // Only public agent messages can create narrative entries. Tool events
     // supply their own status and never speak on behalf of the model.
     if (method === 'item/completed' && item.id) finished.add(item.id);
     const commentary = item.phase === 'commentary' || item.delivery === 'async';
+    if (item.delivery === 'async' || item.questions?.length) blocked = true;
     if (method === 'item/started' || !lastMessage || lastMessage.key !== item.id) {
       commit();
+      // Wait for a complete prefix before swapping titles. An empty start
+      // event should not flash the generic waiting label between two steps.
+      clearTitle(provider === 'deepseek');
       // A compatible provider may omit phase or label every message final.
       // Stream those immediately, then classify by the next action boundary.
       const kind = commentary ? 'update' :
         item.phase === 'final_answer' && provider === 'openai' ? 'answer' : 'pending';
-      lastMessage = { key: item.id, id: next(), kind, text: '', sentAt: 0 };
+      lastMessage = { key: item.id, id: next(), kind, text: '', body: '', sentAt: 0 };
     }
     if (method !== 'item/completed') return;
     const part = lastMessage;
@@ -114,25 +163,22 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
       lastMessage = undefined;
       return;
     }
+    const hadPreview = !!part.body;
+    setText(part, item.text || part.text);
+    // Only explicit progress can prove that the last message isn't a final
+    // answer. Unmarked prose and ordinary Markdown answers are never replayed.
+    if (/[?？]\s*$/u.test(part.body)) blocked = true;
+    // Empty trailing frames don't satisfy an earlier successful tool.
+    if (part.text.trim()) needsAnswer = !!(part.tagged || commentary || part.kind === 'update');
     if (commentary || part.kind === 'update') {
-      let visible = item.text || part.text;
-      if (provider === 'deepseek') {
-        const caption = publicSummaryTitle(visible, clean);
-        if (caption) {
-          showTitle(caption);
-          visible = visible.replace(/^[ \t]*\*\*[^*\r\n]{1,120}\*\*[ \t]*(?:[:：—-][ \t]*)?/u, '').trim();
-        }
-      }
-      update(part.id, visible);
+      if (item.delivery !== 'async' && !item.questions?.length) progressTitle(part);
+      update(part);
       lastMessage = undefined;
       const questions = item.questions?.slice(0, 5).map(q => ({
         title: q.title.slice(0, 500), options: (q.options || []).slice(0, 8).map(o => o.slice(0, 240)),
       }));
       if (questions?.length) emit('questions', questions);
-    } else {
-      if (!part.text && item.text) emit('previewDelta', item.text);
-      part.text = item.text || part.text;
-    }
+    } else if (!hadPreview && part.body) emit('previewDelta', part.body);
   }
   function publish(state, running, action = describeAction(state.item)) {
     const extra = toolDetails(state.item, { cwd, media, clean, running, output: state.output, limit: remaining });
@@ -143,6 +189,10 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
       if (!entry.duration && state.started) entry.duration = Math.max(0, Date.now() - state.started);
     }
     emit('progress', entry);
+    if (!running && (entry.failed || action.failed || state.item.error)) {
+      blocked = true;
+      captionRequest?.abort();
+    }
   }
   function tool(method, { item, itemId, delta, changes, message: status }) {
     if (disposed) return;
@@ -185,9 +235,10 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
     }
     const action = describeAction(merged);
     if (!action) return;
-    if (!previous) {
+    if (!previous && merged.type !== 'contextCompaction') {
       if (provider !== 'deepseek') clearTitle();
-      commit();
+      commit(false, true);
+      needsAnswer = true;
     }
     const state = previous || { id: next(), output: '', sentAt: 0, started: start ? Date.now() : 0 };
     state.item = merged;
@@ -200,6 +251,7 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
       if (item.id) finished.add(item.id);
     }
     publish(state, start, action);
+    if (!previous && merged.type !== 'contextCompaction') fillMissingTitle(action);
     if (!start) {
       emit('status', tools.size ? '正在执行工具' : waiting);
       return merged;
@@ -218,5 +270,18 @@ export function turnProgress({ emit, config, provider, cwd, media }) {
     commit(true);
     dispose();
   }
-  return { message, summary, tool, finish, boundary() { clearTitle(); commit(); }, dispose };
+  return { message, summary, tool, finish, dispose,
+    boundary() { blocked = true; clearTitle(); commit(); },
+    continueIfNeeded() {
+      if (provider !== 'deepseek' || disposed || blocked || tools.size || !needsAnswer) return false;
+      if (lastMessage?.kind === 'pending' && !lastMessage.tagged && lastMessage.text.trim()) return false;
+      blocked = true;
+      commit();
+      // Item IDs are scoped to each native turn. Keep the public sequence
+      // and heading, but allow the new turn to start numbering items at 1.
+      finished.clear();
+      section = undefined;
+      return true;
+    },
+  };
 }

@@ -118,7 +118,7 @@ export class ChatError extends Error {
 }
 
 async function post(route: string, data: unknown, signal?: AbortSignal) {
-  if (location.protocol === 'file:') throw new ChatError('请从星启网页打开首页。离线文件无法连接小蓝。');
+  if (location.protocol === 'file:') throw new ChatError('离线文件无法连接小蓝，请从星启网页打开对话。');
   let result;
   try {
     result = await fetch(origin + '/api/xiaolan/' + route, {
@@ -126,7 +126,7 @@ async function post(route: string, data: unknown, signal?: AbortSignal) {
       credentials: 'include', cache: 'no-store', signal: signal ?? AbortSignal.timeout(15000),
     });
   } catch {
-    throw new ChatError('暂时连不上小蓝，请检查网络或首页小蓝服务。');
+    throw new ChatError('暂时连不上小蓝，请检查网络或小蓝对话服务。');
   }
   if (!result.ok) {
     const payload = await result.json().catch(() => ({}));
@@ -140,7 +140,7 @@ export async function openSession(sessionId?: string, fresh = false, permission?
   const response = await post('sessions', { sessionId, new: fresh, permission, profile },
     signal && AbortSignal.any([signal, AbortSignal.timeout(15000)]));
   const session = await response.json().catch(() => null);
-  if (!session?.sessionId) throw new ChatError('首页小蓝服务尚未连接。');
+  if (!session?.sessionId) throw new ChatError('小蓝对话服务尚未连接。');
   return session;
 }
 
@@ -159,7 +159,7 @@ export const approve = async (sessionId: string, approvalId: string, decision: '
 export async function receiveTurn(turn: Turn, watch: boolean, signal: AbortSignal, update: (event: ChatEvent) => void) {
   const response = await post(watch ? 'watch' : 'turns', turn, AbortSignal.any([signal, AbortSignal.timeout(46 * 60000)]));
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
-    throw new ChatError('首页小蓝服务未返回对话。');
+    throw new ChatError('小蓝没有返回对话内容。');
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = '';

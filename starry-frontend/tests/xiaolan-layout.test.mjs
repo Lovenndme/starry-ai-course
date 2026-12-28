@@ -56,6 +56,30 @@ test('占满一行的按钮，内容从左边排起', () => {
   }
 });
 
+test('主应用共用一个聊天入口，切换课程不重复挂载，点开才加载聊天窗口', () => {
+  const app = read('App.tsx');
+  const launcher = read('components/FloatingXiaolan.tsx');
+  assert.equal(app.match(/<FloatingXiaolan\b/g)?.length, 1);
+  assert.doesNotMatch(read('pages/CourseRoutePage.tsx'), /FloatingXiaolan|XiaolanHomeChat|xl-launch/);
+  assert.match(launcher, /import\(['"]\.\.\/pages\/XiaolanHomeChat['"]\)/);
+  assert.doesNotMatch(app + launcher, /^import (?!type )[^\n]*\/XiaolanHomeChat['"]/m);
+});
+
+test('自由对话窗可从两侧调整宽度，并保留可恢复和窄屏边界', () => {
+  const resize = read('components/XiaolanResize.tsx');
+  const css = read('styles/xiaolan.css');
+  assert.match(resize, /role="separator"/, '两侧拖边要能被键盘和辅助技术找到');
+  assert.match(resize, /setPointerCapture\(event\.pointerId\)/, '拖动途中离开边缘仍要保持指针捕获');
+  assert.match(resize, /onLostPointerCapture/, '系统中断拖动时要清理临时宽度');
+  assert.match(resize, /onDoubleClick=\{\(\) => commit\(null\)\}/, '双击边缘要恢复默认宽度');
+  assert.match(resize, /case 'Enter': commit\(null\)/, '键盘 Enter 要恢复默认宽度');
+  assert.match(resize, /localStorage\.setItem\(storageKey/, '用户主动调整的宽度要在重开对话窗后保留');
+  assert.match(resize, /event\.key === 'Escape'/, 'Escape 要取消尚未完成的拖动');
+  assert.match(css, /@media \(width > 960px\) and \(height > 600px\)/, '窄屏和矮窗口不应显示拖边');
+  assert.match(css, /\.xl-chat\.is-expanded[^\{]*\{[^}]*--xl-column: 812px/, '全屏布局应保持自己的内容宽度');
+  assert.match(css, /\.xl-chat:not\(\.is-expanded\) \.xl-resize \{ display: contents; \}/, '非全屏桌面才显示两侧拖边');
+});
+
 test('面板的代码和聊天窗口一起到', () => {
   for (const file of windowFiles) assert.doesNotMatch(read(file), /\b(?:lazy|import)\(/,
     file + ' 点开时才去取代码：慢了会先顶出占位再跳一次，一直取不到整个网页会变白。改成写在文件开头的 import');

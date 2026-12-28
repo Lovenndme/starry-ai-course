@@ -40,20 +40,27 @@ function commandInfo(command, aggregatedOutput, item) {
 // even if it happens to use the same phrasing.
 const legacyBridge = /^(?:我先|刚才有操作未成功，我接下来会|已完成 \d+ 项操作，接下来我会)(?:运行命令并查看结果|查看目录结构|读取相关文件|查找需要的文件|修改相关文件|查看图片|调用工具处理这一步|分配协作任务|整理上下文|搜索网页|生成图片|绘制图片|生成动画|绘制作品)。$/;
 
-// Only normalize legacy activity on the way out. No edits to stored chats,
-// assistant text or Codex history. Current events already carry updatedAt.
+// Use the model that produced this reply, not today's selection for the chat.
+// Only normalize legacy activity on the way out. Never edit stored messages.
 export function publicActivity(message) {
-  if (!message.progress?.some(row => row.kind === 'tool' && !row.updatedAt)) return message;
+  const deepseek = /^deepseek(?:[-./]|$)/i.test(message.runtime?.model || '');
+  const oldHeading = row => deepseek && row.kind === 'update' && !row.titleSeparated &&
+    typeof row.text === 'string' && row.text.trimStart().startsWith('**');
+  if (!message.progress?.some(row => oldHeading(row) || (row.kind === 'tool' && !row.updatedAt))) return message;
   const progress = message.progress.filter((row, index, entries) => {
     if (row.kind !== 'update' || row.updatedAt || !legacyBridge.test(row.text)) return true;
     const next = entries[index + 1];
     return next?.kind !== 'tool' || !!next.updatedAt;
   })
     .map(row => {
+      if (oldHeading(row)) {
+        const { heading, body } = splitDeepSeekProgress(row.text);
+        if (heading) return body ? { ...row, text: body } : null;
+      }
       if (row.kind !== 'tool' || !row.command || row.updatedAt) return row;
       const info = commandInfo(row.command, row.output || '', { ...row, success: !row.failed });
       return { ...row, ...info };
-    });
+    }).filter(Boolean);
   return { ...message, progress };
 }
 
@@ -110,28 +117,54 @@ export function displayFilter(config, cwd) {
   };
 }
 
-// The public summary stream uses a bold first line for its short status.
-// Never fall back to a sentence of body text, a partial title or item.content.
-export function publicSummaryTitle(section, clean) {
-  if (typeof section !== 'string') return '';
-  const match = /^[ \t]*\*\*([^*\r\n]{1,120})\*\*[ \t]*(?:[:：—-](?=\s*\S)|(?=\r?\n|$))/u.exec(section.slice(0, 160));
-  if (!match) return '';
-  const title = match[1].trim();
+const boldHeading = /^[ \t]*\*\*([^*\r\n]{1,120})\*\*[ \t]*(?:[:：—-]|(?=[\r\n]|$))/u;
+const progressHeading = /^【进度[：:]([^】\r\n]{1,120})】/u;
+
+// Only the explicit prefix identifies progress without a following tool.
+// Older threads use a Markdown title, which could also start a real answer.
+export function splitDeepSeekProgress(text, streaming = false) {
+  const start = text.trimStart();
+  const tagged = progressHeading.exec(start);
+  const match = tagged || boldHeading.exec(start);
+  if (match) return { heading: match[1], tagged: !!tagged, body: start.slice(match[0].length).trimStart() };
+  // A partial prefix must never flash in the preview, even one token at a time.
+  if (streaming && ('【进度'.startsWith(start) || /^【进度[：:][^】\r\n]{0,120}$/u.test(start) ||
+      /^(?:\*?|\*\*[^*\r\n]{0,120}\*?)$/u.test(start))) return { body: '' };
+  return { body: text };
+}
+
+// Validate the extracted heading separately. Rejected headings must not
+// reappear in the progress body just because they cannot become a live title.
+export function publicTitle(heading, clean) {
+  const title = heading?.trim() || '';
   if (!/[\p{L}\p{N}]/u.test(title) || /[\p{C}\p{Zl}\p{Zp}<>]|https?:\/\/|[a-z]:[\\/]/iu.test(title)
       || sensitiveFile.test(title) || clean(title) !== title) return '';
   return title;
 }
 
-// DeepSeek-compatible gateways may expose the model's public summary as prose
-// instead of Codex's bold heading parts. Keep the same privacy checks while
-// using only its first complete sentence as the live caption.
-export function publicSummarySentence(section, clean) {
+export function publicSummaryTitle(section, clean) {
   if (typeof section !== 'string') return '';
-  const first = section.replace(/^[ \t]*(?:[-*•]\s+|>\s+)/, '')
-    .match(/^(.{8,120}?[.!?。！？])(?:[ \t]|$)/u)?.[1]?.trim() || '';
-  if (!first || /[\p{C}\p{Zl}\p{Zp}<>]|https?:\/\/|[a-z]:[\\/]/iu.test(first)
-      || sensitiveFile.test(first) || clean(first) !== first) return '';
-  return first;
+  return publicTitle(boldHeading.exec(section.slice(0, 160))?.[1], clean);
+}
+
+// Only use an already public progress note, after the following tool has
+// established its role. Never promote a guessed answer or raw summary prose.
+// Keep the model's wording. Dropping introductory words is optional.
+export function publicProgressTitle(note, clean) {
+  const line = note.trim().split(/\r?\n/, 1)[0];
+  if (!line || line.length > 200 || !publicTitle(line, clean) ||
+      /[\x60<>{}\[\]\\/]|https?:|[?？]|【进度|[\w-]{36,}/iu.test(line) ||
+      secretField.test(line) || privateOutput.test(line)) return '';
+  const clauses = line.replace(/\*\*([^*]+)\*\*/g, '$1')
+    .split(/[。！；，;!]|[,.](?=\s|$)/u).map(s => s.trim()).filter(Boolean);
+  // A result followed by a next step is common. Prefer the announced action.
+  if (!clauses.length) return '';
+  const step = Math.max(0, clauses.findLastIndex(s => /^(?:接下来|下一步|现在|然后|随后|接着|再|我会|我先|我再)/.test(s)));
+  const action = s => s.replace(/^(?:接下来|下一步|现在|然后|随后|接着|首先)?我?(?:会|将)?(?:先|再)?\s*/u, '')
+    .replace(/^(?:使用|用)(?:另?一条|单独一条)?(?:独立的)?\s*PowerShell\s*(?:命令)?\s*/iu, '');
+  const phrase = action(clauses[step]) || action(clauses[step + 1] || '');
+  if (phrase.length < 4 || phrase.length > 48 || /[*#]|运行命令并查看结果|^(?:已完成\s*\d+\s*项操作|等待模型回复|正在处理)$/.test(phrase)) return '';
+  return publicTitle(phrase, clean);
 }
 
 // Codex describes the Windows shell using shell-escaped argv. Remove only a

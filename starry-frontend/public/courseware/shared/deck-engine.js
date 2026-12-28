@@ -146,6 +146,7 @@
    * 1. StarryDeckEngine — Slide + Step Controller (with managed timers)
    * ===================================================================== */
   function StarryDeckEngine(config) {
+    if (global.parent && global.parent !== global) document.body.classList.add('is-embedded');
     this.slides = config.slides || [];
     this.slideEls = Array.prototype.slice.call(document.querySelectorAll('.sd-slide'));
     this.navContainer = config.navContainer || document.getElementById('sdNav');

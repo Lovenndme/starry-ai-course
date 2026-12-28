@@ -1,4 +1,4 @@
-/* Homepage only. Keep course buttons, typography and the teaching chat independent. */
+/* Scope free chat to its dialog, independent of the current page and teaching chat. */
 .xl-chat {
   /* One look for the whole window. Hairlines, space and text colour tell the layers apart.
      Ink is the only strong colour. Blue is for links and keyboard focus, the rest belongs
@@ -50,7 +50,8 @@
   inset: 0;
   margin: auto;
   padding: 0;
-  width: min(1620px, 94vw);
+  --xl-default-width: min(1620px, 94vw);
+  width: var(--xl-default-width);
   height: min(1180px, 93dvh);
   max-width: none;
   max-height: none;
@@ -99,6 +100,52 @@
 .xl-chat[open] { display: flex; container: xl-chat / inline-size; animation: xl-enter .17s ease-out; }
 .xl-chat.is-expanded { width: 100vw; height: 100dvh; border-radius: 0; --xl-column: 812px; }
 .xl-chat[open][data-keyboard] { top: var(--xl-keyboard-top); bottom: auto; height: var(--xl-keyboard-height); }
+.xl-resize { display: none; }
+@media (width > 960px) and (height > 600px) {
+  .xl-chat:not(.is-expanded) {
+    --xl-window-width: min(var(--xl-user-width, var(--xl-default-width)), 100vw - 16px);
+    --xl-delta: calc(var(--xl-window-width) - var(--xl-default-width));
+    /* A default window already spans 94vw. Use some of its inner margins when widening. */
+    --xl-column: clamp(560px, 760px + min(0px, var(--xl-delta)) * .32 + max(0px, var(--xl-delta)) * 2, 1200px);
+    width: var(--xl-window-width);
+  }
+  .xl-chat:not(.is-expanded) .xl-resize { display: contents; }
+  .xl-resize > div {
+    position: absolute;
+    z-index: 13;
+    inset-block: 18px;
+    width: 8px;
+    cursor: ew-resize;
+    touch-action: none;
+    user-select: none;
+    outline: none;
+  }
+  .xl-resize-left { left: 0; }
+  .xl-resize-right { right: 0; }
+  .xl-resize > div::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    width: 3px;
+    height: 60px;
+    border-radius: 2px;
+    background: var(--xl-blue);
+    opacity: 0;
+    transition: opacity .14s;
+  }
+  .xl-resize > div:is(:hover, :focus-visible)::after { opacity: .48; }
+  .xl-chat[data-resizing=left] .xl-resize-left::after,
+  .xl-chat[data-resizing=right] .xl-resize-right::after { opacity: .9; }
+  .xl-chat[data-resizing] { user-select: none; cursor: ew-resize; }
+  /* Keep the scrollbar and the right resize grip on separate hit targets. */
+  .xl-chat:not(.is-expanded) .xl-scroll { inset-inline: 8px; }
+  .xl-chat:has(.xlf-pane) .xl-resize-right { display: none; }
+  @media (pointer: coarse) {
+    .xl-resize > div { width: 16px; }
+    .xl-chat:not(.is-expanded) .xl-scroll { inset-inline: 16px; }
+  }
+}
 .xl-chat *, .xl-chat { scrollbar-width: thin; scrollbar-color: var(--xl-stroke) transparent; }
 /* With a mouse: as wide as the thin one, but without arrows. The sidebar's shows only while it is in use. */
 @media (pointer: fine) {

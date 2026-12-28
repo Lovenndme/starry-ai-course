@@ -4,15 +4,15 @@ import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
-import { displayCommand } from '../scripts/xiaolan/activity.mjs';
+import { displayCommand, publicActivity } from '../scripts/xiaolan/activity.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { createCommandFailureGuard } from '../scripts/xiaolan/failure-guard.mjs';
 
-function fixture(provider = 'deepseek', media = []) {
+function fixture(provider = 'deepseek', media = [], options = {}) {
   const events = [];
   const emit = (type, value) => events.push({ type, value });
   const cwd = path.resolve('测试空间');
-  const log = turnProgress({ config: { deepseek: { key: 'fake-credential-for-tests' } }, cwd, media, provider, emit });
+  const log = turnProgress({ config: { deepseek: { key: 'fake-credential-for-tests' } }, cwd, media, provider, emit, ...options });
   const client = new CodexClient({});
   client.threads.set('t', { turnId: 'now', onEvent(method, params) {
     if (params.item?.type === 'agentMessage' || method === 'item/agentMessage/delta') log.message(method, params);
@@ -30,6 +30,104 @@ function fixture(provider = 'deepseek', media = []) {
 
 const shell = id => ({ type: 'commandExecution', id, command: 'Get-Content 星空.csv' });
 const text = (id, phase) => ({ type: 'agentMessage', id, phase });
+
+const captionOptions = {
+  config: { deepseek: { key: 'fake-credential-for-tests', baseUrl: 'https://example.invalid/v1/', model: 'deepseek-test' } },
+  task: '缩放图片后计算高度', signal: new AbortController().signal,
+};
+const captionResponse = content => Response.json({ choices: [{ finish_reason: 'stop', message: { content } }] });
+
+test('只有工具、没有进度时最多请求一次同模型短标题，不传命令、输出或私有摘要', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    calls.push({ url, body: JSON.parse(opts.body), redirect: opts.redirect });
+    return captionResponse('换算图片高度');
+  });
+  const f = fixture('deepseek', [], captionOptions);
+  f.end({ type: 'reasoning', id: 'r', summary: ['不应展示的普通段落。'] });
+  f.start(shell('first'));
+  f.end({ ...shell('first'), aggregatedOutput: 'abc123', exitCode: 0 });
+  f.start(shell('second'));
+  await delay(0);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://example.invalid/v1/chat/completions');
+  assert.equal(calls[0].redirect, 'error');
+  assert.equal(calls[0].body.model, 'deepseek-test');
+  assert.equal(calls[0].body.tools, undefined);
+  assert.deepEqual(JSON.parse(calls[0].body.messages[1].content), { 任务: captionOptions.task, 动作: '执行命令' });
+  assert.doesNotMatch(JSON.stringify(calls), /Get-Content|星空.csv|abc123|不应展示|fake-credential/);
+  f.finish();
+  assert.deepEqual(f.events.filter(e => e.type === 'liveTitle').map(e => e.value), ['换算图片高度', '']);
+  assert.equal(f.rows().some(r => r.kind === 'update'), false);
+});
+
+test('已经给出标题、能从公开进度提取动作、直接答复、非 DeepSeek 和敏感输入不请求短标题', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => captionResponse('不应调用'));
+  for (const [provider, task, note] of [
+    ['deepseek', '处理图片', '【进度：核对宽度】\n先算宽度。'],
+    ['deepseek', '处理图片', '我先核对图片宽度。'],
+    ['deepseek', '检查 token=abc123'],
+    ['deepseek', '检查 C:\\private\\notes.txt'],
+    ['deepseek', '核对 fake-credential-for-tests'],
+    ['openai', '处理图片'],
+  ]) {
+    const f = fixture(provider, [], { ...captionOptions, task });
+    if (note) f.end({ ...text('m'), text: note });
+    f.start(shell('c'));
+    f.finish();
+  }
+  const direct = fixture('deepseek', [], captionOptions);
+  direct.end({ ...text('m'), text: '500 像素' });
+  direct.finish();
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test('兼容中文引号和数学符号，单独数字、路径和多句答案仍不能当作补充标题', async t => {
+  let result;
+  t.mock.method(globalThis, 'fetch', async () => captionResponse(result));
+  for (const [value, title] of [
+    ['“核对 210 − 35 的差值”。', '核对 210 − 35 的差值'],
+    ['【进度：换算总格数÷组数】', '换算总格数÷组数'],
+    ['786432', ''], ['核对 C:\\private', ''], ['计算结果。下一句。', ''],
+  ]) {
+    result = value;
+    const f = fixture('deepseek', [], captionOptions);
+    f.start(shell('cmd'));
+    await delay(0);
+    assert.deepEqual(f.events.filter(e => e.type === 'liveTitle').map(e => e.value), title ? [title] : []);
+    f.dispose();
+  }
+});
+
+test('迟到的标题不覆盖主模型，故障、终止、敏感和非法标题都不影响答复', async t => {
+  let reply, pending;
+  t.mock.method(globalThis, 'fetch', async (_, opts) => {
+    pending = opts.signal;
+    return reply.promise;
+  });
+  for (const mode of ['end', 'new', 'abort', 'failed', 'invalid', 'private', 'network']) {
+    const controller = new AbortController();
+    const f = fixture('deepseek', [], { ...captionOptions, signal: controller.signal });
+    reply = Promise.withResolvers();
+    f.start(shell('c'));
+    f.end({ ...shell('c'), exitCode: mode === 'failed' ? 1 : 0 });
+    if (mode === 'end') f.finish();
+    if (mode === 'new') f.end({ ...text('next'), text: '【进度：新动作】' });
+    if (mode === 'abort') controller.abort();
+    if (['end', 'new', 'abort', 'failed'].includes(mode)) assert.ok(pending.aborted);
+    if (mode === 'network') reply.reject(Error('unavailable'));
+    else reply.resolve(captionResponse(mode === 'invalid' ? '**正文**' :
+      mode === 'private' ? 'fake-credential-for-tests' : '计算过时的宽度'));
+    await delay(0);
+    if (mode !== 'end' && mode !== 'abort') {
+      f.end({ ...text('answer'), text: '回答仍然可见。' });
+      f.finish();
+      assert.equal(f.events.find(e => e.type === 'delta').value, '回答仍然可见。');
+    }
+    const titles = f.events.filter(e => e.type === 'liveTitle' && e.value).map(e => e.value);
+    assert.deepEqual(titles, mode === 'new' ? ['新动作'] : []);
+  }
+});
 
 test('所有 provider 在 turn/start 请求自动摘要', async () => {
   for (const mode of ['chatgpt', 'api', 'deepseek']) {
@@ -143,7 +241,7 @@ test('DeepSeek 标题由模型公开摘要即时生成，非固定状态文案',
   assert.equal(titles().at(-1), '');
 });
 
-test('DeepSeek 兼容网关返回普通公开摘要时，标题取模型摘要的第一句', () => {
+test('DeepSeek 不把摘要字段中的自由文本截成标题', () => {
   const f = fixture('deepseek');
   const titles = () => f.events.filter(e => e.type === 'liveTitle').map(e => e.value);
   const item = { type: 'reasoning', id: 'ds-prose' };
@@ -152,8 +250,36 @@ test('DeepSeek 兼容网关返回普通公开摘要时，标题取模型摘要�
     itemId: item.id, summaryIndex: 0,
     delta: 'We need to map the task before choosing the next tool. This second sentence stays out of the caption.'
   });
-  assert.deepEqual(titles(), ['We need to map the task before choosing the next tool.']);
-  assert.equal(titles().includes('等待 DeepSeek 回复'), false);
+  f.end({ ...item, summary: ['An unmarked paragraph.'] });
+  assert.deepEqual(titles(), []);
+});
+
+test('漏写标题时只从已确认的模型进度里提取原话，不把普通答案、工具输出和敏感内容当标题', () => {
+  for (const [note, expected] of [
+    ['我先用一条 PowerShell 命令计算总像素。', '计算总像素'],
+    ['第一步得到 12 英寸。接下来我会用另一条 PowerShell 命令，换算成毫米。', '换算成毫米'],
+    ['我先用 PowerShell 计算十五片、每片八厘米的总长度，看它等于多少厘米。', '计算十五片、每片八厘米的总长度'],
+    ['我再用另一条独立的 PowerShell 命令，把 120 厘米换算成米，换算关系是每米 100 厘米。', '把 120 厘米换算成米'],
+    ['接下来，我用 PowerShell 按每米 100 厘米把 120 厘米换算成米。', '按每米 100 厘米把 120 厘米换算成米'],
+    ['我先核对 fake-credential-for-tests。', ''],
+    ['我先读取 C:\\secret\\note.txt。', ''],
+    ['先看看这个链接 https://example.test', ''],
+    ['我先检查 token=abcdef。', ''],
+    ['接下来我会运行命令并查看结果。', ''],
+  ]) {
+    const f = fixture();
+    const titles = () => f.events.filter(e => e.type === 'liveTitle' && e.value).map(e => e.value);
+    f.end({ ...text('a'), text: note });
+    assert.deepEqual(titles(), []);
+    f.start(shell('b'));
+    assert.deepEqual(titles(), expected ? [expected] : []);
+    f.end({ ...shell('b'), exitCode: 0, aggregatedOutput: '工具输出不能做标题。' });
+    f.end({ ...text('c'), text: '按比例缩放后的宽度是 800。' });
+    f.finish();
+    assert.equal(f.rows()[0].text, note);
+    assert.deepEqual(titles(), expected ? [expected] : []);
+    assert.equal(f.events.filter(e => e.type === 'delta').at(-1).value, '按比例缩放后的宽度是 800。');
+  }
 });
 
 test('DeepSeek 公开进度首行标题进入灰字，正文不重复显示标题', () => {
@@ -172,6 +298,170 @@ test('DeepSeek 公开进度首行标题进入灰字，正文不重复显示标�
   assert.equal(titles().at(-1), '检查星图布局');
   f.finish();
   assert.equal(titles().at(-1), '');
+});
+
+test('DeepSeek 各阶段的分片标题只进灰字，预览、更新和工具前提交均只含正文', () => {
+  const caption = '起稿小蓝号飞船与薄荷色舷窗';
+  const body = '我先画星海，再加上**向日葵**。';
+  for (const phase of [undefined, 'final_answer', 'partial_answer', 'commentary']) {
+    for (const separator of ['\n', '  \r\n\r\n', '：', ' — ']) {
+      const f = fixture();
+      const message = text('sketch', phase);
+      const content = '  **' + caption + '**' + separator + body;
+      f.start(message);
+      for (const chunk of content) f.delta(message.id, chunk);
+      f.end({ ...message, text: content });
+      f.start(shell('inspect'));
+      assert.deepEqual(f.events.filter(e => e.type === 'liveTitle').map(e => e.value), [caption]);
+      const preview = f.events.filter(e => e.type === 'previewDelta').map(e => e.value).join('');
+      assert.equal(preview, phase === 'commentary' ? '' : body);
+      for (const e of f.events.filter(e => e.type === 'progress' && e.value.kind === 'update')) {
+        assert.ok(e.value.text && body.startsWith(e.value.text));
+      }
+      assert.deepEqual(f.rows().map(row => row.text || row.kind), [body, 'tool']);
+      f.finish();
+      assert.equal(f.events.filter(e => e.type === 'liveTitle').at(-1).value, '');
+    }
+  }
+});
+
+test('DeepSeek 只有标题不占一行，完成事件可单独给出标题，也兼容只在增量中提供正文', () => {
+  for (const phase of [undefined, 'commentary']) {
+    const f = fixture();
+    f.end({ ...text('title', phase), text: '**核对舷窗轮廓**' });
+    f.start(shell('first'));
+    assert.deepEqual(f.rows().map(r => r.kind), ['tool']);
+    assert.equal(f.events.some(e => e.type === 'previewDelta'), false);
+    assert.equal(f.events.filter(e => e.type === 'liveTitle').at(-1).value, '核对舷窗轮廓');
+    f.end({ ...shell('first'), exitCode: 0 });
+    f.start(text('second', phase));
+    f.delta('second', '**校正坐标**\n坐标已取整。');
+    f.end(text('second', phase));
+    f.start(shell('second-tool'));
+    assert.equal(f.events.filter(e => e.type === 'liveTitle').at(-1).value, '校正坐标');
+    assert.deepEqual(f.rows().map(r => r.text || r.kind), ['tool', '坐标已取整。', 'tool']);
+    f.finish();
+  }
+});
+
+test('DeepSeek 保留行内强调和完整最终答案，GPT 的进度不受影响', () => {
+  const f = fixture();
+  f.start(text('note'));
+  f.delta('note', '**重点**');
+  f.delta('note', '是保留舷窗轮廓。');
+  f.end(text('note'));
+  f.start(shell('read'));
+  f.end({ ...shell('read'), exitCode: 0 });
+  assert.equal(f.rows()[0].text, '**重点**是保留舷窗轮廓。');
+  const answer = '**检查结果**\n\n图上有**两扇**舷窗。';
+  f.start(text('answer', 'final_answer'));
+  f.delta('answer', answer);
+  f.end({ ...text('answer', 'final_answer'), text: answer });
+  f.finish();
+  assert.deepEqual(f.events.filter(e => e.type === 'delta').map(e => e.value), [answer]);
+  assert.equal(f.events.some(e => e.type === 'liveTitle' && e.value === '检查结果'), false);
+  assert.equal(f.rows().length, 2);
+  const gpt = fixture('openai');
+  gpt.end({ ...text('note', 'commentary'), text: answer });
+  assert.equal(gpt.rows()[0].text, answer);
+});
+
+test('单独加粗的最终数值在流式预览和完成时都不会抢占灰字', () => {
+  for (const phase of [undefined, 'final_answer']) {
+    const f = fixture();
+    f.end({ ...text('first'), text: '【进度：核对两个数之差】' });
+    f.end({ ...shell('test'), exitCode: 0 });
+    f.start(text('final', phase));
+    for (const chunk of '**175**') f.delta('final', chunk);
+    f.end({ ...text('final', phase), text: '**175**' });
+    f.finish();
+    assert.deepEqual(f.events.filter(e => e.type === 'liveTitle').map(e => e.value), ['核对两个数之差', '']);
+    assert.deepEqual(f.events.filter(e => e.type === 'delta').map(e => e.value), ['**175**']);
+  }
+});
+
+test('DeepSeek 过滤掉的标题不会退回预览或进度，回看时不二次剥离正文的开头', () => {
+  const f = fixture();
+  const body = '**配色**：舷窗用薄荷绿。';
+  f.start(text('color'));
+  f.delta('color', '**隐藏 fake-credential-');
+  f.delta('color', 'for-tests**\n' + body);
+  f.end({ ...text('color'), delivery: 'async' });
+  f.finish();
+  assert.doesNotMatch(JSON.stringify(f.events), /fake-credential|隐藏|liveTitle/);
+  assert.deepEqual(f.events.filter(e => e.type === 'previewDelta').map(e => e.value), [body]);
+  const message = { runtime: { model: 'deepseek-test' }, progress: f.rows() };
+  assert.deepEqual(publicActivity(message).progress.map(p => p.text), [body]);
+});
+
+test('DeepSeek 在接收标题时中断不留下 Markdown 碎片，后续迟到消息不会重新点亮标题', () => {
+  const f = fixture();
+  f.start(text('stream'));
+  f.delta('stream', '**检查薄荷');
+  f.dispose();
+  f.delta('stream', '色舷窗**\n继续检查。');
+  f.end({ ...text('stream'), text: '**检查薄荷色舷窗**\n继续检查。' });
+  assert.deepEqual(f.events, []);
+});
+
+test('模型标记的动态标题按字符流入时只进灰字，工具之后的普通加粗答案原样保留', () => {
+  for (const phase of [undefined, 'final_answer', 'commentary']) {
+    const f = fixture();
+    const first = text('ratio', phase);
+    const note = '先核对 1920 × 1200 的宽高比。';
+    f.start(first);
+    for (const ch of '【进度：核对原始宽高比】\r\n' + note) f.delta(first.id, ch);
+    f.end(first);
+    f.start(shell('calc'));
+    f.end({ ...shell('calc'), exitCode: 0 });
+    f.end({ ...text('answer'), text: '**8:5**，缩略图高 **500 像素**。' });
+    f.finish();
+    assert.deepEqual(f.events.filter(e => e.type === 'liveTitle').map(e => e.value), ['核对原始宽高比', '']);
+    assert.deepEqual(f.rows().map(r => r.text || r.kind), [note, 'tool']);
+    assert.deepEqual(f.events.filter(e => e.type === 'delta').map(e => e.value), ['**8:5**，缩略图高 **500 像素**。']);
+    assert.doesNotMatch(JSON.stringify(f.events), /【|进度：/);
+  }
+});
+
+test('模型把明确标注的进度当成最后一条消息时，不伪装成最终答复或重发工具', () => {
+  const f = fixture();
+  f.end({ ...shell('first'), exitCode: 0 });
+  f.end({ ...text('second'), text: '【进度:核对缩略图高度】\n接下来核对高度。' });
+  f.finish();
+  assert.deepEqual(f.rows().map(r => r.text || r.kind), ['tool', '接下来核对高度。']);
+  assert.equal(f.events.some(e => e.type === 'delta'), false);
+  assert.equal(f.events.filter(e => e.type === 'liveTitle').at(-1).value, '');
+});
+
+test('只识别专用进度前缀，保留一般方括号，敏感标题不能回流到正文', () => {
+  const f = fixture();
+  f.start(text('check'));
+  f.delta('check', '【进度：隐藏 fake-credential-for-tests】\n检查颜色。');
+  f.end(text('check'));
+  f.start(shell('check-color'));
+  f.end({ ...shell('check-color'), exitCode: 0 });
+  f.start(text('answer'));
+  for (const ch of '【进度表】**颜色**已确认。') f.delta('answer', ch);
+  f.end(text('answer'));
+  f.finish();
+  assert.doesNotMatch(JSON.stringify(f.events), /fake-credential|隐藏|liveTitle/);
+  assert.equal(f.rows()[0].text, '检查颜色。');
+  assert.equal(f.events.find(e => e.type === 'delta').value, '【进度表】**颜色**已确认。');
+});
+
+test('旧 DeepSeek 工作过程只清理首行标题，保留原始历史、工具、行内强调和最终回答', () => {
+  const tool = { kind: 'tool', updatedAt: 1, command: 'Get-Location', failed: true };
+  const note = { kind: 'update', text: '**起稿小蓝号飞船与薄荷色舷窗**\n我先画**星海**。', updatedAt: 1 };
+  const message = { runtime: { model: 'deepseek-v4.1-flash-1214' }, text: '**已完成**\n绘本已生成。',
+    progress: [note, tool, { ...note, text: '**检查星海**' }, tool, { ...note, text: '**重点**是光线。' }] };
+  const original = structuredClone(message);
+  const view = publicActivity(message);
+  assert.deepEqual(view.progress, [{ ...note, text: '我先画**星海**。' }, tool, tool,
+    { ...note, text: '**重点**是光线。' }]);
+  assert.equal(view.text, original.text);
+  assert.deepEqual(message, original);
+  const gpt = { ...message, runtime: { model: 'gpt-6.3-astra' } };
+  assert.equal(publicActivity(gpt), gpt);
 });
 
 test('命令失败熔断，允许一次相同命令修正但阻止无限重试', () => {

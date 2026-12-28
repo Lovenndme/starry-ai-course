@@ -50,7 +50,8 @@ function instructions(video, quota, deepseek = false, output = false) {
     video ? '短片工具导出无声 MP4，请如实说明循环效果。' : '当前内置短片工具缺少 MP4 编码器。',
     '不要索取未成年人的敏感身份信息。拒绝危险、色情、欺凌和侵犯隐私的请求，不绕过安全拒绝。动画不仿冒公众人物或复制受保护角色和电影名场景。图片和视频不生成写实人体裸露。',
     quota ? '当前绘图额度不足，合适的原创插画可用 render_art 绘制并说明。' : '',
-    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。生成插画可用 render_art。按要求创作 HTML、SVG 或代码文件时直接编写文件。若需要在本轮公开进度中说明当前工作，摘要第一行必须单独使用 Markdown 粗体短标题，格式为 **根据当前任务即时生成的动作或对象**，控制在 80 个字符内。若当前摘要通道不支持粗体，第一句话本身必须是这个短标题，并以句号结束。标题要随实际发现变化，不要使用固定套话，也不要把正文、命令输出或凭据放进标题。' : '',
+    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。生成插画可用 render_art。按要求创作 HTML、SVG 或代码文件时直接编写文件。' : '',
+    deepseek ? '每次需要同步进度时，首行写【进度：短标题】，把短标题换成当前动作和对象，最多 80 字。下一行用自己的话说明进展，独立成句，不加粗标题、不用套话、不粘贴命令输出或凭据。只有在同一次响应中实际调用工具时才能写进度，写完必须立即发出对应的工具调用。仍有步骤未完成就继续调用工具，不能用进度消息结束任务。最后直接交付结果或说明阻碍，正常使用 Markdown，答案中不要写进度标记。' : '',
     output ? '新建文本作品时，简述方案并在同一响应中紧接着调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。进度文字和接下来的工具调用放在同一响应内，写完才发最终答复。描述刚写入的具体细节，不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
     deepseek && process.platform === 'win32' ? 'Windows 下不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。仅在工具列表明确提供独立补丁工具时直接用该工具。无专用工具时，新作品可用 PowerShell 的 UTF-8 文本命令分段保存，避免把大段文字作为外部程序参数。' : '',
   ].filter(Boolean).join('\n');
@@ -75,6 +76,7 @@ export function userError(error) {
   if (message === 'repeated_tool_failure') return (error.reason || '命令重复失败') + '，已停止重复重试。展开工作过程可查看失败详情。';
   if (message === 'interrupt_unconfirmed') return '已请求停止重复重试，尚未收到 Codex 的停止确认。请先检查工作区状态。';
   if (message === 'workspace') return '工作目录不可用，请检查目录权限。';
+  if (message === 'empty') return '模型结束了本轮，没有给出最终答复。';
   if (message === 'output_incomplete') return '模型在网页写完前结束了回复，文件还缺少 HTML 结束标记。';
   if (/out of credits|insufficient[_ ]credits|credit balance|billing_hard_limit/i.test(message)) {
     return 'Codex 工作区额度不足，本轮已停止。额度恢复后可以继续。';
@@ -125,11 +127,11 @@ function dataInput(image) {
 
 // Only the two visible message bodies are hydrated from a recorded gateway
 // turn. Never serialize raw protocol items, tool arguments or reasoning.
-export function turnText(turn, requestId) {
+export function turnText(turn, requestId, response = turn) {
   const question = turn.items.find(item => item.type === 'userMessage' && item.clientId === requestId);
-  if (!question) return;
+  if (!question || (response !== turn && response.items.some(item => item.type === 'userMessage'))) return;
   const text = question.content.find(part => part.type === 'text')?.text;
-  const answers = turn.items.filter(item => item.type === 'agentMessage' &&
+  const answers = response.items.filter(item => item.type === 'agentMessage' &&
     item.phase !== 'commentary' && item.delivery !== 'async');
   const finals = answers.filter(item => item.phase === 'final_answer');
   return [text, finals.length ? finals.map(item => item.text).join('') : answers.at(-1)?.text || ''];
@@ -222,13 +224,22 @@ export class HomeAgent {
     return this.clientFor(permission || 'ask', provider);
   }
 
-  async confirmTurn(chat, { provider, turnId }) {
+  async confirmTurn(chat, { provider, turnId, parentTurnId }) {
     const ref = chat.native[provider];
     const client = this.historyClient(provider, chat.permission);
     const [question, answer] = chat.messages.slice(-2);
-    for await (const turn of client.savedTurns(ref.id, 1)) {
-      const pair = turn.id === turnId && turnText(turn, question.id);
-      if (pair && pair[0] === question.text && pair[1] === answer.text) ref.turns[question.id] = turn.id;
+    let continuation;
+    for await (const turn of client.savedTurns(ref.id, parentTurnId ? 2 : 1)) {
+      if (parentTurnId && !continuation) {
+        if (turn.id !== turnId) return;
+        continuation = turn;
+        continue;
+      }
+      const pair = turn.id === (parentTurnId || turnId) && turnText(turn, question.id, continuation);
+      if (pair && pair[0] === question.text && pair[1] === answer.text) {
+        ref.turns[question.id] = turn.id;
+        if (continuation) (ref.continuations ??= {})[question.id] = turnId;
+      }
       break;
     }
   }
@@ -236,17 +247,25 @@ export class HomeAgent {
   async hydrate(chat) {
     for (const [provider, ref] of Object.entries(chat.native)) {
       const missing = new Map();
+      const continuations = new Map();
       for (let i = 0; i < chat.messages.length; i += 2) {
         const question = chat.messages[i];
-        if (question.text == null && ref.turns[question.id]) missing.set(ref.turns[question.id], i);
+        if (question.text == null && ref.turns[question.id]) {
+          missing.set(ref.turns[question.id], i);
+          if (ref.continuations?.[question.id]) continuations.set(ref.continuations[question.id], null);
+        }
       }
       if (!missing.size) continue;
       const client = this.historyClient(provider, chat.permission);
       for await (const turn of client.savedTurns(ref.id)) {
+        // Descending order puts an empty-input follow-up before its parent.
+        if (continuations.has(turn.id)) continuations.set(turn.id, turn);
         const index = missing.get(turn.id);
         if (index === undefined) continue;
         const question = chat.messages[index];
-        const pair = turnText(turn, question.id);
+        const childId = ref.continuations?.[question.id];
+        const response = childId ? continuations.get(childId) : turn;
+        const pair = response && turnText(turn, question.id, response);
         if (!pair || typeof pair[0] !== 'string') throw Error('thread_unavailable');
         [question.text, chat.messages[index + 1].text] = pair;
         missing.delete(turn.id);
@@ -280,6 +299,7 @@ export class HomeAgent {
   async steer(id, messageId, text) {
     const context = this.live.get(id);
     if (!context || context.epoch !== context.client.epoch) throw Error('too_late');
+    context.steered = true;
     await context.client.steer(context.threadId, messageId, text);
   }
 
@@ -479,22 +499,30 @@ export class HomeAgent {
         if (!signal.aborted) emit('canSteer', true);
       }
     };
-    const timeline = turnProgress({ emit, config: cfg, provider, cwd, media });
+    const timeline = turnProgress({ emit, config: cfg, provider, cwd, media, signal,
+      task: provider === 'deepseek' && !plan ? last.text : undefined });
     const failureGuard = createCommandFailureGuard();
     let directImage;
     const collaboration = plan ? 'plan' : context.wasPlanning || (restoring && binding) ? 'default' : undefined;
     context.wasPlanning = plan;
     context.running = true;
+    context.steered = false;
     try {
-      await client.run(context.threadId, input, { signal, tool, permission, cwd,
-        onApproval, ...profile, collaboration,
-        clientUserMessageId: last.id,
+      let originalTurnId, blocked = plan;
+      const invoke = parentTurnId => client.run(context.threadId, parentTurnId ? [] : input, {
+        signal, tool, permission, cwd, ...profile, collaboration,
+        onApproval(request) {
+          blocked = true;
+          return onApproval?.(request);
+        },
+        ...(parentTurnId ? { parentTurnId } : { clientUserMessageId: last.id }),
         onStart: turnId => {
           // Bind before emitting any data. Only the app server supplies these IDs.
           const ref = native[provider] ??= { id: context.threadId, turns: {} };
           if (ref.id !== context.threadId) throw Error('thread_unavailable');
           ref.through = messages.length + 1;
-          onNativeTurn?.(provider, turnId);
+          originalTurnId ??= turnId;
+          onNativeTurn?.(provider, turnId, parentTurnId);
           emit('status', provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复');
           emit('canSteer', true);
         },
@@ -503,6 +531,7 @@ export class HomeAgent {
           if (item?.type === 'reasoning' || method === 'item/reasoning/summaryTextDelta' ||
               method === 'item/reasoning/summaryPartAdded') return timeline.summary(method, params);
           if (method === 'model/rerouted') {
+            blocked = true;
             emit('runtime', { ...context.runtime, plan, model: params.toModel, rerouted: true });
             return;
           }
@@ -521,10 +550,12 @@ export class HomeAgent {
             return emit('proposal', item.text.slice(0, 60000));
           }
           if (method === 'serverRequest/resolved') {
+            blocked = true;
             emit('resolved', params.requestId);
             return;
           }
           if (method.startsWith('item/autoApprovalReview/')) {
+            blocked = true;
             emit('status', method.endsWith('started') ? 'Codex 正在审查操作' : '等待工具执行');
             return;
           }
@@ -550,6 +581,16 @@ export class HomeAgent {
           }
         },
       });
+      await invoke();
+      // Only a normally completed DeepSeek turn with positive evidence of
+      // missing delivery qualifies. Keep one writer, failure guard and log.
+      signal.throwIfAborted();
+      if (provider === 'deepseek' && originalTurnId && !blocked && !context.steered &&
+          !lastFailure && !written && !making && !directImage && !blockFurther && timeline.continueIfNeeded()) {
+        emit('canSteer', false);
+        await invoke(originalTurnId);
+        signal.throwIfAborted();
+      }
       if (writer && writer.incomplete()) throw Error('output_incomplete');
       timeline.finish();
       if (!written && directImage) {

@@ -1,63 +1,83 @@
-/* 首页独立入口，不参与课程航线或课内工作区的定位。 */
-.xl-head {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  align-items: center;
+/* 0%–100% is the available travel of the button's top-left corner. */
+.xl-track {
+  --size: 66px;
+  --edge: 12px;
+  position: fixed;
+  z-index: 40;
+  top: max(var(--edge), env(safe-area-inset-top));
+  left: max(var(--edge), env(safe-area-inset-left));
+  right: calc(var(--size) + max(var(--edge), env(safe-area-inset-right)));
+  bottom: calc(var(--size) + max(var(--edge), env(safe-area-inset-bottom)));
+  pointer-events: none;
 }
-.xl-head .cr-progress-row { grid-column: 1; }
-.cr-main:has(.xl-home) .cr-planet-gold { top: max(19%, 126px); right: 4%; width: 102px; }
-.xl-launch {
-  position: relative;
-  grid-area: 1 / 2 / 3 / 3;
-  isolation: isolate;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  height: 56px;
-  padding: 0 21px 0 77px;
-  border: 1.5px solid #9dd8ff;
-  border-radius: 20px;
-  background: linear-gradient(110deg, #e0f5ff, #fff 72%);
-  box-shadow: 0 4px 0 #b8e0fa, 0 10px 18px #357db916;
-  color: #1667af;
-  font-size: 17px;
-  font-weight: 750;
-  transition: transform .18s, box-shadow .18s;
-}
-.xl-launch img { position: absolute; bottom: 1px; left: 5px; width: 68px; transition: transform .25s; }
-.xl-launch svg { color: #3199ee; }
-.xl-launch:hover { transform: translateY(-2px); box-shadow: 0 5px 0 #a7d7f8, 0 12px 20px #357db925; }
-.xl-launch:hover img { transform: rotate(-6deg) translateY(-2px); }
-.xl-launch:active { transform: translateY(3px); box-shadow: 0 1px 0 #a7d7f8; }
 
+.xl-launch {
+  position: absolute;
+  left: 100%;
+  top: min(100%, 96px);
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  border: 3px solid white;
+  background: radial-gradient(circle at 38% 25%, #fff 5%, #dcf4ff 54%, #a8d8ff);
+  box-shadow: 0 0 0 1.5px #91caff, 0 4px 0 1px #76b7f4, 0 9px 20px #255f9b38;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: grab;
+  transition: box-shadow .18s;
+}
+.xl-launch > * { pointer-events: none; }
+.xl-launch img { width: 98%; transition: transform .2s; }
+.xl-launch svg { position: absolute; width: 39%; right: -6%; bottom: -6%; filter: drop-shadow(0 2px 2px #195a932b); }
+.xl-launch::after {
+  content: attr(aria-label);
+  position: absolute;
+  right: calc(100% + 14px);
+  pointer-events: none;
+  white-space: nowrap;
+  padding: 7px 13px;
+  border-radius: 16px;
+  background: white;
+  color: #1667af;
+  font-size: 14px;
+  font-weight: 700;
+  box-shadow: 0 2px 12px #174c8026;
+  opacity: 0;
+  transition: opacity .14s;
+}
+.xl-launch[data-side=left]::after { right: auto; left: calc(100% + 14px); }
+@media (hover: hover) {
+  .xl-launch:hover:not(:active) img { transform: translateY(-3px) rotate(-6deg); }
+  .xl-launch:hover:not(:active)::after { opacity: 1; transition-delay: .25s; }
+}
+.xl-launch:focus-visible::after, .xl-launch[aria-busy=true]::after { opacity: 1; }
+.xl-track button.xl-launch:active {
+  cursor: grabbing;
+  transform: none;
+  box-shadow: 0 0 0 2px #63b3ff, 0 2px 0 1px #76b7f4, 0 7px 20px #255f9b4d;
+}
 .xl-launch[aria-busy=true] { cursor: progress; }
-@media (min-width: 721px) and (max-width: 970px) {
-  .shell[data-page="route"] .shell-header { column-gap: 10px; padding-inline: 14px; font-size: 13px; }
-  .shell[data-page="route"] #logo img { width: clamp(116px, 15vw, 145px); }
-  .shell[data-page="route"] .shell-course { gap: 14px; }
-  .shell[data-page="route"] .shell-crumb { gap: 7px; }
-  .shell[data-page="route"] .mode-switch { width: 164px; }
-  .shell[data-page="route"] .shell-help { gap: 10px; }
-  .shell[data-page="route"] .shell-student { gap: 5px; font-size: 13px; }
-  .xl-home .cr-node-btn { padding-inline: 4px; }
-  .xl-home .cr-disc { width: clamp(86px, 11.5vw, 112px); height: auto; aspect-ratio: 15/14; }
-  .xl-home .cr-glyph { width: 51px; height: 51px; }
-  .xl-home .cr-name { font-size: 17px; }
+.xl-launch[aria-expanded=true] { opacity: 0; pointer-events: none; }
+/* Leave the lesson controls, achievement totals and mobile profile actions clear.
+   A position chosen by the student overrides these defaults on every page. */
+@media (max-width: 1360px), (max-height: 760px) {
+  .xl-track { --size: 56px; }
+}
+[data-route="#4"] .xl-launch { top: min(100%, 196px); }
+@media (min-width: 721px) {
+  [data-route="#2"] .xl-launch { left: calc(100% - 24px); }
+  :is([data-route="#6"], [data-route="#achievements"], .app-stage:has(.ld-main)) .xl-launch {
+    top: min(100%, 196px);
+  }
 }
 @media (max-width: 720px) {
-  .cr-main:has(.xl-home) .cr-planet { display: none; }
-  .xl-home.cr-inner { height: auto; min-height: 100%; }
-  .xl-home .cr-track-wrap { flex: auto; margin-top: 22px; }
-  .xl-head .cr-progress-row { gap: 6px; margin-top: 8px; }
-  .xl-head .cr-bar { height: 10px; width: clamp(48px, 17vw, 92px); }
-  .xl-head .cr-bar-text { font-size: 12px; }
-  .xl-launch { padding: 0 12px 0 52px; border-radius: 15px; font-size: 14px; height: 44px; gap: 6px; }
-  .xl-launch img { width: 48px; left: 2px; }
-  .xl-launch svg { width: 17px; }
+  [data-route="#profile"] .xl-launch { top: min(100%, 196px); }
+  .app-stage:has(.ld-main) .xl-launch { top: min(100%, 84px); }
 }
-@media (max-width: 355px) {
-  .xl-launch svg { display: none; }
-  .xl-head h1 { font-size: 19px; }
-  .xl-head .cr-bar { width: 42px; }
+@media (prefers-reduced-motion: reduce) {
+  .xl-launch, .xl-launch img, .xl-launch::after { transition: none; }
 }
-@media (prefers-reduced-motion: reduce) { .xl-launch, .xl-launch img { transition: none; } }

@@ -8,6 +8,7 @@ import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/Xiaolan
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
+import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Waiting } from '../components/XiaolanTransitions';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
@@ -56,6 +57,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   const [expanded, setExpanded] = useState(false);
   const [narrow, setNarrow] = useState(() => window.innerWidth < 960);
   const [sidebar, setSidebar] = useState(() => window.innerWidth >= 960);
+  const desktopSidebar = useRef(sidebar);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
   const [inspector, setInspector] = useState<Media | 'list'>();
@@ -126,6 +128,10 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
   }, []);
   useLayoutEffect(() => {
+    // Shrinking into the drawer should not change the user's desktop preference.
+    if (!narrow || inspector) desktopSidebar.current = sidebar && !inspector;
+  }, [sidebar, narrow, inspector]);
+  useLayoutEffect(() => {
     const el = dialog.current as HTMLDialogElement;
     const view = window.visualViewport;
     // The software keyboard may resize the visual viewport but not the page.
@@ -143,6 +149,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     const observer = new ResizeObserver(() => {
       const compact = el.clientWidth <= 900;
       if (compact && !wasNarrow) hideSidebar();
+      if (!compact && wasNarrow && desktopSidebar.current) setSidebar(true);
       wasNarrow = compact;
       setNarrow(compact);
     });
@@ -188,8 +195,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     return () => observer.disconnect();
   }, [sessionId, !!messages.length, jump]);
 
-  // The map belongs to this course homepage. Write each edit immediately, so
-  // closing the chat or switching threads during a request cannot lose a draft.
+  // The launcher keeps drafts in memory across closes, thread changes and page switches.
   function update(patch: Partial<Draft>) {
     saveDraft(drafts, sessionId, patch);
     redraw();
@@ -313,6 +319,8 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     // The window is up before the second click of a double-click, which must not close it again.
     onClick={e => { if (e.target === e.currentTarget && wasOutside.current && e.detail < 2) dismiss(); }}
     onKeyDown={e => {
+      // Don't exit a lesson preview or control the game behind the modal.
+      if (e.key === 'Escape' || e.code === 'Space' || e.code === 'ArrowUp') e.stopPropagation();
       if (edit || e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'b') {
@@ -427,6 +435,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
       close={dismissPreview} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
+    <XiaolanResize/>
     <XiaolanTooltip dialog={dialog}/>
     <Toaster position="top-center" theme="system" closeButton visibleToasts={3} duration={3600}
       offset={58} mobileOffset={{ top: 54, left: 18, right: 18 }} style={{ position: 'absolute' }}

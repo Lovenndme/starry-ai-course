@@ -2049,6 +2049,12 @@ html, body {
   .sd-lab-canvas-wrap { width: auto; height: 100%; max-width: 100%; }
 }
 
+/* The app's floating chat sits beside the heading on narrow screens. */
+@media (max-width: 540px) {
+  body.is-embedded .sd-header { padding-right: 66px; text-wrap: balance; }
+  body.is-embedded .sd-sparkle-glyph { display: none; }
+}
+
 @media (max-width: 820px) {
   html, body { overflow: auto; }
   .sd-app { height: auto; min-height: 100%; padding: 12px 10px 96px; }

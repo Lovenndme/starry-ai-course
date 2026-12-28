@@ -246,6 +246,7 @@ export class CodexClient {
     }
     if (!active) return;
     const turnId = params.turnId || params.turn?.id;
+    if (active.parentTurnId && turnId === active.parentTurnId) return;
     if (active.turnId && turnId && active.turnId !== turnId) return;
     if (method === 'turn/started') active.started(turnId);
     else if (method === 'turn/completed') {
@@ -390,7 +391,7 @@ export class CodexClient {
     if (turnId !== active.turnId) throw Error('too_late');
   }
 
-  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, effort = this.options.reasoning || 'max',
+  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, effort = this.options.reasoning || 'max',
     model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd }) {
     signal.throwIfAborted();
     const access = permissionConfig(permission);
@@ -410,7 +411,7 @@ export class CodexClient {
       active.finish(signal.reason || Error('interrupted'));
     };
     const active = {
-      signal, tool, onEvent, onApproval,
+      signal, tool, onEvent, onApproval, parentTurnId,
       started: id => {
         const first = !active.turnId;
         active.turnId = id;
@@ -443,7 +444,16 @@ export class CodexClient {
     const sandboxPolicy = access.sandbox === 'workspace-write'
       ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false }
       : { type: 'dangerFullAccess' };
+    // The native thread retains application context. Always replace the full
+    // map on a fresh DeepSeek request so the continuation cannot carry over.
+    const deepseek = this.options.mode === 'deepseek';
+    const additionalContext = deepseek ? {
+      progress: { kind: 'application', value: '需要工具时，在首个动作和后续不同阶段的工具调用前，第一行写【进度：动作和对象】，用你自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着发出工具调用，不得停在进度说明。直接回答、提问和最终答复均不加进度标题。' },
+      ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度，原任务尚未交付。沿用已取得的结果和原有约束，禁止重复已执行的操作或重写已完成的内容。缺少步骤时直接调用所需工具，不要再单独预告。任务已完成就立即给出最终答案，无法继续就明确说明阻碍。' } }),
+    } : undefined;
     this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
+      ...(deepseek && { additionalContext }),
+      ...(deepseek && parentTurnId && { parentTurnId, rootTurnId: parentTurnId, turnTrigger: 'xiaolan_progress' }),
       // Ask every provider for the model's own public progress summaries.
       // The UI still accepts only a bounded, filtered heading.
       summary: 'auto',

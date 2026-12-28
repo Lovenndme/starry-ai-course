@@ -9,6 +9,7 @@ import path from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
 import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-server.mjs';
 import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
+import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
 
 const origin = 'http://127.0.0.1:5173';
@@ -35,6 +36,20 @@ async function fixture(t, options = {}) {
     async run({ messages, emit, signal, save, load, permission, onApproval, cwd, profile, plan }) {
       calls++;
       const m = messages.at(-1);
+      if (m.text === 'progress-only') {
+        const timeline = turnProgress({ emit, config: cfg, cwd, provider: 'deepseek', media: [] });
+        emit('runtime', { model: 'deepseek-test', effort: 'max' });
+        timeline.message('item/completed', { item: {
+          id: 'height', type: 'agentMessage', text: '【进度：计算缩略图高度】\n接着核对缩放后的高度。',
+        } });
+        assert.equal(timeline.continueIfNeeded(), true);
+        timeline.message('item/completed', { item: {
+          id: 'height', type: 'agentMessage', text: '【进度：复核像素】',
+        } });
+        assert.equal(timeline.continueIfNeeded(), false);
+        timeline.finish();
+        return;
+      }
       if (m.text === 'captions') {
         emit('liveTitle', 'Designing SVG layout');
         emit('liveTitle', 'Positioning stars');
@@ -428,6 +443,25 @@ test('灰色标题只出现在当前运行快照，断线续接只恢复最新�
     await app.restart();
     assert.doesNotMatch(JSON.stringify(await client.open({ sessionId })), /Designing|Positioning|liveTitle/);
   }
+});
+
+test('DeepSeek 接续后仍只有进度，网关保留说明并报告缺少答案，不再重试也不保存标题', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const events = await client.turn({ sessionId, requestId: id(), text: 'progress-only' });
+  assert.deepEqual(events.filter(e => e.event === 'liveTitle').map(e => e.data), ['计算缩略图高度', '复核像素', '']);
+  assert.equal(events.some(e => e.event === 'delta'), false);
+  await app.restart();
+  for (const snapshot of [events.at(-1).data, await client.open({ sessionId })]) {
+    const reply = snapshot.messages.at(-1);
+    assert.equal(reply.status, 'failed');
+    assert.match(reply.note, /没有给出最终答复/);
+    assert.equal(reply.text, '');
+    assert.deepEqual(reply.progress.map(row => row.text), ['接着核对缩放后的高度。']);
+    assert.doesNotMatch(JSON.stringify(snapshot), /【进度|计算缩略图高度|复核像素|liveTitle/);
+  }
+  assert.equal(app.calls(), 1);
 });
 
 test('工具更新、刷新续接和重启后都保留每次调用的唯一位置，预览不混入正文', async t => {

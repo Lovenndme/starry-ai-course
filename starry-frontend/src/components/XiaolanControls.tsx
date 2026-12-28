@@ -191,13 +191,17 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   const receipt = ['Codex', runtime?.model, runtime?.effort].filter(Boolean).join(' · ');
   const time = durationMs ? elapsed(durationMs) : '';
   const toolRunning = live && progress.some(t => typeof t !== 'string' && t.kind === 'tool' && t.running);
-  const speaking = !!(message.text || message.preview || message.proposal);
+  // A stripped progress preview can arrive long before a tool's arguments.
+  // Show the model caption under that preview for the whole interval.
+  const speaking = !!(message.text || message.proposal || (message.preview && !liveTitle));
+  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|额度不足|导出/.test(status);
   const waiting = live && !speaking && !toolRunning && (!status || /^(?:等待.*回复|正在处理|正在思考)$/.test(status));
   const heading = waiting && (liveTitle || (status === '正在思考' ? status : ''));
   const last = progress.at(-1);
   // When a batch is last, the same disclosure shows the changing heading.
   // Never remove a keyboard user's focused toggle or an open receipt.
-  const inGroup = !!(heading && liveTitle && !open && !focused && !steps?.length &&
+  const inGroup = !!((waiting || (toolRunning && !speaking && !specificStatus)) && liveTitle &&
+    !message.preview && !open && !focused && !steps?.length &&
     last && typeof last !== 'string' && last.kind === 'tool');
   const since = waiting ? progress.reduce((time, row) =>
     Math.max(time, typeof row === 'string' ? 0 : row.updatedAt || 0), message.startedAt || 0) : message.startedAt;
@@ -221,7 +225,6 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   </>;
   // A running tool already has a live label. Preserve status updates that
   // convey extra information, including an approval or export percentage.
-  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|额度不足|导出/.test(status);
   const caption = running
     ? <>{waiting ? <span role="status" className="xl-run-live-text">
         {heading || (status === '等待 DeepSeek 回复' || runtime?.model?.startsWith('deepseek') ? '等待 DeepSeek 回复' : '等待模型回复')}

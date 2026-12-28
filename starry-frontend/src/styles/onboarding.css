@@ -66,7 +66,7 @@
 .cr-constellation.c-top{left:18%;top:11%}
 .cr-constellation.c-bot{right:6%;bottom:6%}
 .cr-planet{position:absolute}
-.cr-planet-gold{right:6%;top:12%;width:128px;animation:cr-drift 6.2s ease-in-out infinite}
+.cr-planet-gold{right:max(10%,100px);top:12%;width:102px;animation:cr-drift 6.2s ease-in-out infinite}
 .cr-planet-blue{left:5%;bottom:5%;width:136px;animation:cr-drift 7s 1s ease-in-out infinite}
 @keyframes cr-drift{50%{transform:translateY(-7px) rotate(2deg)}}
 .cr-sp{position:absolute;animation:id-twinkle 3.5s ease-in-out infinite}
@@ -207,7 +207,7 @@
 .ld-gallery{margin-top:13px;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:11px}
 
 .ld-arch-bar{flex:none;display:flex;align-items:center;justify-content:space-between;gap:12px;min-width:0}
-.ld-arch-tabs{display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:12px;background:#F1F5F9;border:1px solid #E3EAF2;min-width:0;max-width:100%}
+.ld-arch-tabs{display:inline-flex;align-items:center;gap:3px;padding:4px;border-radius:12px;background:#F1F5F9;border:1px solid #E3EAF2;min-width:0;max-width:100%;overflow-x:auto;scrollbar-width:none}
 .ld-arch-tab{height:32px;padding:0 13px;border-radius:9px;background:transparent;color:#546B80;font-size:13px;font-weight:600;white-space:nowrap;transition:background-color .16s ease,color .16s ease,box-shadow .16s ease}
 .ld-arch-tab:hover{color:#1D6BC6;background:#FFFFFF99}
 .ld-arch-tab.is-active{background:#FFFFFF;color:#1967A4;font-weight:700;box-shadow:0 1px 4px #214B751A}
@@ -242,7 +242,7 @@
 .ld-start-btn{--physical-depth:5px;--physical-press-distance:5px}
 
 @media (max-width:1360px) and (min-width:721px){
-  .ld-layout{grid-template-columns:296px minmax(0,1fr);padding:18px 24px 18px 0}
+  .ld-layout{grid-template-columns:280px minmax(0,1fr);padding:18px 40px 18px 0}
   .ld-rail{padding:18px 16px 16px 28px}
   .ld-rail-head .cr-bar{width:112px}
   .ld-card-inner{padding:20px 30px 16px}
@@ -258,7 +258,7 @@
 }
 
 @media (max-height:760px) and (min-width:721px){
-  .ld-layout{padding:14px 24px 14px 0}
+  .ld-layout{padding:14px 40px 14px 0}
   .ld-card-inner{padding:16px 30px 14px}
   .ld-title{font-size:23px}
   .ld-desc{margin-top:3px;font-size:14px}
@@ -321,11 +321,29 @@
   .tto-choose-btn{font-size:12px;height:32px;min-height:32px;--physical-padding:0 10px}
 }
 
+@media (min-width:721px) and (max-width:970px){
+  .shell[data-page="route"] .shell-header{column-gap:10px;padding-inline:14px;font-size:13px}
+  .shell[data-page="route"] #logo img{width:clamp(116px,15vw,145px)}
+  .shell[data-page="route"] .shell-course{gap:14px}
+  .shell[data-page="route"] .shell-crumb{gap:7px}
+  .shell[data-page="route"] .mode-switch{width:164px}
+  .shell[data-page="route"] .shell-help{gap:10px}
+  .shell[data-page="route"] .shell-student{gap:5px;font-size:13px}
+  .cr-node-btn{padding-inline:4px}
+  .cr-disc{width:clamp(86px,11.5vw,112px);height:auto;aspect-ratio:15/14}
+  .cr-glyph{width:51px;height:51px}
+  .cr-name{font-size:17px}
+}
+
 @media (max-width:720px){
   /* 02 窄屏适配 */
-  .cr-inner{min-height:0;padding:18px 14px 24px}
+  .cr-planet{display:none}
+  .cr-inner{height:auto;min-height:100%;padding:18px 14px 24px}
   .cr-head h1{font-size:21px}
-  .cr-track-wrap{min-height:0;margin-top:16px}
+  .cr-head .cr-progress-row{gap:6px;margin-top:8px}
+  .cr-head .cr-bar{height:10px;width:clamp(48px,17vw,92px)}
+  .cr-head .cr-bar-text{font-size:12px}
+  .cr-track-wrap{flex:auto;min-height:0;margin-top:22px}
   .cr-wave{display:none}
   .cr-nodes{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 10px;transform:none}
   .cr-node.is-low{margin-top:0}
@@ -340,10 +358,10 @@
   .ld-layout{display:flex;flex-direction:column;height:auto;min-height:100%;padding:10px 12px 20px;gap:10px}
 
   .ld-rail{padding:10px 12px;border-radius:16px;background:#FFFFFFD8;border:1px solid #E3E9EF;overflow:visible}
-  .ld-rail-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
+  .ld-rail-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:42px;padding-right:54px}
   .ld-rail-head h2{font-size:16px;white-space:nowrap}
   .ld-rail-head .cr-progress-row{margin-top:0;gap:8px}
-  .ld-rail-head .cr-bar{width:68px;height:10px}
+  .ld-rail-head .cr-bar{width:clamp(28px,100vw - 292px,68px);height:10px}
   .ld-rail-head .cr-bar-text{font-size:12px;white-space:nowrap}
 
   .ld-list{display:flex;flex-direction:row;gap:8px;padding:10px 2px 2px;overflow-x:auto;overflow-y:hidden;-webkit-overflow-scrolling:touch;scrollbar-width:none}

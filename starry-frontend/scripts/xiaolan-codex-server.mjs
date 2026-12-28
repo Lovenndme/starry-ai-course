@@ -289,8 +289,8 @@ async function execute(active, agent, chats, pending) {
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
       profile: chat.profile, plan: active.plan,
       native: chat.native,
-      onNativeTurn(provider, turnId) {
-        active.nativeTurn = { provider, turnId };
+      onNativeTurn(provider, turnId, parentTurnId) {
+        active.nativeTurn = { provider, turnId, parentTurnId };
         chats.put(chat);
       },
       onApproval: request => waitForDecision(active, request, broadcast),
