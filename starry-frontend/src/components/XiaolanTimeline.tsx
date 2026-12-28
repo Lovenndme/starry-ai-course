@@ -47,28 +47,42 @@ function describe(tools: Tool[], running: boolean) {
     if (group) group.push(tool);
     else counts.set(tool.label, [tool]);
   }
+  const active = running ? tools.filter(t => t.running) : [];
+  if (active.length) return active.length === 1 ? actionSummary(active[0]) : '正在并行执行 ' + active.length + ' 项操作';
   return [...counts].map(([label, group]) => {
-    const active = running && group.some(t => t.running);
-    const prefix = active ? '正在' : '已';
-    if (label === '执行命令') return (active ? '正在执行 ' : '已运行 ') + group.length + ' 条命令';
-    if (label === '查看图片') return prefix + '查看 ' + group.length + ' 张图像';
-    if ((label === '读取文件' || label === '修改文件') && group.every(t => t.count)) {
-      const files = group.reduce((sum, t) => sum + t.count!, 0);
-      return prefix + (label === '读取文件' ? '读取 ' : '编辑 ') + files + ' 个文件';
+    if (label === '执行命令') return '已运行 ' + group.length + ' 条命令';
+    if (label === '搜索文件' && group.every(t => t.empty)) return '最后一项搜索无匹配';
+    const done = group.filter(t => !t.failed && !t.running);
+    if (!done.length) return group.length === 1 && group[0].detail ? label + ' ' + group[0].detail : label;
+    if (label === '查看图片') return '已查看 ' + done.length + ' 张图像';
+    if ((label === '读取文件' || label === '修改文件') && done.every(t => t.count)) {
+      const name = done[0].detail;
+      const verb = label === '读取文件' ? '已读取 ' : '已编辑 ';
+      if (name && done.every(t => t.count === 1 && t.detail === name)) {
+        const size = done.at(-1)?.bytes;
+        if (size) return '已写入 ' + name + ' · ' + size.toLocaleString('zh-CN') + ' 字节';
+        return verb + name + (done.length > 1 ? ' ' + done.length + ' 次' : '');
+      }
+      if (done.every(t => t.count === 1 && t.detail)) return verb + new Set(done.map(t => t.detail)).size + ' 个文件';
     }
-    return prefix + label + ' ' + group.length + ' 次';
+    return '已' + label + ' ' + done.length + ' 次';
   }).join('、');
 }
 
 // Keep the live chip short and human-readable. The full command remains behind
 // the disclosure below, while this line mirrors Codex's visible action summary.
 function actionSummary(tool: Tool) {
+  if (tool.detail && (tool.label === '修改文件' || tool.label === '读取文件')) {
+    return (tool.label === '修改文件' ? '正在编辑 ' : '正在读取 ') + tool.detail;
+  }
   if (tool.label === '执行命令') {
     const command = String(tool.command || '').replace(/\s+/g, ' ').trim();
+    const sleep = /^Start-Sleep\s+(?:-Seconds\s+)?(\d+)$/i.exec(command);
+    if (sleep) return '正在等待 ' + sleep[1] + ' 秒';
     if (/\b(?:apply_patch|Set-Content|Out-File|Add-Content|New-Item)\b/i.test(command)) return '正在修改文件';
     if (/\b(?:Get-Content|Get-ChildItem|Get-Item|Select-Object|type|cat|head|tail|dir|ls)\b/i.test(command)) return '正在读取工作区';
     if (/\b(?:rg|grep|findstr|Where-Object)\b/i.test(command)) return '正在搜索文件';
-    if (/\b(?:npm|pnpm|yarn|node|python|pytest|vitest|playwright)\b/i.test(command)) return '正在运行检查';
+    if (/\b(?:pytest|vitest|tsc|playwright test|npm (?:run )?test)\b/i.test(command)) return '正在运行检查';
     return '正在执行命令';
   }
   const labels: Record<string, string> = {
@@ -81,15 +95,16 @@ function actionSummary(tool: Tool) {
 
 type DisclosureProps = {
   group?: boolean; icon: ReturnType<typeof symbol>; title: string; failure?: string;
-  children?: ReactNode;
+  liveTitle?: string; children?: ReactNode;
 };
-function Disclosure({ group, icon, title, failure, children }: DisclosureProps) {
+function Disclosure({ group, icon, title, failure, liveTitle, children }: DisclosureProps) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const row = <>
     <ChatIcon name={icon} size={16}/>
-    <span className="xl-run-label">{title}</span>
+    {liveTitle ? <span role="status" className="xl-run-label xl-run-live-text">{liveTitle}</span>
+      : <span className="xl-run-label">{title}</span>}
     {failure && <span className="xl-run-error">{failure}</span>}
   </>;
   if (!children) return <div className="xl-run-item">{row}</div>;
@@ -99,7 +114,8 @@ function Disclosure({ group, icon, title, failure, children }: DisclosureProps) 
     setOpen(false);
     button.current?.focus();
   }}>
-    <button className={group ? 'xl-run-group' : 'xl-run-item'} type="button" ref={button} title={title}
+    <button className={group ? 'xl-run-group' : 'xl-run-item'} type="button" ref={button}
+      title={liveTitle ? liveTitle + ' · ' + title : title}
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
       {row}<Icon name="next" size={13}/>
     </button>
@@ -125,7 +141,7 @@ function ToolResult({ item, running, onPreview }: { item: Tool; running: boolean
   }, [item.output]);
   const { command, detail, label, failed, exitCode, truncated, image } = item;
   const active = running && item.running;
-  const state = active ? '正在运行' : item.running ? '已中断' : failed ? '未成功' : '成功';
+  const state = active ? '正在运行' : item.running ? '已中断' : failed ? '未成功' : item.empty ? '最后一项搜索无匹配' : '成功';
   // Only render the gateway's public text as text. Shell output is never Markdown.
   return <div className="xl-tool-result">
     <header>
@@ -145,7 +161,7 @@ function ToolResult({ item, running, onPreview }: { item: Tool; running: boolean
       {truncated && <span>内容已截断</span>}
       <span className={failed ? 'xl-run-error' : undefined}>
         {active ? <i className="xl-spinner"/> : !item.running && <Icon name={failed ? 'close' : 'tick'} size={14}/>}
-        {state}{exitCode !== undefined && exitCode !== 0 && ' · 退出码 ' + exitCode}
+        {state}{exitCode !== undefined && (exitCode !== 0 || failed) && ' · 退出码 ' + exitCode}
       </span>
     </footer>
   </div>;
@@ -157,40 +173,46 @@ const ToolRow = memo(function ToolRow({ item, running, onPreview }: {
   const { command, detail, duration, label } = item;
   const time = duration < 1000 ? duration + 'ms' : Math.round(duration / 1000) + 's';
   const prefix = item.running ? (running ? '正在' : '已中断 · ') : duration ? '已在 ' + time + ' 内' : '已';
-  const action = command ? '运行' : label;
-  const title = prefix + action + (command || detail ? ' ' + (command || detail) : '');
+  const action = command && !detail ? '运行' : label;
+  const title = prefix + action + (detail || command ? ' ' + (detail || command) : '') +
+    (item.part ? ' · 第 ' + item.part + ' 段' : '');
   const hasDetails = command || detail || item.output || item.image || item.exitCode !== undefined;
-  return <Disclosure icon={symbol(label)} title={title} failure={item.failed ? '未成功' : undefined}>
+  return <Disclosure icon={symbol(label)} title={title} failure={item.failed ? item.reason || '未成功' : undefined}>
     {hasDetails && <ToolResult item={item} running={running} onPreview={onPreview}/>}
   </Disclosure>;
 });
 
-function ToolGroup({ tools, running, onPreview }: { tools: Tool[]; running: boolean; onPreview?: Preview }) {
-  const failures = tools.filter(t => t.failed).length;
+type LiveHeading = { liveTitle?: string; details?: ReactNode };
+function ToolGroup({ tools, running, onPreview, liveTitle, details }: LiveHeading & {
+  tools: Tool[]; running: boolean; onPreview?: Preview;
+}) {
+  const failures = tools.filter(t => t.failed);
   const active = running ? tools.find(t => t.running) : undefined;
+  const icon = liveTitle && tools.every(t => t.command) ? 'terminal' : symbol((active || tools[0]).label);
   // Keep existing thumbnails mounted when another image in the group starts.
   const gallery = tools.every(t => t.image && !t.command && !t.output && !t.failed);
   return <div className={'xl-run-group-wrap' + (active ? ' is-running' : '')}>
-    <Disclosure group icon={symbol(tools[0].label)} title={describe(tools, running)}
-      failure={failures ? failures + ' 次未成功' : undefined}>
+    <Disclosure group icon={icon} title={describe(tools, running)} liveTitle={liveTitle}
+      failure={failures.length === 1 && failures[0].reason
+        ? failures[0].reason : failures.length ? failures.length + ' 次未成功' : undefined}>
       {gallery
         ? <div className="xl-run-images">{tools.map((t, i) =>
           <ToolImage key={t.id || i} file={t.image!} onPreview={onPreview}/>)}</div>
         : tools.map((t, i) => <ToolRow key={t.id || i} item={t} running={running} onPreview={onPreview}/>)}
+      {details}
     </Disclosure>
-    {active && <div className="xl-run-live" role="status" aria-live="polite">
-      <span className="xl-run-wave" aria-hidden="true"><i/><i/><i/><i/><i/></span>
-      <span className="xl-run-live-text">{actionSummary(active)}</span>
-    </div>}
   </div>;
 }
 
-export const XiaolanTimeline = memo(function XiaolanTimeline({ progress, running, preview, onPreview }: {
+export const XiaolanTimeline = memo(function XiaolanTimeline({ progress, running, preview, onPreview, liveTitle, details }: LiveHeading & {
   progress: Progress[]; running: boolean; preview?: string; onPreview?: Preview;
 }) {
+  const groups = blocks(progress);
   return <div className="xl-timeline" role="group" aria-label="工作过程">
-    {blocks(progress).map(block => 'tools' in block
-      ? <ToolGroup key={block.key} tools={block.tools} running={running} onPreview={onPreview}/>
+    {groups.map((block, index) => 'tools' in block
+      ? <ToolGroup key={block.key} tools={block.tools} running={running} onPreview={onPreview}
+          liveTitle={index === groups.length - 1 ? liveTitle : undefined}
+          details={index === groups.length - 1 ? details : undefined}/>
       : <div key={block.key} className="xl-update" aria-live={running ? 'polite' : undefined}>
         <XiaolanReply text={block.text} files={noFiles} open={noPreview}/>
       </div>)}

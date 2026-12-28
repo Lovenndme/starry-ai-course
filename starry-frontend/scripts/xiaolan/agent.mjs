@@ -5,9 +5,10 @@ import { CodexClient } from './codex.mjs';
 import { LocalLogin, loginRejected, loginRevision } from './local-login.mjs';
 import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
-import { planSteps, usageSummary } from './activity.mjs';
+import { displayCommand, planSteps, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
 import { createCommandFailureGuard } from './failure-guard.mjs';
+import { outputTool, outputWriter, workspaceFor } from './workspace.mjs';
 
 const imageTool = {
   type: 'function', name: 'draw_image',
@@ -42,13 +43,16 @@ const motionTool = {
 const guide = readFileSync(new URL('./AGENTS.md', import.meta.url), 'utf8').trim();
 if (!guide) throw Error('首页小蓝的 AGENTS.md 为空。');
 
-function instructions(video, quota, deepseek = false) {
+function instructions(video, quota, deepseek = false, output = false) {
   return [
     guide,
+    '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。若某一步失败，先看实际输出和退出码，再说明依据，换一种有理由的做法。没有新证据就不要重试同一种失败操作。',
     video ? '短片工具导出无声 MP4，请如实说明循环效果。' : '当前内置短片工具缺少 MP4 编码器。',
     '不要索取未成年人的敏感身份信息。拒绝危险、色情、欺凌和侵犯隐私的请求，不绕过安全拒绝。动画不仿冒公众人物或复制受保护角色和电影名场景。图片和视频不生成写实人体裸露。',
     quota ? '当前绘图额度不足，合适的原创插画可用 render_art 绘制并说明。' : '',
-    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。需要视觉作品时只使用 render_art，图片原生工具未启用。' : '',
+    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。生成插画可用 render_art。按要求创作 HTML、SVG 或代码文件时直接编写文件。若需要在本轮公开进度中说明当前工作，摘要第一行必须单独使用 Markdown 粗体短标题，格式为 **根据当前任务即时生成的动作或对象**，控制在 80 个字符内。若当前摘要通道不支持粗体，第一句话本身必须是这个短标题，并以句号结束。标题要随实际发现变化，不要使用固定套话，也不要把正文、命令输出或凭据放进标题。' : '',
+    output ? '新建文本作品时，简述方案并在同一响应中紧接着调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。进度文字和接下来的工具调用放在同一响应内，写完才发最终答复。描述刚写入的具体细节，不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
+    deepseek && process.platform === 'win32' ? 'Windows 下不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。仅在工具列表明确提供独立补丁工具时直接用该工具。无专用工具时，新作品可用 PowerShell 的 UTF-8 文本命令分段保存，避免把大段文字作为外部程序参数。' : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -68,8 +72,10 @@ export function userError(error) {
     return '无法恢复原 Codex 会话。请检查原账号、会话目录或其他正在使用它的窗口。';
   }
   if (message === 'permission_mismatch') return 'Codex 没有应用所选权限，已停止本轮。';
-  if (message === 'repeated_tool_failure') return '同一类命令连续失败，小蓝已停止重试，避免进入循环。当前草稿已保留，请先检查失败原因后再继续。';
+  if (message === 'repeated_tool_failure') return (error.reason || '命令重复失败') + '，已停止重复重试。展开工作过程可查看失败详情。';
+  if (message === 'interrupt_unconfirmed') return '已请求停止重复重试，尚未收到 Codex 的停止确认。请先检查工作区状态。';
   if (message === 'workspace') return '工作目录不可用，请检查目录权限。';
+  if (message === 'output_incomplete') return '模型在网页写完前结束了回复，文件还缺少 HTML 结束标记。';
   if (/out of credits|insufficient[_ ]credits|credit balance|billing_hard_limit/i.test(message)) {
     return 'Codex 工作区额度不足，本轮已停止。额度恢复后可以继续。';
   }
@@ -319,11 +325,13 @@ export class HomeAgent {
     const imageQuota = this.imageQuota;
     profile ??= { model: cfg.model, effort: cfg.reasoning || 'max', provider: 'openai' };
     const provider = profile.provider || 'openai';
+    const allowOutput = provider === 'deepseek' && permission === 'full' && !cfg.sharedWorkspace &&
+      !!cwd && /^[a-f0-9]{40}$/.test(id) && cwd === workspaceFor(cfg, id);
     const binding = native[provider];
     const last = messages.at(-1);
     const input = [];
     const media = messages.flatMap(m => m.media).filter(file => file.mime.startsWith('image/') && file.mime !== 'image/gif');
-    emit('status', '正在思考');
+    emit('status', '正在连接小蓝');
     await client.ready();
     signal.throwIfAborted();
     let context = this.live.get(id);
@@ -336,8 +344,8 @@ export class HomeAgent {
       let runtime;
       const threadId = await client.startThread({
         threadId: binding?.id,
-        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek'),
-        tools: provider === 'deepseek' ? [sceneTool] : [imageTool, motionTool, sceneTool],
+        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek', allowOutput),
+        tools: provider === 'deepseek' ? (allowOutput ? [sceneTool, outputTool] : [sceneTool]) : [imageTool, motionTool, sceneTool],
         permission, cwd, profile,
         onReady(info) { runtime = info; },
       });
@@ -376,8 +384,36 @@ export class HomeAgent {
       }
     }
     let written = false, attemptedImage = false, renderAttempts = 0, lastFailure, blockFurther = false, making = false;
+    const writer = allowOutput && !plan && context.runtime?.sandbox === 'dangerFullAccess' && outputWriter(cwd, signal);
+    let lastUpdate = 0;
     const tool = async (name, args) => {
       signal.throwIfAborted();
+      if (name === outputTool.name) {
+        try {
+          if (!writer) throw Error('output_denied');
+          const receipt = await writer.write(args);
+          // A long sequence of tool-only responses can crowd out commentary.
+          // Nudge the *existing* turn at a natural boundary. The model sees
+          // its own work and decides what to say. No synthetic UI event.
+          if (writer.segments - lastUpdate >= 4 && writer.incomplete()) {
+            lastUpdate = writer.segments;
+            return receipt + '\n下一条响应必须继续调用 write_output 写下一段。请在同一响应的工具调用前附一句公开进度消息，用自己的话说清刚写入的一个具体变化。不要转述回执或宣称已验证。只发文字会提前结束任务。';
+          }
+          return receipt;
+        } catch (error) {
+          const reasons = {
+            output_denied: '当前模式不允许直接写入作品。',
+            output_format: '请使用受支持的文本文件名、非空内容和正确的段号。',
+            output_sequence: '片段顺序不正确，已写入的片段不能覆盖。',
+            output_limit: '本轮作品数量或大小已达上限。',
+            EEXIST: '同名文件已存在。请保留原件，改用新的文件名。',
+            output_changed: '文件已被其他操作修改，已停止续写以保护原件。',
+          };
+          throw Object.assign(Error('output_write'), {
+            publicToolError: reasons[error.code || error.message] || '写入失败，请检查工作区。不要重复提交。',
+          });
+        }
+      }
       if (plan) return '当前为计划模式。只给出计划，等待用户明确要求实施。';
       emit('canSteer', false);
       if (written) return '这次的作品已经交付，不能重复生成，请简短回复。';
@@ -452,10 +488,13 @@ export class HomeAgent {
           if (ref.id !== context.threadId) throw Error('thread_unavailable');
           ref.through = messages.length + 1;
           onNativeTurn?.(provider, turnId);
+          emit('status', provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复');
           emit('canSteer', true);
         },
         onEvent(method, params) {
           const { item, delta } = params;
+          if (item?.type === 'reasoning' || method === 'item/reasoning/summaryTextDelta' ||
+              method === 'item/reasoning/summaryPartAdded') return timeline.summary(method, params);
           if (method === 'model/rerouted') {
             emit('runtime', { ...context.runtime, plan, model: params.toModel, rerouted: true });
             return;
@@ -479,22 +518,22 @@ export class HomeAgent {
             return;
           }
           if (method.startsWith('item/autoApprovalReview/')) {
-            emit('status', method.endsWith('started') ? 'Codex 正在审查操作' : '正在处理');
+            emit('status', method.endsWith('started') ? 'Codex 正在审查操作' : '等待工具执行');
             return;
           }
           if (method === 'item/agentMessage/delta' || item?.type === 'agentMessage') {
+            if (writer && (delta?.trim() || item?.text?.trim())) lastUpdate = writer.segments;
             return timeline.message(method, params);
           }
-          timeline.tool(method, params);
-          if (method === 'item/completed' && item?.type === 'commandExecution') {
-            const repeated = failureGuard.observe(item);
+          const completed = timeline.tool(method, params);
+          if (completed) {
+            const repeated = failureGuard.observe(completed.type === 'commandExecution'
+              ? { ...completed, command: displayCommand(completed.command || '') } : completed);
             if (repeated) {
-              emit('status', '已停止重复重试');
-              emit('progress', {
-                kind: 'update',
-                text: '同一类命令连续失败，已停止继续重试，并保留当前草稿。',
-              });
-              throw Error('repeated_tool_failure');
+              timeline.dispose();
+              emit('canSteer', false);
+              emit('status', '正在停止重复重试');
+              throw Object.assign(Error('repeated_tool_failure'), { reason: repeated.reason });
             }
           }
           if (method === 'item/completed' && item?.type === 'imageGeneration') {
@@ -504,6 +543,7 @@ export class HomeAgent {
           }
         },
       });
+      if (writer && writer.incomplete()) throw Error('output_incomplete');
       timeline.finish();
       if (!written && directImage) {
         const bytes = Buffer.from(directImage, 'base64');
@@ -514,10 +554,12 @@ export class HomeAgent {
       }
       if (!written && lastFailure) throw lastFailure;
     } catch (e) {
+      if (e.message === 'repeated_tool_failure') emit('status', '已停止重复重试');
       this.release(id);
       throw e;
     } finally {
       timeline.dispose();
+      if (writer) await writer.close();
       context.running = false;
       context.used = Date.now();
     }

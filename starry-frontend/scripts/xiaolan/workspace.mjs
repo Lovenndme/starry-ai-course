@@ -79,6 +79,76 @@ async function ensureFolder(root, ...segments) {
   return dir;
 }
 
+// New text deliverables only. Never feed a generated document through a
+// Windows command line or let a later turn append to an existing draft.
+export const outputTool = {
+  type: 'function', name: 'write_output',
+  description: '在本次对话的 outputs/ 新建 UTF-8 文本作品。创作 HTML、SVG 等文件首选此工具。无需目录检查或补丁。只传文件名。短文件 part 为 1。长文件第一段只写简短开头，再按 2、3 顺序续写，片段原样拼接。完整网页必须写到 </html> 才能交付。',
+  inputSchema: {
+    type: 'object', additionalProperties: false,
+    properties: {
+      filename: { type: 'string', description: '例如 index.html，不含目录' },
+      part: { type: 'integer', minimum: 1, maximum: 64 },
+      content: { type: 'string', description: '这一段完整原文，不加 Markdown 围栏' },
+    },
+    required: ['filename', 'part', 'content'],
+  },
+};
+
+export function outputWriter(cwd, signal) {
+  const files = new Map();
+  let tail = Promise.resolve(), closed = false, total = 0, segments = 0;
+  async function write({ filename, part, content } = {}) {
+    if (!validName(filename) || !/\.(?:html?|svg|css|[cm]?js|ts|md|txt|json|csv|xml|ya?ml|py)$/i.test(filename) ||
+        typeof content !== 'string' || !content || !Number.isInteger(part) || part < 1 || part > 64) {
+      throw Error('output_format');
+    }
+    const file = files.get(filename);
+    if (file?.part === part && file.content === content) return file.receipt;
+    if (part !== (file?.part || 0) + 1) throw Error('output_sequence');
+    const bytes = Buffer.byteLength(content);
+    if ((!file && files.size >= 12) || total + bytes > maxTransfer) throw Error('output_limit');
+    const target = path.join(await ensureFolder(cwd, 'outputs'), filename);
+    signal.throwIfAborted();
+    if (closed) throw Error('interrupted');
+    const handle = await open(target, file ? 'r+' : 'wx', 0o600);
+    try {
+      const stat = await handle.stat({ bigint: true });
+      if (!stat.isFile() || stat.nlink !== 1n || path.relative(target, await realpath(target)) ||
+          (file && (file.ino !== stat.ino || file.dev !== stat.dev || file.mtime !== stat.mtimeNs ||
+            file.size !== Number(stat.size)))) throw Error('output_changed');
+      signal.throwIfAborted();
+      if (closed) throw Error('interrupted');
+      const data = Buffer.from(content);
+      const size = Number(stat.size) + bytes;
+      for (let offset = 0; offset < bytes;) {
+        const { bytesWritten } = await handle.write(data, offset, bytes - offset, Number(stat.size) + offset);
+        if (!bytesWritten) throw Error('output_write');
+        offset += bytesWritten;
+      }
+      total += bytes;
+      const document = file?.document || (/\.html?$/i.test(filename) && /<!doctype\s+html|<html\b/i.test(content));
+      const incomplete = document && !/<\/html\s*>\s*$/i.test(content);
+      const receipt = '已写入 outputs/' + filename + ' 第 ' + part + ' 段，共 ' + size + ' 字节。' +
+        (incomplete ? '网页尚未写完。下一段编号为 ' + (part + 1) + '，完整文档以 </html> 结束。' : '');
+      files.set(filename, { part, content, receipt, document, incomplete, size, ino: stat.ino, dev: stat.dev,
+        mtime: (await handle.stat({ bigint: true })).mtimeNs });
+      segments++;
+      return receipt;
+    } finally { await handle.close(); }
+  }
+  return {
+    write(args) {
+      const result = tail.then(() => write(args));
+      tail = result.catch(() => {});
+      return result;
+    },
+    get segments() { return segments; },
+    incomplete() { return [...files.values()].some(file => file.incomplete); },
+    close() { closed = true; return tail; },
+  };
+}
+
 export function decodeDocument(name, dataUrl) {
   if (!validName(name) || typeof dataUrl !== 'string') throw Error('upload');
   const match = /^data:[\w.+/-]*;base64,([A-Za-z0-9+/]+={0,2})$/.exec(dataUrl);

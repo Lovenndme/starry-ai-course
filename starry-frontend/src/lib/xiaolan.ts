@@ -15,8 +15,9 @@ export type Profile = { model: string; effort: string; provider?: 'openai' | 'de
 export type ModelChoice = { model: string; efforts: string[]; provider?: 'openai' | 'deepseek' };
 export type Change = { title?: string; pinned?: boolean; archived?: boolean };
 export type Queued = { id: string; text: string };
-export type Progress = string | { kind: 'update'; id?: string; text: string } |
+export type Progress = string | { kind: 'update'; id?: string; text: string; updatedAt?: number } |
   { kind: 'tool'; id?: string; label: string; detail: string; failed: boolean; duration: number;
+    updatedAt?: number; reason?: string; empty?: boolean; part?: number; bytes?: number;
     running?: boolean; command?: string; output?: string; exitCode?: number; truncated?: boolean; image?: Media; count?: number };
 export type PlanStep = { step: string; status: 'pending' | 'inProgress' | 'completed' };
 export type Usage = { used: number; window: number };
@@ -50,6 +51,7 @@ export interface Chat {
   requestId?: string;
   canSteer?: boolean;
   status?: string;
+  liveTitle?: string;
   permission?: PermissionMode;
   approvals?: Approval[];
   profile?: Profile;
@@ -88,7 +90,7 @@ export type Turn = { sessionId: string; requestId: string; text?: string; attach
   profile?: Profile; permission?: PermissionMode; resume?: boolean; continueDraft?: string };
 export type ChatEvent =
   | { type: 'snapshot' | 'done'; data: Chat }
-  | { type: 'status' | 'delta' | 'previewDelta' | 'approvalClosed' | 'proposalDelta' | 'proposal'; data: string }
+  | { type: 'status' | 'liveTitle' | 'delta' | 'previewDelta' | 'approvalClosed' | 'proposalDelta' | 'proposal'; data: string }
   | { type: 'progress'; data: Progress }
   | { type: 'usage'; data: Usage }
   | { type: 'questions'; data: Followup[] }

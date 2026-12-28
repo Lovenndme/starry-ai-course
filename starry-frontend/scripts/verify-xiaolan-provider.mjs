@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { zstdDecompressSync } from 'node:zlib';
 import { CodexClient, launchOptions } from './xiaolan/codex.mjs';
 import { HomeAgent } from './xiaolan/agent.mjs';
-import { createXiaolanServer } from './xiaolan-codex-server.mjs';
+import { createXiaolanServer, localWindowsCli } from './xiaolan-codex-server.mjs';
 import { id } from './xiaolan/storage.mjs';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -59,10 +59,31 @@ const server = createServer(async (req, res) => {
     JSON.stringify({ type, sequence_number: sequence++, ...event }) + '\n\n');
   res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' });
   send('response.created', { response: base });
+  // Exercise the CLI's actual Responses -> App Server conversion, including
+  // a split heading and a second section in the same reasoning item.
+  const output = [];
+  if (!call) {
+    const summary = { id: 'rs_' + index, type: 'reasoning', summary: [] };
+    send('response.output_item.added', { output_index: 0, item: summary });
+    for (const title of ['Preparing layout', '核对星图']) {
+      const ref = { output_index: 0, item_id: summary.id, summary_index: summary.summary.length };
+      const part = { type: 'summary_text', text: '' };
+      send('response.reasoning_summary_part.added', { ...ref, part });
+      for (const delta of ['*', '*' + title + '**', '\n\nfixture-body-only']) {
+        part.text += delta;
+        send('response.reasoning_summary_text.delta', { ...ref, delta });
+      }
+      send('response.reasoning_summary_text.done', { ...ref, text: part.text });
+      send('response.reasoning_summary_part.done', { ...ref, part });
+      summary.summary.push(part);
+    }
+    send('response.output_item.done', { output_index: 0, item: summary });
+    output.push(summary);
+  }
   send('response.output_item.added', {
-    output_index: 0, item: { ...item, status: 'in_progress', ...(call ? { input: '' } : { content: [] }) },
+    output_index: output.length, item: { ...item, status: 'in_progress', ...(call ? { input: '' } : { content: [] }) },
   });
-  const target = { output_index: 0, item_id: item.id };
+  const target = { output_index: output.length, item_id: item.id };
   if (call) {
     send('response.custom_tool_call_input.delta', { ...target, delta: item.input });
     send('response.custom_tool_call_input.done', { ...target, input: item.input });
@@ -71,8 +92,8 @@ const server = createServer(async (req, res) => {
     send('response.output_text.delta', { ...target, content_index: 0, delta: text });
     send('response.output_text.done', { ...target, content_index: 0, text });
   }
-  send('response.output_item.done', { output_index: 0, item });
-  send('response.completed', { response: { ...base, status: 'completed', output: [item],
+  send('response.output_item.done', { output_index: output.length, item });
+  send('response.completed', { response: { ...base, status: 'completed', output: [...output, item],
     usage: { input_tokens: 400, output_tokens: 20, total_tokens: 420 } } });
   res.end();
 });
@@ -88,13 +109,16 @@ class LoopbackClient extends CodexClient {
     launch.args[i] = base + '"http://127.0.0.1:' + server.address().port + '/v1"';
     launch.env.HOME = launch.env.USERPROFILE = path.join(this.options.dir, 'profile');
     for (const name of Object.keys(launch.env)) if (/proxy$/i.test(name)) delete launch.env[name];
+    // The CLI may still discover a system proxy on Windows.
+    launch.env.NO_PROXY = '127.0.0.1,localhost,::1';
     return super.connect(launch);
   }
 }
 
 const dir = await mkdtemp(path.join(tmpdir(), 'starry-provider-'));
 const workspace = path.join(dir, '星启 创作区');
-const cfg = { mode: 'api', dir, workspace, cli: process.env.XIAOLAN_CODEX_PATH || 'codex', key, model: 'gpt-6.3-astra', reasoning: 'max' };
+const cli = process.platform === 'win32' ? localWindowsCli(process.env) : process.env.XIAOLAN_CODEX_PATH || 'codex';
+const cfg = { mode: 'api', dir, workspace, cli, key, model: 'gpt-6.3-astra', reasoning: 'max' };
 let agent = new HomeAgent(cfg, new LoopbackClient(cfg));
 const history = [], files = [], native = {};
 try {
@@ -141,6 +165,7 @@ try {
     assert.ok(request.stream && !request.store);
     assert.equal(request.model, cfg.model);
     assert.equal(request.reasoning?.effort, cfg.reasoning);
+    assert.equal(request.reasoning?.summary, 'auto');
     const developerText = request.input.filter(v => v.role === 'developer')
       .flatMap(m => m.content || []).map(v => v.text || '').join('\n');
     assert.ok(developerText.includes(guide), 'Homepage guide missing from Codex developer instructions');
@@ -168,7 +193,7 @@ try {
   assert.equal(files[0].kind, 'vector');
   assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
   await verifyGateway();
-  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
 } finally {
   agent.close();
   server.closeAllConnections();
@@ -204,7 +229,11 @@ async function verifyGateway() {
     const value = await res.text();
     assert.equal(res.status, 200, value.slice(0, 100));
     if (route !== 'turns') return JSON.parse(value);
+    const headings = [...value.matchAll(/^event: liveTitle\ndata: (.+)$/gm)].map(match => JSON.parse(match[1]));
+    assert.deepEqual(headings, ['Preparing layout', '核对星图', '']);
+    assert.ok(!value.includes('fixture-body-only'));
     const snapshot = JSON.parse(value.split('event: done\ndata: ').at(-1));
+    assert.ok(!JSON.stringify(snapshot).includes('核对星图'));
     assert.equal(snapshot.messages.at(-1).status, 'completed', snapshot.messages.at(-1).note);
     return snapshot;
   }

@@ -5,10 +5,12 @@
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { HomeAgent, userError } from './xiaolan/agent.mjs';
+import { publicActivity } from './xiaolan/activity.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
 import { hasEncoder } from './xiaolan/scene.mjs';
 import { parseEnvFile } from './deepseek-html-utils.mjs';
@@ -153,10 +155,11 @@ function stream(res) {
   res.flushHeaders();
 }
 function snapshot(chat, active) {
-  return { sessionId: chat.id, title: chat.title, messages: chat.messages, requestId: active?.requestId,
+  return { sessionId: chat.id, title: chat.title, messages: chat.messages.map(publicActivity), requestId: active?.requestId,
     profile: chat.profile, pinned: chat.pinned || 0, archived: chat.archived || 0, queue: chat.queue || [],
     approvals: active ? [...active.approvals.values()].map(a => a.view) : [],
-    status: active?.status, canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
+    status: active?.status, liveTitle: active?.liveTitle || undefined,
+    canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
 }
 
 function initialTitle(text, files) {
@@ -172,7 +175,7 @@ function initialTitle(text, files) {
 function appendTurn(chat, requestId, text, files = [], plan = false) {
   chat.messages.push({ id: requestId, role: 'user', text, media: files },
     { id: id(), role: 'assistant', text: '', media: [], status: 'running', startedAt: Date.now() });
-  return { requestId, plan, status: '正在连接小蓝', canSteer: false, steering: false,
+  return { requestId, plan, status: '正在连接小蓝', liveTitle: '', canSteer: false, steering: false,
     approvals: new Map(), controller: new AbortController() };
 }
 
@@ -244,6 +247,8 @@ async function execute(active, agent, chats, pending) {
       reply.proposal = (reply.proposal || '') + value;
     } else if (['proposal','usage','steps','questions'].includes(type)) reply[type] = value;
     else if (type === 'status') active.status = value;
+    // Only the live turn owns this caption. Reconnects see it, saved replies never do.
+    else if (type === 'liveTitle') active.liveTitle = value;
     else if (type === 'canSteer') active.canSteer = value;
     else if (type === 'runtime') {
       reply.runtime = value;
@@ -662,8 +667,34 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   return server;
 }
 
+// Desktop-launched terminals can have a different PATH from a normal shell.
+// Locate the installed Windows package once at local startup. Never search a
+// conversation directory for a binary, or replace an explicitly selected CLI.
+export function localWindowsCli(env, installed = () => execFileSync(
+  path.win32.join(env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+  ['-NoProfile', '-NonInteractive', '-Command',
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-AppxPackage -Name 'OpenAI.Codex' | Where-Object PackageFamilyName -eq 'OpenAI.Codex_2p2nqsd0c76g0' | Select-Object -First 1 -ExpandProperty InstallLocation"],
+  { windowsHide: true, timeout: 6000, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }
+), isFile = file => statSync(file, { throwIfNoEntry: false })?.isFile()) {
+  if (env.XIAOLAN_CODEX_PATH) return env.XIAOLAN_CODEX_PATH;
+  const win = path.win32;
+  for (const part of (env.PATH || '').split(';')) {
+    const dir = part.trim().replace(/^"|"$/g, '');
+    if (!win.isAbsolute(dir)) continue;
+    const file = win.join(dir, 'codex.exe');
+    try { if (isFile(file)) return file; } catch { /* inaccessible PATH entry */ }
+  }
+  try {
+    const root = installed().trim();
+    const file = win.join(root, 'app', 'resources', 'codex.exe');
+    if (win.isAbsolute(root) && isFile(file)) return file;
+  } catch { /* Desktop app is optional. */ }
+  throw Error('未找到 Codex CLI，请安装 Codex 或用 XIAOLAN_CODEX_PATH 指定 codex.exe 的绝对路径。');
+}
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const config = configuration(process.env, process.argv.includes('--local'));
+  if (config.mode === 'chatgpt' && process.platform === 'win32') config.cli = localWindowsCli(process.env);
   const server = createXiaolanServer(config);
   server.listen(config.port, '127.0.0.1', () => console.log('首页小蓝 http://127.0.0.1:' + config.port + ' · ' + config.model + ' · ' + config.mode));
   process.once('SIGINT', server.shutdown);

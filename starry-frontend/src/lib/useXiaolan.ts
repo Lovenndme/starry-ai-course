@@ -108,8 +108,8 @@ export function useXiaolan() {
       } else if (event.type === 'metadata') {
         setChat(c => c && ({ ...c, title: event.data.title, pinned: event.data.pinned, archived: event.data.archived }));
         setHistory(items => items.map(row => row.id === event.data.id ? event.data : row));
-      } else if (event.type === 'status') {
-        setChat(c => c && ({ ...c, status: event.data }));
+      } else if (event.type === 'status' || event.type === 'liveTitle') {
+        setChat(c => c && ({ ...c, [event.type]: event.data }));
       } else if (event.type === 'canSteer') {
         setChat(c => c && ({ ...c, canSteer: event.data }));
       } else if (event.type === 'media' || event.type === 'runtime' || event.type === 'progress' || event.type === 'usage' ||

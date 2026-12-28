@@ -35,6 +35,16 @@ async function fixture(t, options = {}) {
     async run({ messages, emit, signal, save, load, permission, onApproval, cwd, profile, plan }) {
       calls++;
       const m = messages.at(-1);
+      if (m.text === 'captions') {
+        emit('liveTitle', 'Designing SVG layout');
+        emit('liveTitle', 'Positioning stars');
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+        emit('liveTitle', '');
+        emit('delta', '完成。');
+        return;
+      }
       if (m.text === 'timeline') {
         const command = { id: '2', kind: 'tool', label: '执行命令', command: 'Get-Content 星图.csv', running: true };
         emit('previewDelta', '读取');
@@ -391,6 +401,33 @@ test('流式消息按顺序到达，重发同一编号只生成一次，重启�
   assert.equal(third.history.length, 2);
   assert.equal((await a.open({ sessionId })).messages[0].text, '蓝星');
   assert.equal((await a.open({ sessionId: second.sessionId })).messages[0].text, '橙星');
+});
+
+test('灰色标题只出现在当前运行快照，断线续接只恢复最新一条，完成或中断不写入聊天历史', async t => {
+  for (const interrupt of [false, true]) {
+    const app = await fixture(t);
+    const client = app.client();
+    const { sessionId } = await client.open();
+    const job = { sessionId, text: 'captions', requestId: id() };
+    const original = await client.request('turns', job);
+    await app.first;
+    const watch = await client.request('watch', job);
+    const session = await client.open({ sessionId });
+    assert.equal(session.liveTitle, 'Positioning stars');
+    assert.doesNotMatch(JSON.stringify(session.messages), /Designing|Positioning|liveTitle/);
+    if (interrupt) await client.request('interrupt', job);
+    else app.resume();
+    const live = parse(await original.text());
+    const resumed = parse(await watch.text());
+    assert.deepEqual(live.filter(e => e.event === 'liveTitle' && e.data).map(e => e.data),
+      ['Designing SVG layout', 'Positioning stars']);
+    assert.equal(resumed[0].data.liveTitle, 'Positioning stars');
+    assert.equal(resumed.at(-1).event, 'done');
+    assert.doesNotMatch(JSON.stringify(resumed.at(-1).data), /Designing|Positioning|liveTitle/);
+    assert.equal(app.calls(), 1);
+    await app.restart();
+    assert.doesNotMatch(JSON.stringify(await client.open({ sessionId })), /Designing|Positioning|liveTitle/);
+  }
 });
 
 test('工具更新、刷新续接和重启后都保留每次调用的唯一位置，预览不混入正文', async t => {

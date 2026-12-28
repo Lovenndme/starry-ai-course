@@ -10,6 +10,7 @@
     "test:xiaolan": "node --test tests/xiaolan*.test.mjs",
     "verify:xiaolan": "node scripts/verify-xiaolan-provider.mjs",
     "build:legacy": "node scripts/build-legacy-01-06.cjs",
+    "bundle:islands": "node scripts/bundle-islands.mjs",
     "build": "node scripts/build-legacy-01-06.cjs && vite build",
     "bundle:single": "npm run build -- --mode single && node scripts/bundle-single-html.cjs",
     "preview": "vite preview",
@@ -33,6 +34,7 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "matter-js": "^0.20.0",
     "typescript": "^5.7.3",
     "vite": "^6.2.0"
   }

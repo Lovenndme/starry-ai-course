@@ -5,7 +5,6 @@ import { mediaUrl, type Approval, type Media, type Message, type PermissionMode,
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanTimeline } from './XiaolanTimeline';
-import { WorkingStar } from './XiaolanStar';
 import { canInspect } from './XiaolanFiles';
 
 export type Selector = 'permission' | 'model' | 'effort';
@@ -164,8 +163,8 @@ function Timer({ startedAt }: { startedAt: number }) {
   </time> : null;
 }
 
-export function ExecutionDetails({ message, status, onPreview }: {
-  message: Message; status?: string; onPreview?: (file: Media) => void;
+export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
+  message: Message; status?: string; liveTitle?: string; onPreview?: (file: Media) => void;
 }) {
   const { runtime, progress = [], durationMs, steps, usage } = message;
   const running = message.status === 'running';
@@ -174,6 +173,7 @@ export function ExecutionDetails({ message, status, onPreview }: {
   const live = running && !message.text;
   const panel = live ? 'receipt' : 'history';
   const [expanded, setExpanded] = useState<typeof panel>();
+  const [focused, setFocused] = useState(false);
   const open = expanded === panel;
   const detailsId = useId();
   const toggle = useRef<HTMLButtonElement>(null);
@@ -190,9 +190,28 @@ export function ExecutionDetails({ message, status, onPreview }: {
   if (!runtime && !progress.length && !running && !steps?.length && !usage) return null;
   const receipt = ['Codex', runtime?.model, runtime?.effort].filter(Boolean).join(' · ');
   const time = durationMs ? elapsed(durationMs) : '';
+  const toolRunning = live && progress.some(t => typeof t !== 'string' && t.kind === 'tool' && t.running);
+  const speaking = !!(message.text || message.preview || message.proposal);
+  const waiting = live && !speaking && !toolRunning && (!status || /^(?:等待.*回复|正在处理|正在思考)$/.test(status));
+  const heading = waiting && (liveTitle || (status === '正在思考' ? status : ''));
+  const last = progress.at(-1);
+  // When a batch is last, the same disclosure shows the changing heading.
+  // Never remove a keyboard user's focused toggle or an open receipt.
+  const inGroup = !!(heading && liveTitle && !open && !focused && !steps?.length &&
+    last && typeof last !== 'string' && last.kind === 'tool');
+  const since = waiting ? progress.reduce((time, row) =>
+    Math.max(time, typeof row === 'string' ? 0 : row.updatedAt || 0), message.startedAt || 0) : message.startedAt;
+  const details = (runtime || usage || heading) && <div className="xl-log">
+    {waiting && !!message.startedAt && (heading || since !== message.startedAt) &&
+      <p>本轮用时 <Timer startedAt={message.startedAt}/></p>}
+    {runtime && <p>{receipt} · {runtime.sandbox === 'dangerFullAccess' ? '完全访问权限' :
+      runtime.reviewer === 'auto_review' ? '帮我批准' : '请求批准'}{runtime.plan && ' · 计划模式'}{runtime.rerouted && '（已切换模型）'}</p>}
+    {usage && <p>上下文 {usage.used.toLocaleString('zh-CN')}{usage.window > 0 ? ' / ' + usage.window.toLocaleString('zh-CN') : ''} tokens</p>}
+  </div>;
   const timeline = <>
     {(progress.length > 0 || (live && message.preview)) &&
-      <XiaolanTimeline progress={progress} running={running} preview={live ? message.preview : undefined} onPreview={onPreview}/>}
+      <XiaolanTimeline progress={progress} running={running} preview={live ? message.preview : undefined} onPreview={onPreview}
+        liveTitle={inGroup ? liveTitle : undefined} details={inGroup ? details : undefined}/>}
     {!!steps?.length && <ol className="xl-steps" aria-label="执行计划">
       {steps.map((step, i) => <li key={i} data-status={step.status}>
         {step.status === 'completed' ? <Icon name="tick" size={15}/> : <i className={step.status === 'inProgress' ? 'xl-spinner' : ''}/>}
@@ -200,8 +219,15 @@ export function ExecutionDetails({ message, status, onPreview }: {
       </li>)}
     </ol>}
   </>;
+  // A running tool already has a live label. Preserve status updates that
+  // convey extra information, including an approval or export percentage.
+  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|额度不足|导出/.test(status);
   const caption = running
-    ? <><WorkingStar/><span role="status">{status || '正在思考'}</span>{message.startedAt && <Timer startedAt={message.startedAt}/>}</>
+    ? <>{waiting ? <span role="status" className="xl-run-live-text">
+        {heading || (status === '等待 DeepSeek 回复' || runtime?.model?.startsWith('deepseek') ? '等待 DeepSeek 回复' : '等待模型回复')}
+      </span> : specificStatus ? <span role="status">{status}</span> : toolRunning || speaking ? <span>本轮用时</span>
+        : <span role="status" className="xl-run-live-text">{status || '正在连接小蓝'}</span>}
+      {!heading && !!since && <Timer startedAt={since}/>}</>
     : <span>{time ? '已用时 ' + time : '工作过程'}{runtime?.rerouted && ' · 已切换模型'}</span>;
   return <div className="xl-execution xl-run" onFocus={e => { if (live) reader.current = e.target; }}
     onBlur={e => { if (e.relatedTarget) reader.current = null; }} onKeyDown={e => {
@@ -209,19 +235,17 @@ export function ExecutionDetails({ message, status, onPreview }: {
     e.preventDefault(); e.stopPropagation(); setExpanded(undefined); toggle.current?.focus();
   }}>
     {live && timeline}
-    {runtime || usage || (!live && (progress.length > 0 || !!steps?.length))
-      ? <button ref={toggle} type="button" className="xl-process" aria-expanded={open} aria-controls={open ? detailsId : undefined}
-        title={live ? '查看运行信息' : '查看工作过程'} onClick={() => setExpanded(open ? undefined : panel)}>
+    {!inGroup && (runtime || usage || heading || (!live && (progress.length > 0 || !!steps?.length))
+      ? <button ref={toggle} type="button" className={heading ? 'xl-process xl-heading' : 'xl-process'}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        aria-expanded={open} aria-controls={open ? detailsId : undefined}
+        title={heading || (live ? '查看运行信息' : '查看工作过程')} onClick={() => setExpanded(open ? undefined : panel)}>
         {caption}<Icon name="next" size={13}/>
       </button>
-      : <div className="xl-process">{caption}</div>}
+      : <div className="xl-process">{caption}</div>)}
     {open && <div id={detailsId}>
       {!live && timeline}
-      {(runtime || usage) && <div className="xl-log">
-        {runtime && <p>{receipt} · {runtime.sandbox === 'dangerFullAccess' ? '完全访问权限' :
-          runtime.reviewer === 'auto_review' ? '帮我批准' : '请求批准'}{runtime.plan && ' · 计划模式'}{runtime.rerouted && '（已切换模型）'}</p>}
-        {usage && <p>上下文 {usage.used.toLocaleString('zh-CN')}{usage.window > 0 ? ' / ' + usage.window.toLocaleString('zh-CN') : ''} tokens</p>}
-      </div>}
+      {details}
     </div>}
   </div>;
 }

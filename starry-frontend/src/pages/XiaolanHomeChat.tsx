@@ -369,7 +369,8 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                   </div>
                 </article>
               : <article key={m.id} className="xl-reply" aria-label="小蓝的回复">
-                  <ExecutionDetails message={m} onPreview={inspect} status={stopping ? '正在停止' : approval ? '等待你确认' : chat?.status ||
+                  <ExecutionDetails message={m} onPreview={inspect} liveTitle={m === tail ? chat?.liveTitle : undefined}
+                    status={stopping ? '正在停止' : approval ? '等待你确认' : chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={inspect}/>}
                   {m.proposal && <section className="xl-proposal" aria-label="计划">

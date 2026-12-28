@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { commandOutcome } from './failure-guard.mjs';
 
 // Only these App Server item types may enter the user's activity log.
 // Never serialize a whole item, plugin payload, reasoning or diagnostic stream.
@@ -8,9 +9,53 @@ const actions = {
   mcpToolCall: '调用工具', imageGeneration: '生成图片', imageView: '查看图片',
   collabAgentToolCall: '协作处理', contextCompaction: '压缩上下文', dynamicToolCall: '调用工具',
 };
-const toolNames = { draw_image: '绘制图片', animate_image: '生成动画', render_art: '绘制作品' };
+const toolNames = { draw_image: '绘制图片', animate_image: '生成动画', render_art: '绘制作品', write_output: '修改文件' };
 const leaf = value => String(value || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f]/g, '').slice(0, 90);
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+
+function commandInfo(command, aggregatedOutput, item) {
+  const outcome = commandOutcome({ ...item, command, aggregatedOutput });
+  const info = { failed: outcome.failed };
+  if (outcome.reason) info.reason = outcome.reason;
+  if (outcome.empty) Object.assign(info, { label: '搜索文件', empty: true });
+  else if (outcome.target) {
+    const files = [...command.matchAll(/^\*{3} (?:Add|Update|Delete) File: ([^\r\n]+)/gm)].map(m => m[1].trim());
+    const detail = [...new Set(files.map(leaf))].slice(0, 3).join('、');
+    Object.assign(info, { label: '修改文件', detail, count: new Set(files).size });
+  } else if (outcome.file) {
+    info.label = outcome.file.write ? '修改文件' : '读取文件';
+    const name = leaf(outcome.file.path);
+    if (/^[\p{L}\p{N}_ -]{1,68}\.[a-z0-9]{1,8}$/iu.test(name) && !sensitiveFile.test(name)) {
+      Object.assign(info, { detail: name, count: 1 });
+    }
+  } else if (/^\s*(?:\$\w+\s*=\s*)?Get-Content\s/i.test(command) && !/;|(?:Set|Add)-Content/i.test(command)) {
+    info.label = '读取文件';
+  } else if (/^\s*rg(?:\.exe)?\s/i.test(command)) info.label = '搜索文件';
+  else if (/^\s*Get-ChildItem\s/i.test(command) && !command.includes(';')) info.label = '查看目录';
+  return info;
+}
+
+// Earlier builds inserted one of these fixed phrases just before a tool.
+// Match only that legacy pair. Keep the current model's own words verbatim
+// even if it happens to use the same phrasing.
+const legacyBridge = /^(?:我先|刚才有操作未成功，我接下来会|已完成 \d+ 项操作，接下来我会)(?:运行命令并查看结果|查看目录结构|读取相关文件|查找需要的文件|修改相关文件|查看图片|调用工具处理这一步|分配协作任务|整理上下文|搜索网页|生成图片|绘制图片|生成动画|绘制作品)。$/;
+
+// Only normalize legacy activity on the way out. No edits to stored chats,
+// assistant text or Codex history. Current events already carry updatedAt.
+export function publicActivity(message) {
+  if (!message.progress?.some(row => row.kind === 'tool' && !row.updatedAt)) return message;
+  const progress = message.progress.filter((row, index, entries) => {
+    if (row.kind !== 'update' || row.updatedAt || !legacyBridge.test(row.text)) return true;
+    const next = entries[index + 1];
+    return next?.kind !== 'tool' || !!next.updatedAt;
+  })
+    .map(row => {
+      if (row.kind !== 'tool' || !row.command || row.updatedAt) return row;
+      const info = commandInfo(row.command, row.output || '', { ...row, success: !row.failed });
+      return { ...row, ...info };
+    });
+  return { ...message, progress };
+}
 
 export function describeAction(item) {
   if (!item || !Object.hasOwn(actions, item.type)) return;
@@ -65,6 +110,30 @@ export function displayFilter(config, cwd) {
   };
 }
 
+// The public summary stream uses a bold first line for its short status.
+// Never fall back to a sentence of body text, a partial title or item.content.
+export function publicSummaryTitle(section, clean) {
+  if (typeof section !== 'string') return '';
+  const match = /^[ \t]*\*\*([^*\r\n]{1,120})\*\*[ \t]*(?:[:：—-](?=\s*\S)|(?=\r?\n|$))/u.exec(section.slice(0, 160));
+  if (!match) return '';
+  const title = match[1].trim();
+  if (!/[\p{L}\p{N}]/u.test(title) || /[\p{C}\p{Zl}\p{Zp}<>]|https?:\/\/|[a-z]:[\\/]/iu.test(title)
+      || sensitiveFile.test(title) || clean(title) !== title) return '';
+  return title;
+}
+
+// DeepSeek-compatible gateways may expose the model's public summary as prose
+// instead of Codex's bold heading parts. Keep the same privacy checks while
+// using only its first complete sentence as the live caption.
+export function publicSummarySentence(section, clean) {
+  if (typeof section !== 'string') return '';
+  const first = section.replace(/^[ \t]*(?:[-*•]\s+|>\s+)/, '')
+    .match(/^(.{8,120}?[.!?。！？])(?:[ \t]|$)/u)?.[1]?.trim() || '';
+  if (!first || /[\p{C}\p{Zl}\p{Zp}<>]|https?:\/\/|[a-z]:[\\/]/iu.test(first)
+      || sensitiveFile.test(first) || clean(first) !== first) return '';
+  return first;
+}
+
 // Codex describes the Windows shell using shell-escaped argv. Remove only a
 // recognized launcher and its UTF-8 prelude, never evaluate the script.
 export function displayCommand(command) {
@@ -92,6 +161,7 @@ export function toolDetails(item, { cwd, media, clean, output, running, limit })
     case 'commandExecution': {
       command = displayCommand(item.command || '');
       text = item.aggregatedOutput || output;
+      Object.assign(result, commandInfo(command, text || '', item));
       if (sensitiveFile.test(command) || privateOutput.test(command) || secretField.test(command)) {
         if (text) text = '已隐藏可能包含凭据的输出';
       }
@@ -121,6 +191,23 @@ export function toolDetails(item, { cwd, media, clean, output, running, limit })
       if (Object.hasOwn(toolNames, item.tool)) {
         result.detail = item.tool;
         text = item.contentItems?.filter(i => i.type === 'inputText').map(i => i.text).join('\n');
+        if (item.tool === 'write_output') {
+          result.detail = leaf(item.arguments?.filename);
+          result.count = 1;
+          const receipt = /^已写入 outputs\/([^/\\\r\n]+) 第 (\d+) 段，共 (\d+) 字节。/.exec(text);
+          if (receipt) {
+            // Restrict the visible output to the receipt even if an event
+            // arrives before the final success flag or omits it entirely.
+            if (!running && (item.success ?? item.status === 'completed')) {
+              result.detail = leaf(receipt[1]);
+              result.part = count(Number(receipt[2]));
+              result.bytes = count(Number(receipt[3]));
+              if (text.includes('网页尚未写完')) result.incomplete = true;
+            }
+            text = receipt[0];
+          }
+          if (item.success === false && text) result.reason = clean(text).slice(0, 90);
+        }
       }
       break;
     case 'mcpToolCall':

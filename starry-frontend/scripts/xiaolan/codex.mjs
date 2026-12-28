@@ -223,7 +223,7 @@ export class CodexClient {
       const respond = body => {
         if (this.child && child === this.child) this.send({ id, ...body });
       };
-      const valid = () => active && active === this.threads.get(params.threadId) && !active.signal.aborted &&
+      const valid = () => active && active === this.threads.get(params.threadId) && !active.stopping && !active.signal.aborted &&
         (!active.turnId || !params.turnId || active.turnId === params.turnId);
       if (approvalMethods.has(method)) {
         Promise.resolve().then(() => valid() && active.onApproval?.({ kind: method, params, requestId: id }))
@@ -237,8 +237,10 @@ export class CodexClient {
         return;
       }
       const answer = (success, text) => respond({ result: { success, contentItems: [{ type: 'inputText', text }] } });
-      Promise.resolve().then(() => active.tool(params.tool, params.arguments))
-        .then(text => answer(true, text), () => answer(false, '处理失败，本次未生成作品。'))
+      Promise.resolve().then(() => {
+        if (!valid()) throw Error('interrupted');
+        return active.tool(params.tool, params.arguments);
+      }).then(text => answer(true, text), error => answer(false, error?.publicToolError || '处理失败，本次未生成作品。'))
         .catch(() => {});
       return;
     }
@@ -252,13 +254,21 @@ export class CodexClient {
       else active.finish(turn.status === 'interrupted' ? Error('interrupted') : this.failure(turn.error, 'turn_failed'));
     } else if (method === 'error' && !params.willRetry) {
       active.finish(this.failure(params.error, 'turn_failed'));
-    } else if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta' ||
+    } else if (active.stopping) return;
+    else if (method === 'item/started' || method === 'item/completed' || method === 'item/agentMessage/delta' ||
+        method === 'item/reasoning/summaryPartAdded' || method === 'item/reasoning/summaryTextDelta' ||
         method === 'item/commandExecution/outputDelta' || method === 'item/fileChange/patchUpdated' ||
         method === 'item/mcpToolCall/progress' ||
         method === 'turn/plan/updated' || method === 'item/plan/delta' || method === 'thread/tokenUsage/updated' ||
         method === 'model/rerouted' || method === 'serverRequest/resolved' ||
         method === 'item/autoApprovalReview/started' || method === 'item/autoApprovalReview/completed') {
-      try { active.onEvent(method, params); } catch (e) { active.finish(e); }
+      // Forward the lifecycle and public summaries only. An item can also
+      // carry raw content even when textDelta notifications are disabled.
+      if (params.item?.type === 'reasoning') {
+        const { type, id, summary } = params.item;
+        params = { ...params, item: { type, id, summary } };
+      }
+      try { active.onEvent(method, params); } catch (e) { active.stop(e, turnId); }
     }
   }
 
@@ -373,7 +383,7 @@ export class CodexClient {
 
   async steer(threadId, messageId, text) {
     const active = this.threads.get(threadId);
-    if (!active?.turnId || active.signal.aborted) throw Error('too_late');
+    if (!active?.turnId || active.stopping || active.signal.aborted) throw Error('too_late');
     const { turnId } = await this.rpc('turn/steer', {
       threadId, expectedTurnId: active.turnId, clientUserMessageId: messageId, input: [{ type: 'text', text }],
     }, 8000);
@@ -387,11 +397,13 @@ export class CodexClient {
     if (this.threads.has(threadId)) throw Error('busy');
     // Notifications, including interruptions, may be delivered before the RPC result.
     const { promise, resolve, reject } = Promise.withResolvers();
-    let cancelSent = false;
+    let cancelSent = false, stopTimeout;
     const interrupt = () => {
       if (cancelSent || !active.turnId) return;
       cancelSent = true;
-      this.rpc('turn/interrupt', { threadId, turnId: active.turnId }, 6000).catch(() => {});
+      this.rpc('turn/interrupt', { threadId, turnId: active.turnId }, 6000).catch(() => {
+        if (active.stopping) active.finish(Error('interrupt_unconfirmed'));
+      });
     };
     const aborted = () => {
       interrupt();
@@ -402,15 +414,26 @@ export class CodexClient {
       started: id => {
         const first = !active.turnId;
         active.turnId = id;
-        if (signal.aborted) interrupt();
+        if (signal.aborted || active.stopping) interrupt();
         else if (first && this.threads.get(threadId) === active) {
-          try { onStart?.(id); } catch (error) { interrupt(); active.finish(error); }
+          try { onStart?.(id); } catch (error) { active.stop(error, id); }
         }
+      },
+      // Keep the turn bound until Codex confirms the end. Detaching a listener
+      // or unsubscribing from a thread does not interrupt a running model.
+      stop: (error, turnId) => {
+        if (active.stopping) return;
+        active.stopping = error;
+        active.turnId ||= turnId;
+        stopTimeout = setTimeout(() => active.finish(Error('interrupt_unconfirmed')), 6500);
+        interrupt();
       },
       finish: error => {
         if (this.threads.get(threadId) !== active) return;
+        clearTimeout(stopTimeout);
         this.threads.delete(threadId);
         signal.removeEventListener('abort', aborted);
+        if (active.stopping && (!error || error.message === 'interrupted')) error = active.stopping;
         if (error) reject(error);
         else resolve();
       },
@@ -421,6 +444,9 @@ export class CodexClient {
       ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false }
       : { type: 'dangerFullAccess' };
     this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
+      // Ask every provider for the model's own public progress summaries.
+      // The UI still accepts only a bounded, filtered heading.
+      summary: 'auto',
       ...(collaboration ? { collaborationMode: { mode: collaboration, settings: {
         model, reasoning_effort: effort, developer_instructions: null,
       } } } : {}),
