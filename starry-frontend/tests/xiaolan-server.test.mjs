@@ -789,6 +789,27 @@ test('网页上传文件、生成 HTML、预览隔离、中文下载、重读与
   await assert.rejects(access(path.join(app.dir,'work',sessionId)),{code:'ENOENT'});
 });
 
+test('卡片封面和预览用同一套隔离，上传的网页不运行，别人打不开', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const { sessionId } = await a.open();
+  const upload = (filename, text) => ({ filename, dataUrl:'data:text/plain;base64,' + Buffer.from(text).toString('base64') });
+  const attachments = [upload('素材.txt','暮色'), upload('网页.html','<script></script>'), upload('星.svg','<svg/>')];
+  const [input, output] = (await a.turn({ sessionId, requestId:id(), text:'document', attachments })).at(-1).data.messages;
+  const { url } = output.media[0];
+  const page = await a.get(url), cover = await a.get(url+'?cover'), body = await cover.text();
+  assert.match(cover.headers.get('content-type'),/^text\/html/);
+  assert.equal(cover.headers.get('content-security-policy'),page.headers.get('content-security-policy'));
+  assert.equal(Number(cover.headers.get('content-length')),Buffer.byteLength(body));
+  assert.match(body,/^<!doctype html><script>/,'脚本排到 doctype 前面，整页会按旧规矩排版');
+  assert.equal(body.replace(/<script>[^]*<\/script>/,''),await page.text());
+  assert.equal((await b.get(url+'?cover')).status,404);
+  const [, html, svg] = await Promise.all(input.media.map(file => a.get(file.url+'?cover')));
+  assert.match(html.headers.get('content-disposition'),/^attachment/);
+  assert.equal(svg.headers.get('content-type'),'image/svg+xml');
+  assert.doesNotMatch(svg.headers.get('content-security-policy'),/script/);
+});
+
 test('额度耗尽时保留未完成下载，刷新不额外请求模型，继续后产生新的独立可预览版本', async t => {
   const app = await fixture(t);
   const a = app.client();
@@ -803,6 +824,7 @@ test('额度耗尽时保留未完成下载，刷新不额外请求模型，继�
   const file = await a.get(old);
   assert.match(file.headers.get('content-disposition'),/^attachment/);
   assert.equal(await file.text(),'<svg>');
+  assert.match((await a.get(old+'?cover')).headers.get('content-disposition'),/^attachment/);
   await app.restart();
   const replay = (await a.turn(job)).at(-1).data.messages.at(-1);
   assert.equal(replay.media[0].url,old);

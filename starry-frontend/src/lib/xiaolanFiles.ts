@@ -7,6 +7,9 @@ export const isText = (file: Media) => ['file','attachment'].includes(file.kind)
 export const canInspect = (file: Media) => isText(file) || (!file.draft &&
   (file.kind !== 'attachment' && file.kind !== 'file' || visualType.test(file.title)));
 export const isHtml = (file: Media) => file.kind === 'file' && !file.draft && /\.html?$/i.test(file.title);
+/** Shown as an image, wherever it came from. */
+export const isPicture = (file: Media) => !file.draft &&
+  (file.mime.startsWith('image/') || /\.(?:svg|png|webp|jpe?g|gif)$/i.test(file.title));
 export const canRender = (file: Media) => !file.draft && canInspect(file) &&
   (!isText(file) || isHtml(file) || /\.(?:svg|md|csv|tsv)$/i.test(file.title));
 
@@ -35,6 +38,9 @@ export function groupFiles(messages: Message[]) {
   }
   return Array.from(groups.values()).reverse();
 }
+
+export const versionName = (versions: Media[], i: number) =>
+  '版本 ' + (i + 1) + (versions[i].draft ? ' · 草稿' : i === versions.length - 1 ? ' · 最新' : '');
 
 export type DiffLine = { type: 'same' | 'add' | 'remove'; text: string; left?: number; right?: number };
 export function compareText(before: string, after: string) {

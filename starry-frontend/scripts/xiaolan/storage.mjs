@@ -6,9 +6,11 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { imageSize } from 'image-size';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
+import { coverPage } from './cover.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
 export const validId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
+const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
 const mediaName = /^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|gif|file)$/;
 export class Problem extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -227,7 +229,7 @@ export class Chats {
     await rm(this.file(sessionId, file.name), { force: true });
   }
 
-  async serve(req, res, owner, sessionId, name, download) {
+  async serve(req, res, owner, sessionId, name, download, cover) {
     const file = this.file(sessionId, name);
     const chat = this.get(owner, sessionId);
     const media = chat.messages.flatMap(m => m.media).find(item => item.name === name);
@@ -242,9 +244,20 @@ export class Chats {
       res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
         "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
       res.setHeader('Referrer-Policy', 'no-referrer');
+      const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
       if (preview) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      else if (picture) {
+        // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
+        res.setHeader('Content-Type', picture);
+        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+      }
       else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
         encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
+      if (preview && cover) {
+        const page = Buffer.from(coverPage(await readFile(file, 'utf8')));
+        res.setHeader('Content-Length', page.length);
+        return res.end(req.method === 'HEAD' ? undefined : page);
+      }
     } else if (download) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
     if (req.headers.range) {
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);

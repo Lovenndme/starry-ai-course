@@ -3,9 +3,10 @@ import NumberFlow from '@number-flow/react';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import { mediaUrl, type Approval, type Media, type Message, type PermissionMode, type Profile, type ModelChoice } from '../lib/xiaolan';
 import { ChatIcon } from './XiaolanReply';
+import { FileCover } from './XiaolanCover';
 import { XiaolanMenu } from './XiaolanMenu';
 import { XiaolanTimeline } from './XiaolanTimeline';
-import { canInspect } from '../lib/xiaolanFiles';
+import { canInspect, fileSize } from '../lib/xiaolanFiles';
 
 export type Selector = 'permission' | 'model' | 'effort';
 type SelectorProps = {
@@ -267,18 +268,18 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   </div>;
 }
 
-export function FileResult({ file, preview }: { file: Media; preview: () => void }) {
-  const size = file.size || 0;
+export function FileResult({ file, version, preview }: { file: Media; version?: string; preview: () => void }) {
+  const [over, setOver] = useState(false);
   const canOpen = canInspect(file);
   const action = file.draft ? '查看源码' : '预览';
+  const about = [version || (file.draft && '未完成草稿'), fileSize(file.size)].filter(Boolean).join(' · ');
   const body = <>
-    <ChatIcon name={/\.(?:html?|svg|js|css|py|ts)$/i.test(file.title) ? 'code' : 'file'}/>
-    <span><b>{file.title}</b>
-      <small>{file.draft && '未完成草稿 · '}{size < 1024 ? size + ' B' : size < 1048576 ? (size / 1024).toFixed(1) + ' KB' : (size / 1048576).toFixed(1) + ' MB'}</small>
-    </span>
+    <FileCover file={file} playing={over}/>
+    <span><b>{file.title}</b><small>{about}</small></span>
   </>;
   return <div className="xl-file">
-    {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={action + ' ' + file.title} data-xl-tip={file.title}>
+    {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={[action, file.title, version].filter(Boolean).join(' ')} data-xl-tip={file.title}
+      onPointerEnter={e => setOver(e.pointerType === 'mouse' && !matchMedia('(prefers-reduced-motion: reduce)').matches)} onPointerLeave={() => setOver(false)}>
       {body}<span className="xl-file-open">{action}</span>
     </button> : <div className="xl-file-name" data-xl-tip={file.title}>{body}</div>}
     <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} data-xl-tip="下载">

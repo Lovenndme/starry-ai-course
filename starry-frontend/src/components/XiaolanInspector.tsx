@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import { flexRender, getCoreRowModel, useReactTable } from '@tanstack/react-table';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media, type Message } from '../lib/xiaolan';
-import { canInspect, canRender, compareText, fileSize, groupFiles, isHtml, isText, tablePreview } from '../lib/xiaolanFiles';
+import { canInspect, canRender, compareText, fileSize, groupFiles, isHtml, isText, tablePreview, versionName } from '../lib/xiaolanFiles';
+import { FileCover } from './XiaolanCover';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
 
 interface InspectorProps {
@@ -39,15 +40,13 @@ function FileList({ groups, select, reuse }: Pick<InspectorProps, 'select' | 're
         {rows.map(versions => {
           const last = versions.at(-1)!;
           const label = (counts.get(last.title) || 0) > 1 && last.relativePath ? last.relativePath : last.title;
-          const icon = isHtml(last) ? 'code' : last.kind === 'video' ? 'film' : 'file';
           return <div className="xlf-row" key={last.name}>
             <button type="button" disabled={!canInspect(last)} className="xlf-open"
               aria-label={'查看 ' + label} onClick={() => select(last)}>
-              {!last.draft && last.mime.startsWith('image/') ? <img alt="" src={mediaUrl(last)} crossOrigin="use-credentials" loading="lazy"/> :
-                <span className="xlf-badge"><ChatIcon name={icon}/></span>}
+              <FileCover file={last}/>
               <span><strong data-xl-tip={label}>{label}</strong>
-                <small>{[last.draft && '未完成草稿', fileSize(last.size) || (last.width && last.height && last.width + ' × ' + last.height),
-                  versions.length > 1 && versions.length + ' 个版本'].filter(Boolean).join(' · ')}</small></span>
+                <small>{[last.draft && '未完成草稿', versions.length > 1 && versions.length + ' 个版本',
+                  fileSize(last.size) || (last.width && last.height && last.width + ' × ' + last.height)].filter(Boolean).join(' · ')}</small></span>
             </button>
             {canReuse(last) && <button type="button" className="xl-tool" data-xl-tip="添加到输入框" aria-label={'引用 ' + last.title}
               onClick={() => reuse(last)}><ChatIcon name="plus"/></button>}
@@ -254,7 +253,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
             setView(!file.draft && tab === 'source' ? { name: item.name, tab } : undefined);
             select(item);
           }
-        }}>{versions.map((v, i) => <option key={v.name} value={v.name}>{'版本 ' + (i+1) + (v.draft ? ' · 草稿' : i === versions.length - 1 ? ' · 最新' : '')}</option>).reverse()}</select>}
+        }}>{versions.map((v, i) => <option key={v.name} value={v.name}>{versionName(versions, i)}</option>).reverse()}</select>}
       </div>}
       <div className="xlf-body">
         <Viewer key={file.name + tab + refresh} file={file} previous={previous} files={groups.flat().reverse()} tab={tab} select={select}/>

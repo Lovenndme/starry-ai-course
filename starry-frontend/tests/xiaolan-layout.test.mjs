@@ -90,6 +90,18 @@ test('面板的代码和聊天窗口一起到', () => {
     assert.doesNotMatch(read(file), /xiaolan-files\.css/, file + ' 自己引入面板样式，会排到 xiaolan.css 前面。只在 XiaolanHomeChat.tsx 里引入');
 });
 
+test('聊天里的网页小窗都隔离，封面不碰键盘，几个一起来也画得出', () => {
+  const frames = windowFiles.flatMap(file => [...read(file).matchAll(/<iframe\b[^]*?\/>/g)].map(([frame]) => [file, frame]));
+  assert.ok(frames.length >= 2, '要查得到预览和封面');
+  for (const [file, frame] of frames) {
+    assert.match(frame, /sandbox="allow-scripts"/, file + ' 的小窗放宽了隔离，作品里的脚本能碰到聊天页');
+    assert.doesNotMatch(frame, /srcDoc/, file + ' 只能打开网关给的地址，不能把文件内容直接塞进来');
+  }
+  const cover = read('components/XiaolanCover.tsx');
+  assert.match(cover, /<span className=[^>]*\binert>/, '封面不响应点击和 Tab，点它等于点整张卡片');
+  assert.match(/<iframe\b[^]*?\/>/.exec(cover)[0], /loading="lazy"/, '几个小窗同时装上时，作品的脚本先跑、窗口尺寸后到，按窗口大小建的画布是 0，会一直空着');
+});
+
 test('点下去当场有反应，不等网关', () => {
   const hook = read('lib/useXiaolan.ts');
   const part = (from, to) => hook.slice(hook.indexOf(from), hook.indexOf(to, hook.indexOf(from)));

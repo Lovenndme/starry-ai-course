@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
 import { Toaster, toast } from 'sonner';
 import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
@@ -11,6 +11,7 @@ import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Waiting } from '../components/XiaolanTransitions';
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
+import { groupFiles, versionName } from '../lib/xiaolanFiles';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { useXiaolan } from '../lib/useXiaolan';
 import '../styles/xiaolan.css';
@@ -21,13 +22,13 @@ function reuse(file: Media): Upload {
     document: file.kind === 'attachment' || file.kind === 'file' };
 }
 
-function Artwork({ file, preview, edit }: { file: Media; preview: () => void; edit: () => void }) {
+function Artwork({ file, version, preview, edit }: { file: Media; version?: string; preview: () => void; edit: () => void }) {
   const [failed, setFailed] = useState(false);
   const [revision, setRevision] = useState(0);
   const src = mediaUrl(file);
   const video = file.kind === 'video';
   const upload = file.kind === 'upload';
-  if (file.kind === 'file' || file.kind === 'attachment') return <FileResult file={file} preview={preview}/>;
+  if (file.kind === 'file' || file.kind === 'attachment') return <FileResult file={file} version={version} preview={preview}/>;
   return <figure className={'xl-art' + (upload ? ' is-upload' : '')}
     style={video ? { '--xl-ratio': file.width / file.height } as CSSProperties : undefined}>
     {failed
@@ -73,6 +74,9 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   const { sessionId, messages } = chat;
   const welcome = !messages.length && chat.pending !== 'unknown';
   const tail = messages.at(-1);
+  // A work delivered once needs no number.
+  const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
+    .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
   const current = history.find(h => h.id === sessionId);
   const draft = drafts.get(sessionId) || blank;
   // Let a sent message or a changed setting reach the gateway first.
@@ -400,7 +404,7 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                     {m === tail && m.status === 'completed' && <button className="xl-primary" type="button" disabled={disabled}
                       onClick={implement}>实施这个计划<Icon name="right"/></button>}
                   </section>}
-                  {m.media.map((file, k) => <Artwork file={file} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
+                  {m.media.map((file, k) => <Artwork file={file} version={versions.get(file.name)} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
                   {m === tail && m.questions?.map((q, k) => <div key={k} className="xl-question">
                     <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" disabled={blocked}
                       onClick={() => {

@@ -462,7 +462,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       const route = url.pathname.startsWith(prefix) ? url.pathname.slice(prefix.length) : '';
       const media = /^media\/([^/]+)\/([^/]+)$/.exec(route);
       if (media && ['HEAD', 'GET'].includes(req.method)) {
-        return await chats.serve(req, res, owner, media[1], media[2], url.searchParams.has('download'));
+        return await chats.serve(req, res, owner, media[1], media[2], url.searchParams.has('download'), url.searchParams.has('cover'));
       }
       if (route === 'health' && req.method === 'GET') {
         try { await (agent.ready ? agent.ready() : agent.client.ready()); } catch (e) { throw new Problem(503, userError(e)); }

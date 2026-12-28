@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { groupFiles, tablePreview, compareText, canRender, canInspect, isHtml } from '../src/lib/xiaolanFiles.ts';
+import vm from 'node:vm';
+import { groupFiles, tablePreview, compareText, canRender, canInspect, isHtml, isPicture, versionName } from '../src/lib/xiaolanFiles.ts';
+import { coverPage } from '../scripts/xiaolan/cover.mjs';
 
 test('文件版本按相对路径归组，重用不会产生新版本，同名输入不合并', () => {
   const file = { name:'one', title:'首页.html', relativePath:'outputs/首页.html', kind:'file' };
@@ -20,6 +22,52 @@ test('文件版本按相对路径归组，重用不会产生新版本，同名�
   assert.equal(canInspect({...file, draft:true, title:'绘画.png'}),false);
   assert.equal(canInspect({...file, title:'表格.xlsx'}), false);
   for (const title of ['结构.svg','画面.png','清单.md','数据.csv','短片.mp4']) assert.equal(canRender({...file,title}),true);
+});
+
+test('卡片和文件面板用同一套版本叫法，没写完的不当图片显示', () => {
+  const versions = [{}, { draft:true }, {}];
+  assert.deepEqual(versions.map((_, i) => versionName(versions, i)), ['版本 1','版本 2 · 草稿','版本 3 · 最新']);
+  assert.equal(versionName([{}, { draft:true }], 1), '版本 2 · 草稿');
+  const file = { title:'星.svg', mime:'application/octet-stream', kind:'file' };
+  assert.equal(isPicture(file), true);
+  assert.equal(isPicture({...file, draft:true}), false);
+  assert.equal(isPicture({...file, title:'小蓝画的', mime:'image/png'}), true);
+  assert.equal(isPicture({...file, title:'短片', mime:'video/mp4'}), false);
+});
+
+test('网页封面走一会儿就停住，鼠标移上来从原处接着动', () => {
+  // 封面脚本是整段塞进作品里的，用到外面的东西就会报错。这里只给它浏览器有的那几样
+  const [, script] = /^<!doctype html><script>([^]*)<\/script><p>$/.exec(coverPage('<!doctype html><p>'));
+  for (const [head, page] of [['\ufeff<!-- 小蓝写的 -->\n<!DOCTYPE html>', '<p>'], ['', '<p>"<!doctype html>"'], ['', '']]) {
+    assert.equal(coverPage(head + page), head + `<script>${script}</script>` + page, '脚本要紧跟在 doctype 后面，没有 doctype 就放最前面');
+  }
+  let now = 0, queue = [];
+  const on = {}, seen = [], none = () => [];
+  const page = {
+    parent: {}, performance: { now: () => now }, HTMLElement: class {}, SVGElement: class {}, CSSAnimation: class {},
+    requestAnimationFrame: fn => queue.push(fn), setTimeout() {}, setInterval() {}, addEventListener: (name, fn) => { on[name] = fn; },
+    document: { createElement: () => ({ remove() {} }), querySelectorAll: none, getAnimations: none, documentElement: { append() {} } },
+  };
+  page.window = page;
+  vm.runInNewContext(script, page);
+  const wait = ms => { for (const end = now + ms; now < end;) { now += 16; const due = queue; queue = []; for (const fn of due) fn(now); } };
+  const say = (data, source = page.parent) => on.message({ data, source, stopImmediatePropagation() {} });
+  page.requestAnimationFrame(function step(time) { seen.push(time); page.requestAnimationFrame(step); });
+  on.load();
+  wait(60000);
+  const stopped = seen.length;
+  assert.ok(stopped > 50 && stopped < 70, '大约走 0.9 秒，实际走了 ' + stopped + ' 帧');
+  say('starry:cover-play', {});
+  wait(160);
+  assert.equal(seen.length, stopped, '作品里嵌的别的页面说了不算');
+  say('starry:cover-play');
+  wait(160);
+  assert.ok(seen.length >= stopped + 9);
+  assert.ok(seen.every((time, i) => !i || time - seen[i-1] < 40), '停住的一分钟算进了作品的时间，游戏会一下子冲出画面');
+  say('starry:cover-hold');
+  const again = seen.length;
+  wait(1600);
+  assert.ok(seen.length <= again + 1);
 });
 
 test('源码对比保留原始行号与空行，能够重建两份文件，限制最坏情况开销', () => {

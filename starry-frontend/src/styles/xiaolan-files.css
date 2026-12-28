@@ -75,18 +75,7 @@
 .xlf-open > span:last-child { min-width: 0; }
 .xlf-open small { font-size: 12px; color: var(--xl-quiet); margin-top: 2px; }
 .xlf-open:disabled { opacity: 1; cursor: default; }
-.xlf-open img, .xlf-badge {
-  width: 40px;
-  height: 40px;
-  flex: none;
-  display: grid;
-  place-items: center;
-  border-radius: var(--xl-r1);
-  background: var(--xl-panel);
-  border: 1px solid var(--xl-line);
-  object-fit: cover;
-  color: var(--xl-dim);
-}
+.xlf-open .xl-cover { --xl-cover: 64; }
 .xlf-tabs {
   padding: 6px 12px;
   border-bottom: 1px solid var(--xl-line);

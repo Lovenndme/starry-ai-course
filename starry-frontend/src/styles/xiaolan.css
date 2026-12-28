@@ -163,7 +163,7 @@
 .xl-chat :where(svg[stroke=currentColor]:not([data-sonner-toaster] *)) { width: 16px; height: 16px; stroke-width: 1.25px; }
 .xl-chat :where(svg[stroke=currentColor]:not([data-sonner-toaster] *) *) { vector-effect: non-scaling-stroke; }
 /* Only files are drawn larger, and the arrows that open something smaller. */
-.xl-chat :is(.xl-file-name, .xl-attachment, .xl-drop, .xlf-badge, .xlf-notice) > svg { width: 20px; height: 20px; }
+.xl-chat :is(.xl-cover, .xl-attachment, .xl-drop, .xlf-notice) > svg { width: 20px; height: 20px; }
 .xl-chat :is(.xl-process, .xl-model, .xl-effort) > svg, .xl-chat .xl-timeline button[aria-expanded] > svg:last-child { width: 12px; height: 12px; }
 .xl-chat :where(button, a) {
   display: inline-flex;
@@ -444,15 +444,24 @@
 }
 .xl-user:has(.xl-file) { width: 100%; }
 .xl-user .xl-file { flex: 1 1 254px; min-width: 0; max-width: 336px; margin: 0; }
-.xl-file .xl-file-name { display: flex; align-items: center; text-align: left; gap: 12px; padding: 6px 8px; flex: 1; min-width: 0; }
+.xl-file .xl-file-name { display: flex; align-items: center; text-align: left; gap: 12px; padding: 4px 8px 4px 4px; flex: 1; min-width: 0; }
 .xl-file button.xl-file-name:hover { background: var(--xl-hover); }
-.xl-file-name > svg { flex: none; color: var(--xl-dim); }
-.xl-file-name span:first-of-type { min-width: 0; flex: 1; }
+.xl-file-name .xl-cover + span { min-width: 0; flex: 1; }
 .xl-file b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.45; font-weight: 400; }
 .xl-file small, .xl-file-open { display: block; color: var(--xl-quiet); font-size: 12px; line-height: 1.5; }
 .xl-file-open { color: var(--xl-dim); }
 .xl-file-name:hover .xl-file-open { color: var(--xl-ink); }
 .xl-file .xl-action { width: 32px; height: 32px; padding: 0; border-radius: var(--xl-r2); }
+/* The page is laid out 1024 by 640 and shrunk: room for the usual 800x600 and 960x540 games. */
+.xl-cover {
+  --xl-cover: 112; position: relative; display: grid; place-items: center; flex: none; width: calc(var(--xl-cover) * 1px); aspect-ratio: 16/10;
+  overflow: hidden; color: var(--xl-dim); background: var(--xl-panel); border: 1px solid var(--xl-line); border-radius: var(--xl-r1);
+}
+.xl-file .xl-cover.is-icon { --xl-cover: 40; aspect-ratio: 1; }
+.xl-cover > :is(iframe, img) { position: absolute; top: 0; left: 0; border: 0; opacity: 0; transition: opacity .2s; }
+.xl-cover[data-ready] > :is(iframe, img) { opacity: 1; }
+.xl-cover > img { width: 100%; height: 100%; object-fit: cover; }
+.xl-cover > iframe { width: 1024px; height: 640px; background: white; transform: scale(calc((var(--xl-cover) - 2) / 1024)); transform-origin: 0 0; }
 .xl-chat .xl-jump {
   position: absolute; z-index: 1; bottom: 8px; left: 50%; translate: -50% 0; width: 32px; height: 32px;
   color: var(--xl-dim); background: var(--xl-popover); border: 1px solid var(--xl-stroke); border-radius: 50%; box-shadow: var(--xl-shadow);
