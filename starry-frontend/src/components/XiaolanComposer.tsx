@@ -66,15 +66,15 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
   const entries = api.chat?.queue;
   if (!entries?.length) return null;
   return <div className="xl-queue" aria-label="排队消息">
-    <div><ChatIcon name="queue" size={16}/>{api.busy ? '排队中' : '队列已暂停'} · {entries.length}
+    <div><ChatIcon name="queue"/>{api.busy ? '排队中' : '队列已暂停'} · {entries.length}
       {!api.busy && <button type="button" className="xl-action" disabled={pending} onClick={api.resumeQueue}>继续队列</button>}
     </div>
     {entries.map((item, index) => <div key={item.id}>
-      <span title={item.text}>{item.text}</span>
-      <button type="button" className="xl-tool" disabled={pending} title="移回输入框" aria-label={'编辑第 ' + (index + 1) + ' 条排队消息'}
-        onClick={() => change(item.id, item.text)}><ChatIcon name="edit" size={15}/></button>
-      <button type="button" className="xl-tool" disabled={pending} title="移除" aria-label={'移除第 ' + (index + 1) + ' 条排队消息'}
-        onClick={() => change(item.id)}><Icon name="close" size={15}/></button>
+      <span data-xl-tip={item.text}>{item.text}</span>
+      <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移回输入框" aria-label={'编辑第 ' + (index + 1) + ' 条排队消息'}
+        onClick={() => change(item.id, item.text)}><ChatIcon name="edit"/></button>
+      <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移除" aria-label={'移除第 ' + (index + 1) + ' 条排队消息'}
+        onClick={() => change(item.id)}><Icon name="close"/></button>
     </div>)}
   </div>;
 }
@@ -249,13 +249,13 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   return <footer className="xl-footer">
     {empty && !archived && !lost && <XiaolanStar group={group} change={changeIdeas} ideasId={ideasId}/>}
     {empty && <h1 className="xl-greeting">今天想做点什么？</h1>}
-    {error && lost && <div className="xl-alert" role="alert"><ChatIcon name="warning" size={17}/><span>{error}</span>
+    {error && lost && <div className="xl-alert" role="alert"><ChatIcon name="warning"/><span>{error}</span>
       <button type="button" onClick={() => { void select(sessionId, chat.pending === 'new'); focus(); }}>重新连接</button>
     </div>}
     {approval && <ApprovalBar key={approval.approvalId} item={approval} decide={api.decideApproval}/>}
     {archived ? <div className="xl-archived">这段对话已归档
       <button type="button" className="xl-action" onClick={() => void api.organize(sessionId!, { archived: false })}>
-        <ChatIcon name="restore" size={16}/>恢复对话</button></div> : <>
+        <ChatIcon name="restore"/>恢复对话</button></div> : <>
       <Queue api={api} pending={blocked || steering || stopping} change={changeQueue}/>
       <form className="xl-form" onSubmit={e => {
         e.preventDefault();
@@ -263,17 +263,17 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
         if (count) void choose(chosen); else submit();
       }}>
         {uploads.length > 0 && <div className="xl-attachments" aria-label="待发送的附件">
-          {uploads.map((file, index) => <div className={'xl-attachment' + (file.document ? '' : ' has-image')} key={index} title={file.name}>
-            {file.document ? <><ChatIcon name="file" size={19}/><span>{file.name}</span></> :
+          {uploads.map((file, index) => <div className={'xl-attachment' + (file.document ? '' : ' has-image')} key={index} data-xl-tip={file.name}>
+            {file.document ? <><ChatIcon name="file"/><span>{file.name}</span></> :
               <button type="button" className="xl-thumbnail" aria-label={'查看待发送图片 ' + file.name} onClick={() => setPreview(file)}>
                 <img crossOrigin="use-credentials" src={file.dataUrl} alt=""/>
               </button>}
             <button type="button" className="xl-tool" onClick={() => update({ uploads: uploads.filter((_, i) => i !== index) })}
-              disabled={reading} aria-label={'移除附件 ' + file.name}><Icon name="close" size={13}/></button>
+              disabled={reading} aria-label={'移除附件 ' + file.name}><Icon name="close"/></button>
           </div>)}
         </div>}
-        {plan && <button type="button" className="xl-plan-chip" disabled={busy} onClick={() => { update({ plan: false }); focus(); }} title="退出计划模式">
-          <ChatIcon name="plan" size={15}/>计划模式<Icon name="close" size={13}/>
+        {plan && <button type="button" className="xl-plan-chip" disabled={busy} onClick={() => { update({ plan: false }); focus(); }} data-xl-tip="退出计划模式">
+          <ChatIcon name="plan"/>计划模式<Icon name="close"/>
         </button>}
         <textarea ref={field} rows={1} value={draft} maxLength={8000} aria-label="输入消息"
           aria-controls={count ? listId : undefined} aria-activedescendant={count ? listId + chosen : undefined}
@@ -312,37 +312,37 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           className={references.length ? 'xl-references' : 'xl-commands'} id={listId} passive close={() => setDismissed(true)}>
           {references.map((file, i) => {
             return <button type="button" id={listId + i} key={file.name} role="option" aria-selected={i === chosen}
-              tabIndex={-1} title={file.relativePath || file.title} onPointerDown={e => e.preventDefault()} onPointerMove={() => setCursor(i)}
+              tabIndex={-1} data-xl-tip={file.title} onPointerDown={e => e.preventDefault()} onPointerMove={() => setCursor(i)}
               onClick={() => void choose(i)}>
-              <ChatIcon name={file.kind === 'file' || file.kind === 'attachment' ? 'file' : 'picture'} size={17}/>
+              <ChatIcon name={file.kind === 'file' || file.kind === 'attachment' ? 'file' : 'picture'}/>
               <span>{file.title}</span><small>{fileSize(file.size)}</small>
             </button>;
           })}
           {matches.map((c, i) => <button type="button" id={listId + i} key={c.id} role="option" aria-label={c.label + ' /' + c.id} aria-selected={i === chosen} tabIndex={-1}
             onPointerDown={e => e.preventDefault()} onPointerMove={() => setCursor(i)} onClick={() => command(c.id)}>
-            <ChatIcon name={c.icon} size={17}/>{c.id === 'plan' && plan ? '退出计划模式' : c.label}<code>/{c.id}</code>
+            <ChatIcon name={c.icon}/>{c.id === 'plan' && plan ? '退出计划模式' : c.label}<code>/{c.id}</code>
           </button>)}
         </XiaolanMenu>}
         <div className="xl-controls">
           <button type="button" className="xl-tool xl-plus" ref={plus} disabled={blocked || reading}
             data-xl-tip="添加文件或切换模式" aria-label="添加" aria-haspopup="menu" aria-expanded={menu === 'add'}
             onClick={() => setMenu(menu === 'add' ? undefined : 'add')}>
-            {reading ? <i className="xl-spinner"/> : <ChatIcon name="plus" size={21}/>}
+            {reading ? <i className="xl-spinner"/> : <ChatIcon name="plus"/>}
           </button>
           {menu === 'add' && <XiaolanMenu anchor={plus} className="xl-add-menu" label="添加" close={() => setMenu(undefined)}>
             <button role="menuitem" type="button" onClick={() => { setMenu(undefined); open(); }}>
-              <ChatIcon name="attach" size={17}/>添加图片或文件
+              <ChatIcon name="attach"/>添加图片或文件
             </button>
             {available.length > 0 && <button role="menuitem" type="button" onClick={insertMention}>
-              <ChatIcon name="files" size={17}/>引用对话文件<kbd>@</kbd>
+              <ChatIcon name="files"/>引用对话文件<kbd>@</kbd>
             </button>}
             <button role="menuitemcheckbox" type="button" aria-checked={plan} disabled={lock}
               onClick={() => { setMenu(undefined); update({ plan: !plan }); focus(); }}>
-              <ChatIcon name="plan" size={17}/>计划模式{plan && <Icon name="tick" size={15}/>}
+              <ChatIcon name="plan"/>计划模式{plan && <Icon name="tick"/>}
             </button>
             <button role="menuitem" type="button" disabled={lock || !!draft}
               onClick={() => { setMenu(undefined); setDismissed(false); setCursor(0); update({ draft: '/' }); focus(); }}>
-              <ChatIcon name="slash" size={17}/>快捷命令<kbd>/</kbd>
+              <ChatIcon name="slash"/>快捷命令<kbd>/</kbd>
             </button>
           </XiaolanMenu>}
           <PermissionMenu {...menuProps} value={chat?.permission || 'full'}
@@ -351,36 +351,36 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           {draft.length >= 7500 && <span className="xl-limit">{draft.length}/8000</span>}
           {percent !== undefined && <span className="xl-usage" tabIndex={0} data-xl-tip={'上下文已用 ' + percent + '%'} aria-label={'上下文已用 ' + percent + '%'}>
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-              <circle cx="10" cy="10" r="7" fill="none" stroke="var(--xl-line)" strokeWidth="2.4"/>
-              <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="2.4" pathLength="100"
+              <circle cx="10" cy="10" r="7" fill="none" stroke="var(--xl-line)" strokeWidth="1.9"/>
+              <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.9" pathLength="100"
                 strokeDasharray={percent + ' 100'} transform="rotate(-90 10 10)"/>
             </svg>
           </span>}
           {chat?.profile && <ProfileMenu {...menuProps} value={chat.profile} models={models}
             onSelect={profile => { void select(sessionId, false, undefined, profile); focus(); }}/>}
-          {canQueue && <button type="button" className="xl-tool xl-queue-add" aria-label="加入队列" title="加入队列 (Tab)"
-            disabled={steering} onClick={() => submit(true)}><ChatIcon name="queue" size={18}/></button>}
-          {canSteer && pendingText && <button type="submit" className="xl-tool xl-steer" aria-label="补充要求" title="补充要求 (Enter)"
-            disabled={steering}>{steering ? <i className="xl-spinner"/> : <ChatIcon name="steer" size={17}/>}</button>}
+          {canQueue && <button type="button" className="xl-tool xl-queue-add" aria-label="加入队列" data-xl-tip="加入队列 (Tab)"
+            disabled={steering} onClick={() => submit(true)}><ChatIcon name="queue"/></button>}
+          {canSteer && pendingText && <button type="submit" className="xl-tool xl-steer" aria-label="补充要求" data-xl-tip="补充要求 (Enter)"
+            disabled={steering}>{steering ? <i className="xl-spinner"/> : <ChatIcon name="steer"/>}</button>}
           {busy
-            ? <button type="button" className="xl-send xl-stop" aria-label="停止生成" title="停止生成" disabled={stopping || !chat?.requestId}
+            ? <button type="button" className="xl-send xl-stop" aria-label="停止生成" data-xl-tip="停止生成" disabled={stopping || !chat?.requestId}
                 onClick={() => {
                   // Disabling the focused stop button otherwise sends keyboard shortcuts to document.body.
                   if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
                   void api.stop();
                 }}>
-                {stopping || !chat?.requestId ? <i className="xl-spinner" role="status" aria-label={stopping ? '正在停止' : '正在发送'}/> : <ChatIcon name="stop" size={20}/>}
+                {stopping || !chat?.requestId ? <i className="xl-spinner" role="status" aria-label={stopping ? '正在停止' : '正在发送'}/> : <ChatIcon name="stop"/>}
               </button>
             : <button type="submit" className="xl-send" disabled={!canSend} aria-label={count ? '确认选择' : '发送'}
-                title={count ? '确认选择' : '发送'}><Icon name={count ? 'tick' : 'up'} size={18} strokeWidth={2.3}/></button>}
+                data-xl-tip={count ? '确认选择' : '发送'}><Icon name={count ? 'tick' : 'up'}/></button>}
         </div>
       </form>
       {preview && uploads.includes(preview) &&
         <PendingImages files={uploads.filter(f => !f.document)} first={preview} close={() => setPreview(undefined)}/>}
       {empty && !lost && <div className="xl-ideas" id={ideasId} aria-live="polite" aria-atomic="true">
         {ideas[group].filter(idea => api.video || idea.icon !== 'film').map(idea => <button type="button"
-          key={idea.label} data-idea={idea.icon} title={idea.text}
-          onClick={() => restore(idea.text)}><ChatIcon name={idea.icon} size={16}/>{idea.label}</button>)}
+          key={idea.label} data-idea={idea.icon} data-xl-tip={idea.text}
+          onClick={() => restore(idea.text)}><ChatIcon name={idea.icon}/>{idea.label}</button>)}
       </div>}
     </>}
   </footer>;

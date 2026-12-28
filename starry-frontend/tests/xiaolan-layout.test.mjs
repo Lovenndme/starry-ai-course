@@ -79,8 +79,47 @@ test('点下去当场有反应，不等网关', () => {
 
 test('一眨眼就过去的等待和失焦，不闪', () => {
   assert.match(bodies('.xl-chat button:disabled').join(), /transition-delay: \.3s/, '网关多半 0.3 秒内就回来，按钮先别急着变淡，不然每点一次整排闪一下');
-  assert.match(bodies('.xl-form').join(), /transition: border-color \.16s \.15s, box-shadow \.16s \.15s/, '点别的按钮会借走焦点，蓝圈等一等再褪');
-  assert.match(bodies('.xl-form:focus-within').join(), /transition: none/, '换对话会换一个新的输入框，蓝圈要当场就在');
+  assert.match(bodies('.xl-form').join(), /transition: border-color \.16s \.15s/, '点别的按钮会借走焦点，深色的边线等一等再褪');
+  assert.match(bodies('.xl-form:focus-within').join(), /transition: none/, '换对话会换一个新的输入框，深色的边线要当场就在');
+  assert.match(read('styles/xiaolan.css'), /@starting-style \{\s*\.xl-controls button:disabled[^}]*opacity: 1; \}\s*\.xl-controls button:disabled[^}]*color: var\(--xl-dim\)/, '换对话时下面那排按钮先照能点的颜色出现，不然会黑一下');
+});
+
+test('鼠标放到「批准」上，字还看得见', () => {
+  const [, body = ''] = rules('xiaolan.css').find(([selector]) => selector === '.xl-chat .xl-approval button:is(.is-accept, [aria-pressed=true])') || [];
+  assert.match(body, /color: var\(--xl-bg\); background: var\(--xl-ink\)/, '选择器写短了会输给 .xl-chat button:not(:disabled):hover，鼠标一放上去，字就和底色一样黑');
+});
+
+test('圆角、字号、字重、影子都从一套规格里挑', () => {
+  // 规格写在 xiaolan.css 开头。外面那颗悬浮按钮不归它管
+  const scale = [
+    ['border-radius', /^(?:var\(--xl-r[1-4]\)|50%|99px|0|[12]px)$/, '写 var(--xl-r1) 到 var(--xl-r4)，全圆写 50%'],
+    ['font-size', /^(?:12|13|14|15|17|20)px$|^clamp\(24px, 3\.2cqw, 28px\)$/, '从 12、13、14、15、17、20 里挑'],
+    ['font-weight', /^(?:400|700)$/, '只用 400 和 700。微软雅黑中间没有别的粗细，500、600 只会让英文变粗、中文不变'],
+    ['box-shadow', /^(?:none|var\(--xl-(?:shadow|window)\)|inset 0 0 0 1px var\(--xl-\w+\))$/, '平放的用 1px 细线，浮起来的用 var(--xl-shadow)，窗口和弹窗用 var(--xl-window)'],
+  ];
+  for (const file of sheets) if (file !== 'xiaolan-entry.css') for (const [selector, body] of rules(file)) {
+    const own = body.replace(/(?<![\w-])font: (?:(\d+) )?([\d.]+\w+)[^;]*/g, (_, weight, size) => `font-weight: ${weight || 400}; font-size: ${size}`);
+    for (const [name, allowed, fix] of scale) for (const [, value] of own.matchAll(new RegExp(`(?<![\\w-])${name}: ?([^;]+)`, 'g'))) {
+      // 手机上小于 16px 的输入框，一点整页就会放大
+      if (name === 'font-size' && value.trim() === '16px' && /(?:input|textarea)$/.test(selector)) continue;
+      assert.match(value.trim(), allowed, `${file} 的「${selector}」${name}: ${value.trim()} 不在规格里。${fix}`);
+    }
+  }
+});
+
+test('图标一样大、线一样粗', () => {
+  for (const file of windowFiles) for (const [tag] of read(file).matchAll(/<(?:ChatIcon|Icon)\b[^\n]*?\/>/g))
+    assert.doesNotMatch(tag, /\b(?:size|strokeWidth)=/, `${file} 的 ${tag} 自己定了大小或粗细，会和旁边的图标不一样。去掉它，大小都写在 xiaolan.css 的图标那几行`);
+  assert.match(bodies('.xl-chat :where(svg[stroke=currentColor]:not([data-sonner-toaster] *) *)').join(), /vector-effect: non-scaling-stroke/, '少了它，大图标的线会跟着变粗');
+});
+
+test('悬停提示只有一种样子', () => {
+  for (const file of windowFiles) for (const { index } of read(file).matchAll(/(?<![\w-])title=/g)) {
+    const [, tag, before] = read(file).slice(0, index).match(/.*<([A-Za-z][\w.]*)(.*)$/s);
+    // 网页预览的 title 是念给读屏软件的名字。调宽度的把手又细又长，提示要跟着鼠标走。大写开头的是自己组件的参数
+    if (tag === 'iframe' || /role="separator"/.test(before) || /^[A-Z]\w*$/.test(tag)) continue;
+    assert.fail(`${file} 的 <${tag}> 用了浏览器自带的 title，和别处的黑色提示不一样。改成 data-xl-tip`);
+  }
 });
 
 test('侧栏和文件面板滑着进出，半路能折回', () => {

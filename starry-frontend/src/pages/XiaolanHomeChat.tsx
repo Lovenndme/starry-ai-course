@@ -35,12 +35,12 @@ function Artwork({ file, preview, edit }: { file: Media; preview: () => void; ed
         ? <video key={revision} crossOrigin="use-credentials" src={src} controls playsInline preload="metadata" style={{ aspectRatio: file.width + ' / ' + file.height }} aria-label={file.title} onError={() => setFailed(true)}/>
         : <button className="xl-image" aria-label={'放大' + file.title} onClick={preview}>
             <img key={revision} crossOrigin="use-credentials" src={src} width={file.width} height={file.height} loading="lazy" alt={file.title} onError={() => setFailed(true)}/>
-            <Icon name="expand" size={17}/>
+            <Icon name="expand"/>
           </button>}
     {!upload && <figcaption>
       <span>{video ? file.title === '小蓝循环动画' ? 'MP4 循环短片' : 'MP4 动画' : file.kind === 'vector' ? '矢量插画 · PNG' : file.kind === 'gif' ? 'GIF 动图' : 'GPT 图片'}</span>
       {!video && file.kind !== 'gif' && <button className="xl-action" onClick={edit}>用这张图</button>}
-      <a className="xl-action" href={src + '?download'} download><ChatIcon name="download" size={15}/>下载</a>
+      <a className="xl-action" href={src + '?download'} download><ChatIcon name="download"/>下载</a>
     </figcaption>}
   </figure>;
 }
@@ -334,17 +334,17 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
           <button type="button" className="xl-tool" aria-label="历史对话" data-xl-tip="显示侧栏 (Ctrl+B)"
             onClick={() => setSidebar(true)}><ChatIcon name="panel"/></button>
           <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
-            onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new" size={18}/></button>
+            onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
           {welcome && <img src={foxFaceUrl} alt=""/>}
         </div></div>
-        <h2 title={chat?.title}>{!welcome ? chat?.title : beside ? '新对话' : '小蓝'}</h2>
+        <h2 data-xl-tip={welcome ? undefined : chat?.title}>{!welcome ? chat?.title : beside ? '新对话' : '小蓝'}</h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
         <div className="xl-fill"/>
         <button type="button" className="xl-tool" data-xl-tip="对话文件" aria-label="对话文件" aria-pressed={!!inspector}
-          onClick={() => inspector ? dismissPreview() : inspect('list')}><ChatIcon name="files" size={18}/></button>
+          onClick={() => inspector ? dismissPreview() : inspect('list')}><ChatIcon name="files"/></button>
         <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
-          onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'} size={17}/></button>
-        <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close" size={18}/></button>
+          onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
+        <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
       </header>
       {!welcome && <div className="xl-body">
         {!messages.length ? !lost && <div className="xl-content"><Waiting label="正在打开对话" lines={6}/></div> : <div className="xl-scroll" ref={scroll} onClickCapture={event => {
@@ -376,8 +376,8 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                   {m.additions?.map(extra => <p key={extra.id} className="xl-plain xl-addition">{extra.text}</p>)}
                   <div className="xl-user-actions">
                     {m.text && <CopyButton value={fullText(m)} label="复制消息"/>}
-                    <button type="button" className="xl-action" disabled={blocked || reading} title="放入输入框修改" aria-label="重用消息"
-                      onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit" size={15}/></button>
+                    <button type="button" className="xl-action" disabled={blocked || reading} data-xl-tip="放入输入框修改" aria-label="重用消息"
+                      onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit"/></button>
                   </div>
                 </article>
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
@@ -387,10 +387,10 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={inspect}/>}
                   {m.proposal && <section className="xl-proposal" aria-label="计划">
-                    <header><ChatIcon name="plan" size={18}/>计划<CopyButton value={m.proposal} label="复制计划"/></header>
+                    <header><ChatIcon name="plan"/>计划<CopyButton value={m.proposal} label="复制计划"/></header>
                     <XiaolanReply text={m.proposal} files={m.media} open={inspect}/>
                     {m === tail && m.status === 'completed' && <button className="xl-primary" type="button" disabled={disabled}
-                      onClick={implement}>实施这个计划<Icon name="right" size={15}/></button>}
+                      onClick={implement}>实施这个计划<Icon name="right"/></button>}
                   </section>}
                   {m.media.map((file, k) => <Artwork file={file} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
                   {m === tail && m.questions?.map((q, k) => <div key={k} className="xl-question">
@@ -408,17 +408,17 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                       <button type="button" className="xl-action" disabled={disabled} onClick={() => {
                         jump();
                         send('请从中断处继续，先读取工作区已有草稿，按原要求完成。请用 Markdown 链接交付已完成的文件。', [], false, m.id);
-                      }}><ChatIcon name="retry" size={15}/>继续完成</button>}
+                      }}><ChatIcon name="retry"/>继续完成</button>}
                     {(m.status === 'failed' || m.status === 'interrupted') && !m.media.length && !(m === tail && m.draftFrom) &&
                       <button type="button" className="xl-action" disabled={disabled}
                         onClick={() => reuseQuestion(messages[i - 1], true, !!m.runtime?.plan)}>
-                        <ChatIcon name="retry" size={15}/>重新发送
+                        <ChatIcon name="retry"/>重新发送
                       </button>}
                   </div>
                 </article>)}
           </div>
         </div>}
-        {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown" size={18}/></button>}
+        {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
         submit={submit} newChat={() => changeChat()} search={search} inspect={() => inspect('list')} field={field} focus={focus}/>
@@ -426,12 +426,12 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     <Linger>{inspector && <XiaolanInspector key={visit} messages={messages} selection={inspector} select={setInspector}
       close={dismissPreview} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
-    {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach" size={26}/>松开添加附件</div>}
+    {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
     <XiaolanTooltip dialog={dialog}/>
     <Toaster position="top-center" theme="system" closeButton visibleToasts={3} duration={3600}
       offset={58} mobileOffset={{ top: 54, left: 18, right: 18 }} style={{ position: 'absolute' }}
       containerAriaLabel="小蓝通知" toastOptions={{ className: 'xl-toast', closeButtonAriaLabel: '关闭通知', style: {
-        background: 'var(--xl-popover)', color: 'var(--xl-ink)', border: '1px solid var(--xl-line)', boxShadow: 'var(--xl-shadow)',
+        background: 'var(--xl-popover)', color: 'var(--xl-ink)', border: '1px solid var(--xl-line)', borderRadius: 'var(--xl-r3)', boxShadow: 'var(--xl-shadow)',
       } }}/>
   </dialog>;
 }

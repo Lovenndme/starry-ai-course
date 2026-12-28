@@ -40,7 +40,7 @@ export function PermissionMenu({ value, disabled, onSelect, active, toggle }: Se
       {modes.map(m => <button key={m.id} type="button" data-mode={m.id} role="menuitemradio" aria-checked={m.id === value}
         onClick={() => { toggle(); if (m.id !== value) onSelect(m.id); else trigger.current?.focus(); }}>
         <span>{m.label}<small>{m.hint}</small></span>
-        {m.id === value && <Icon name="tick" size={17}/>}
+        {m.id === value && <Icon name="tick"/>}
       </button>)}
     </XiaolanMenu>}
   </>;
@@ -75,7 +75,7 @@ export function ProfileMenu({ value, models, disabled, active, toggle, onSelect 
       aria-label={'模型，' + label} aria-haspopup="menu" aria-expanded={modelOpen}
       aria-controls={modelOpen ? modelMenuId : undefined} aria-keyshortcuts="Control+Shift+M" data-xl-tip={label + ' (Ctrl+Shift+M)'}
       onKeyDown={openWithArrow('model')} onClick={() => toggle(modelOpen ? undefined : 'model')}>
-      <span>{label}</span><Icon name="down" size={13}/>
+      <span>{label}</span><Icon name="down"/>
     </button>
     {modelOpen && <XiaolanMenu id={modelMenuId} anchor={modelTrigger} label="模型" className="xl-model-list"
       close={() => toggle()}>
@@ -83,12 +83,12 @@ export function ProfileMenu({ value, models, disabled, active, toggle, onSelect 
       {models.map(m => {
         const current = m.model === value.model && (m.provider || 'openai') === (value.provider || 'openai');
         return <button key={(m.provider || 'openai') + ':' + m.model} className="xl-profile-option" role="menuitemradio"
-          aria-checked={current} title={m.model} type="button" onClick={() => select({
+          aria-checked={current} type="button" onClick={() => select({
             model: m.model, provider: m.provider,
             effort: m.efforts.includes(value.effort) ? value.effort : m.efforts.at(-1)!,
           }, modelTrigger)}>
           <span>{pretty(m.model)}</span>
-          {current && <Icon name="tick" size={16}/>}
+          {current && <Icon name="tick"/>}
         </button>;
       })}
     </XiaolanMenu>}
@@ -96,14 +96,14 @@ export function ProfileMenu({ value, models, disabled, active, toggle, onSelect 
       aria-label={'思考强度，' + effortLabel} aria-haspopup="menu" aria-expanded={effortOpen}
       aria-controls={effortOpen ? effortMenuId : undefined} data-xl-tip="思考强度"
       onKeyDown={openWithArrow('effort')} onClick={() => toggle(effortOpen ? undefined : 'effort')}>
-      <span>{effortLabel}</span><Icon name="down" size={13}/>
+      <span>{effortLabel}</span><Icon name="down"/>
     </button>
     {effortOpen && <XiaolanMenu id={effortMenuId} anchor={effortTrigger} label="思考强度" className="xl-effort-list" align="end"
       close={() => toggle()}>
       <div className="xl-menu-head">思考强度</div>
       {available.map(effort => <button key={effort} type="button" role="menuitemradio" aria-checked={effort === value.effort}
         className={effort === value.effort ? 'is-current' : ''} onClick={() => select({ ...value, effort }, effortTrigger)}>
-        <span>{effortNames[effort] || effort}</span>{effort === value.effort && <Icon name="tick" size={16}/>}
+        <span>{effortNames[effort] || effort}</span>{effort === value.effort && <Icon name="tick"/>}
       </button>)}
     </XiaolanMenu>}
   </div>;
@@ -214,7 +214,7 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
         liveTitle={inGroup ? liveTitle : undefined} details={inGroup ? details : undefined}/>}
     {!!steps?.length && <ol className="xl-steps" aria-label="执行计划">
       {steps.map((step, i) => <li key={i} data-status={step.status}>
-        {step.status === 'completed' ? <Icon name="tick" size={15}/> : <i className={step.status === 'inProgress' ? 'xl-spinner' : ''}/>}
+        {step.status === 'completed' ? <Icon name="tick"/> : <i className={step.status === 'inProgress' ? 'xl-spinner' : ''}/>}
         {step.step}
       </li>)}
     </ol>}
@@ -239,8 +239,8 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
       ? <button ref={toggle} type="button" className={heading ? 'xl-process xl-heading' : 'xl-process'}
         onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
         aria-expanded={open} aria-controls={open ? detailsId : undefined}
-        title={heading || (live ? '查看运行信息' : '查看工作过程')} onClick={() => setExpanded(open ? undefined : panel)}>
-        {caption}<Icon name="next" size={13}/>
+        data-xl-tip={heading || (live ? '查看运行信息' : '查看工作过程')} onClick={() => setExpanded(open ? undefined : panel)}>
+        {caption}<Icon name="next"/>
       </button>
       : <div className="xl-process">{caption}</div>)}
     {open && <div id={detailsId}>
@@ -255,17 +255,17 @@ export function FileResult({ file, preview }: { file: Media; preview: () => void
   const canOpen = canInspect(file);
   const action = file.draft ? '查看源码' : '预览';
   const body = <>
-    <ChatIcon name={/\.(?:html?|svg|js|css|py|ts)$/i.test(file.title) ? 'code' : 'file'} size={21}/>
+    <ChatIcon name={/\.(?:html?|svg|js|css|py|ts)$/i.test(file.title) ? 'code' : 'file'}/>
     <span><b>{file.title}</b>
       <small>{file.draft && '未完成草稿 · '}{size < 1024 ? size + ' B' : size < 1048576 ? (size / 1024).toFixed(1) + ' KB' : (size / 1048576).toFixed(1) + ' MB'}</small>
     </span>
   </>;
   return <div className="xl-file">
-    {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={action + ' ' + file.title} title={file.relativePath || file.title}>
+    {canOpen ? <button type="button" className="xl-file-name" onClick={preview} aria-label={action + ' ' + file.title} data-xl-tip={file.title}>
       {body}<span className="xl-file-open">{action}</span>
-    </button> : <div className="xl-file-name" title={file.title}>{body}</div>}
-    <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} title="下载">
-      <ChatIcon name="download" size={17}/>
+    </button> : <div className="xl-file-name" data-xl-tip={file.title}>{body}</div>}
+    <a className="xl-action" href={mediaUrl(file) + '?download'} download={file.title} aria-label={'下载 ' + file.title} data-xl-tip="下载">
+      <ChatIcon name="download"/>
     </a>
   </div>;
 }

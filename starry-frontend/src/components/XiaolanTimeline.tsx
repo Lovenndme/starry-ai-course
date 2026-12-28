@@ -102,7 +102,7 @@ function Disclosure({ group, icon, title, failure, liveTitle, children }: Disclo
   const id = useId();
   const button = useRef<HTMLButtonElement>(null);
   const row = <>
-    <ChatIcon name={icon} size={16}/>
+    <ChatIcon name={icon}/>
     {liveTitle ? <span role="status" className="xl-run-label xl-run-live-text">{liveTitle}</span>
       : <span className="xl-run-label">{title}</span>}
     {failure && <span className="xl-run-error">{failure}</span>}
@@ -115,9 +115,9 @@ function Disclosure({ group, icon, title, failure, liveTitle, children }: Disclo
     button.current?.focus();
   }}>
     <button className={group ? 'xl-run-group' : 'xl-run-item'} type="button" ref={button}
-      title={liveTitle ? liveTitle + ' · ' + title : title}
+      data-xl-tip={liveTitle ? liveTitle + ' · ' + title : title}
       aria-expanded={open} aria-controls={open ? id : undefined} onClick={() => setOpen(!open)}>
-      {row}<Icon name="next" size={13}/>
+      {row}<Icon name="next"/>
     </button>
     {open && <div id={id} className={group ? 'xl-run-list' : undefined}>{children}</div>}
   </div>;
@@ -160,7 +160,7 @@ function ToolResult({ item, running, onPreview }: { item: Tool; running: boolean
       {item.output && <CopyButton value={item.output} label="复制输出"/>}
       {truncated && <span>内容已截断</span>}
       <span className={failed ? 'xl-run-error' : undefined}>
-        {active ? <i className="xl-spinner"/> : !item.running && <Icon name={failed ? 'close' : 'tick'} size={14}/>}
+        {active ? <i className="xl-spinner"/> : !item.running && <Icon name={failed ? 'close' : 'tick'}/>}
         {state}{exitCode !== undefined && (exitCode !== 0 || failed) && ' · 退出码 ' + exitCode}
       </span>
     </footer>

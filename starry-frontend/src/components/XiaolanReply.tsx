@@ -12,7 +12,7 @@ const marks = {
   search: <><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></>,
   archive: <><rect x="3" y="4" width="18" height="4.5" rx="1.5"/><path d="M4.5 9v9a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V9M10 13h4"/></>,
   restore: <><path d="M20 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-5M12 15V3m-5 5 5-5 5 5"/></>,
-  more: <path d="M5.25 12h.1M11.95 12h.1M18.65 12h.1" strokeWidth="3.2"/>,
+  more: <path d="M5.25 12h.1M11.95 12h.1M18.65 12h.1" strokeWidth="2"/>,
   pin: <path d="M15 3l6 6-3.5.8-4.2 4.1-.3 4.4-7.4-7.4 4.4-.3L14.2 6zM9.3 14.7 3.5 20.5"/>,
   unpin: <path d="M3 3l18 18M11.8 8.3 14.2 6l.8-3 6 6-3.5.8-2.5 2.5m-2 2-.2 4-7.2-7.4 4.4-.3M9.3 14.7 3.5 20.5"/>,
   edit: <path d="m15 5 4 4M4 20l4.6-1L20.2 7.5a2.6 2.6 0 0 0-3.7-3.7L5 15.4z"/>,
@@ -42,8 +42,9 @@ const marks = {
   stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>,
 };
 
-export function ChatIcon({ name, size = 19 }: { name: keyof typeof marks; size?: number }) {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>;
+// Size and line weight come from xiaolan.css, so an icon looks the same wherever it is used.
+export function ChatIcon({ name }: { name: keyof typeof marks }) {
+  return <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round">{marks[name]}</svg>;
 }
 
 export function CopyButton({ value, label = '复制回复' }: { value: string; label?: string }) {
@@ -63,8 +64,8 @@ export function CopyButton({ value, label = '复制回复' }: { value: string; l
       toast.error('复制失败，请选中文字复制', { id: 'xiaolan-copy' });
     }
   }
-  return <button type="button" className="xl-action" onClick={copy} aria-label={label} title={label}>
-    {notice === '已复制' ? <Icon name="tick" size={15}/> : <ChatIcon name="copy" size={15}/>}
+  return <button type="button" className="xl-action" onClick={copy} aria-label={label} data-xl-tip={label}>
+    {notice === '已复制' ? <Icon name="tick"/> : <ChatIcon name="copy"/>}
     {notice && <span role="status">{notice}</span>}
   </button>;
 }
@@ -110,8 +111,8 @@ const Code = memo(function Code({ value, language }: { value: string; language?:
   const colored = useMemo(() => codeText(value, name.toLowerCase()), [value, name]);
   return <div className={'xl-code' + (wrap ? ' is-wrapped' : '')}>
     <div><span>{name}</span>
-      <button type="button" className="xl-action" title="自动换行" aria-label="自动换行" aria-pressed={wrap}
-        onClick={() => setWrap(!wrap)}><ChatIcon name="wrap" size={16}/></button>
+      <button type="button" className="xl-action" data-xl-tip="自动换行" aria-label="自动换行" aria-pressed={wrap}
+        onClick={() => setWrap(!wrap)}><ChatIcon name="wrap"/></button>
       <CopyButton value={value} label="复制代码"/></div>
     <pre tabIndex={0} aria-label={name + ' 代码'}><code>{colored}</code></pre>
   </div>;
@@ -134,7 +135,7 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
       }
       case 'br': return <br key={i}/>;
       case 'hr': return <hr key={i}/>;
-      case 'heading': return <h3 key={i}>{parts(t.tokens)}</h3>;
+      case 'heading': return <h3 key={i} data-level={t.depth}>{parts(t.tokens)}</h3>;
       case 'paragraph': return <p key={i}>{parts(t.tokens)}</p>;
       case 'blockquote': return <blockquote key={i}>{parts(t.tokens)}</blockquote>;
       case 'text': return <Fragment key={i}>{t.tokens ? parts(t.tokens) : t.text}</Fragment>;

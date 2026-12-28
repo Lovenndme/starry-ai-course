@@ -22,15 +22,15 @@ const clamp = (n: number) => Math.min(62, Math.max(32, n));
 const canReuse = (file: Media) => !file.draft && file.kind !== 'gif' && file.kind !== 'video' && (file.size || 0) <= 8388608;
 
 function Download({ file }: { file: Media }) {
-  return <a className="xl-tool" download={file.title} href={mediaUrl(file) + '?download'} title="下载" aria-label={'下载 ' + file.title}>
-    <ChatIcon name="download" size={17}/>
+  return <a className="xl-tool" download={file.title} href={mediaUrl(file) + '?download'} data-xl-tip="下载" aria-label={'下载 ' + file.title}>
+    <ChatIcon name="download"/>
   </a>;
 }
 
 function FileList({ groups, select, reuse }: Pick<InspectorProps, 'select' | 'reuse'> & { groups: Media[][] }) {
   const counts = new Map<string, number>();
   for (const group of groups) counts.set(group[0].title, (counts.get(group[0].title) || 0) + 1);
-  if (!groups.length) return <div className="xlf-notice"><ChatIcon name="files" size={26}/>这段对话还没有文件</div>;
+  if (!groups.length) return <div className="xlf-notice"><ChatIcon name="files"/>这段对话还没有文件</div>;
   return <div className="xlf-list">
     {['小蓝生成', '我的附件'].map((label, i) => {
       const rows = groups.filter(g => ['attachment','upload'].includes(g[0].kind) === Boolean(i));
@@ -44,13 +44,13 @@ function FileList({ groups, select, reuse }: Pick<InspectorProps, 'select' | 're
             <button type="button" disabled={!canInspect(last)} className="xlf-open"
               aria-label={'查看 ' + label} onClick={() => select(last)}>
               {!last.draft && last.mime.startsWith('image/') ? <img alt="" src={mediaUrl(last)} crossOrigin="use-credentials" loading="lazy"/> :
-                <span className="xlf-badge"><ChatIcon name={icon} size={20}/></span>}
-              <span><strong title={last.relativePath || last.title}>{label}</strong>
+                <span className="xlf-badge"><ChatIcon name={icon}/></span>}
+              <span><strong data-xl-tip={label}>{label}</strong>
                 <small>{[last.draft && '未完成草稿', fileSize(last.size) || (last.width && last.height && last.width + ' × ' + last.height),
                   versions.length > 1 && versions.length + ' 个版本'].filter(Boolean).join(' · ')}</small></span>
             </button>
-            {canReuse(last) && <button type="button" className="xl-tool" title="添加到输入框" aria-label={'引用 ' + last.title}
-              onClick={() => reuse(last)}><ChatIcon name="plus" size={17}/></button>}
+            {canReuse(last) && <button type="button" className="xl-tool" data-xl-tip="添加到输入框" aria-label={'引用 ' + last.title}
+              onClick={() => reuse(last)}><ChatIcon name="plus"/></button>}
             <Download file={last}/>
           </div>;
         })}
@@ -75,8 +75,8 @@ function TextView({ text, before }: { text: string; before?: string }) {
   return <div className="xlf-text">
     <div className="xlf-text-actions">
       {diff ? <span className="xlf-counts"><b>+{diff.added}</b> <b>−{diff.removed}</b></span> : <span>{lines.length} 行</span>}
-      <button type="button" className="xl-tool" title="自动换行" aria-label="自动换行" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
-        <ChatIcon name="wrap" size={16}/>
+      <button type="button" className="xl-tool" data-xl-tip="自动换行" aria-label="自动换行" aria-pressed={wrap} onClick={() => setWrap(!wrap)}>
+        <ChatIcon name="wrap"/>
       </button>
       <CopyButton value={text} label="复制文件内容"/>
     </div>
@@ -225,18 +225,18 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
         if (rect) setWidth(clamp(100 * (rect.right - e.clientX) / rect.width));
       }}/>
     <div className="xlf-head">
-      {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" title="返回文件列表">
-        <ChatIcon name="files" size={18}/>
+      {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
+        <ChatIcon name="files"/>
       </button>}
-      <h3 title={file?.relativePath}>{file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
-      {file && canReuse(file) && <button className="xl-tool" type="button" aria-label="添加到输入框" title="添加到输入框" onClick={() => attach(file)}>
-        <ChatIcon name="plus" size={17}/>
+      <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
+      {file && canReuse(file) && <button className="xl-tool" type="button" aria-label="添加到输入框" data-xl-tip="添加到输入框" onClick={() => attach(file)}>
+        <ChatIcon name="plus"/>
       </button>}
       {file && <Download file={file}/>}
       <button type="button" className="xl-tool xlf-expand" aria-label={expanded ? '恢复并排' : '展开预览'}
-        title={expanded ? '恢复并排' : '展开预览'} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'} size={16}/></button>
-      <button type="button" className="xl-tool" ref={closeButton} onClick={close} aria-label="关闭文件面板" title="关闭文件面板">
-        <Icon name="close" size={18}/>
+        data-xl-tip={expanded ? '恢复并排' : '展开预览'} onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
+      <button type="button" className="xl-tool" ref={closeButton} onClick={close} aria-label="关闭文件面板" data-xl-tip="关闭文件面板">
+        <Icon name="close"/>
       </button>
     </div>
     {file ? <>
@@ -245,8 +245,8 @@ export function XiaolanInspector({ messages, selection, select, close, reuse }: 
           {label}
         </button>)}
         <span/>
-        {isHtml(file) && tab === 'preview' && <button type="button" className="xl-tool" aria-label="重新加载网页" title="重新加载网页"
-          onClick={() => setRefresh(n => n + 1)}><ChatIcon name="retry" size={15}/></button>}
+        {isHtml(file) && tab === 'preview' && <button type="button" className="xl-tool" aria-label="重新加载网页" data-xl-tip="重新加载网页"
+          onClick={() => setRefresh(n => n + 1)}><ChatIcon name="retry"/></button>}
         {latest && latest.name !== file.name && <button type="button" className="xlf-latest" onClick={() => select(latest)}>{latest.draft ? '查看草稿' : '查看新版'}</button>}
         {versions.length > 1 && <select aria-label="文件版本" value={file.name} onChange={e => {
           const item = versions.find(f => f.name === e.target.value);

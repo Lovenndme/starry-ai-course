@@ -45,13 +45,13 @@ export function PendingImages({ files, first, close }: { files: Upload[]; first:
       else carousel?.scrollNext();
     }}>
     <header aria-live="polite" aria-atomic="true">
-      <span title={file.name}>{file.name}</span>
+      <span data-xl-tip={file.name}>{file.name}</span>
       {multiple && <>
-        <button type="button" className="xl-tool" aria-label="上一张" onClick={() => carousel?.scrollPrev()}><Icon name="next" size={16}/></button>
+        <button type="button" className="xl-tool" aria-label="上一张" onClick={() => carousel?.scrollPrev()}><Icon name="next"/></button>
         <small>{index + 1} / {files.length}</small>
-        <button type="button" className="xl-tool" aria-label="下一张" onClick={() => carousel?.scrollNext()}><Icon name="next" size={16}/></button>
+        <button type="button" className="xl-tool" aria-label="下一张" onClick={() => carousel?.scrollNext()}><Icon name="next"/></button>
       </>}
-      <button type="button" className="xl-tool" aria-label="关闭图片预览" onClick={close}><Icon name="close" size={17}/></button>
+      <button type="button" className="xl-tool" aria-label="关闭图片预览" onClick={close}><Icon name="close"/></button>
     </header>
     {multiple ? <div ref={viewport} className="xl-photo-viewport" role="group" aria-label="图片轮播">
       <div className="xl-photo-track" style={!carousel ? { visibility: 'hidden' } : undefined}>

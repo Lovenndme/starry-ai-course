@@ -27,9 +27,9 @@ export function TopicActions({ item, api, edit, header = false }: {
   ] as const;
   return <>
     <button type="button" className="xl-tool xl-more" ref={ref} aria-haspopup="menu" aria-expanded={open}
-      aria-label={header ? '当前对话操作' : '对话操作 ' + item.title} title="对话操作" disabled={api.connecting}
+      aria-label={header ? '当前对话操作' : '对话操作 ' + item.title} data-xl-tip="对话操作" disabled={api.connecting}
       onClick={() => setOpen(v => !v)}>
-      <ChatIcon name="more" size={17}/>
+      <ChatIcon name="more"/>
     </button>
     {open && <XiaolanMenu anchor={ref} label="对话操作" align={header ? 'start' : 'end'} prefer="down"
       className="xl-topic-menu" close={() => setOpen(false)}>
@@ -37,7 +37,7 @@ export function TopicActions({ item, api, edit, header = false }: {
         className={action.icon === 'trash' ? 'xl-danger' : ''}
         disabled={Boolean(running) && ['archive','trash'].includes(action.icon)}
         onClick={() => { setOpen(false); ref.current?.focus({ preventScroll: true }); void action.run(); }}>
-        <ChatIcon name={action.icon} size={16}/>{action.label}
+        <ChatIcon name={action.icon}/>{action.label}
       </button>)}
     </XiaolanMenu>}
   </>;
@@ -161,42 +161,42 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
   }}>
     <div className="xl-side-head">
       <img src={foxFaceUrl} alt=""/><strong>小蓝</strong>
-      <button ref={first} type="button" className="xl-tool" title="收起侧栏 (Ctrl+B)" aria-label="收起历史对话" onClick={close}>
+      <button ref={first} type="button" className="xl-tool" data-xl-tip="收起侧栏 (Ctrl+B)" aria-label="收起历史对话" onClick={close}>
         <ChatIcon name="panel"/>
       </button>
     </div>
     <div className="xl-side-nav">
       <button type="button" disabled={disabled} onClick={() => { stopSearch(); setArchived(false); changeChat(); }}>
-        <ChatIcon name="new" size={18}/>新对话<kbd>Ctrl ⇧ O</kbd>
+        <ChatIcon name="new"/>新对话<kbd>Ctrl ⇧ O</kbd>
       </button>
-      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search" size={18}/>搜索对话<kbd>Ctrl K</kbd></button>}
+      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>Ctrl K</kbd></button>}
     </div>
     {searching ? <Command className="xl-search-command" label="搜索历史对话" shouldFilter={false} loop vimBindings={false}>
       <div className="xl-search">
-        <ChatIcon name="search" size={17}/>
+        <ChatIcon name="search"/>
         <Command.Input ref={field} placeholder="搜索标题和内容" aria-label="搜索对话" autoComplete="off" maxLength={100}
           value={query} onValueChange={setQuery}/>
         <button type="button" className="xl-tool" aria-label="退出搜索" onKeyDown={e => {
           if (e.key === 'Enter') e.stopPropagation();
-        }} onClick={exitSearch}><Icon name="close" size={14}/></button>
+        }} onClick={exitSearch}><Icon name="close"/></button>
       </div>
       <Command.List className="xl-search-command-list" label="对话搜索结果" aria-busy={loading}>
         {loading && <Command.Loading>正在搜索…</Command.Loading>}
         {!loading && empty && (normalized && result?.failed
           ? <Command.Item className="xl-command-topic" value="retry" onSelect={() => { setRetry(n => n + 1); field.current?.focus(); }}>
-              <ChatIcon name="retry" size={16}/>重新搜索
+              <ChatIcon name="retry"/>重新搜索
             </Command.Item>
           : <Command.Empty>{nothing}</Command.Empty>)}
         {!loading && !empty && groups.map(([title, list]) => list.length > 0 && <Command.Group key={title} heading={title}>
           {list.map(item => <Command.Item key={item.id} value={item.id} keywords={[item.title]} disabled={disabled}
             className={'xl-command-topic' + (chat?.sessionId === item.id ? ' is-current' : '')}
-            title={item.title} aria-current={chat?.sessionId === item.id} onSelect={() => {
+            data-xl-tip={item.title} aria-current={chat?.sessionId === item.id} onSelect={() => {
               stopSearch(); setArchived(Boolean(item.archived)); changeChat(item.id);
             }}>
-            <ChatIcon name={item.running ? 'terminal' : 'history'} size={16}/>
+            <ChatIcon name={item.running ? 'terminal' : 'history'}/>
             <span>{item.title}</span>
             {item.running ? <i className="xl-spinner" role="status" aria-label="正在生成"/> :
-              <time dateTime={new Date(item.updated).toISOString()} title={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
+              <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
           </Command.Item>)}
         </Command.Group>)}
       </Command.List>
@@ -207,18 +207,18 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
         ? <div className="xl-empty-history" role="status">{nothing}</div>
         : groups.map(([title, list]) => list.length > 0 && <section key={title}>
             <h3>{title}</h3>
-            {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id}>
-              <button type="button" className="xl-topic" title={item.title} disabled={disabled} aria-current={chat?.sessionId === item.id}
+            {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
+              <button type="button" className="xl-topic" disabled={disabled} aria-current={chat?.sessionId === item.id}
                 onClick={() => changeChat(item.id)}>{item.title}</button>
               {item.running ? <i className="xl-spinner" role="status" aria-label="正在生成"/> :
-                <time dateTime={new Date(item.updated).toISOString()} title={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
+                <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>}
               <TopicActions item={item} api={api} edit={edit}/>
             </div>)}
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>
-        <ChatIcon name={archived ? 'history' : 'archive'} size={18}/>{archived ? '返回最近对话' : '已归档'}
+        <ChatIcon name={archived ? 'history' : 'archive'}/>{archived ? '返回最近对话' : '已归档'}
       </button>
     </div>
   </aside>;

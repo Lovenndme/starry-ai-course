@@ -1,7 +1,5 @@
 /* A run reads in the same column as the final reply. Only a group has a rail. */
 .xl-chat .xl-execution.xl-run {
-  padding-left: 0;
-  border-left: 0;
   font-size: 14px;
   color: var(--xl-quiet);
 }
@@ -10,38 +8,36 @@
   max-width: 100%;
   align-items: center;
   gap: 6px;
-  padding: 3px 0;
-  border-radius: 5px;
-  background: none;
+  border-radius: var(--xl-r1);
 }
 .xl-run .xl-log {
   border-left: 0;
   padding: 0;
-  margin: 7px 0 12px;
+  margin: 8px 0 12px;
   font-size: 12px;
 }
 .xl-timeline {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  margin-bottom: 9px;
+  gap: 6px;
+  margin-bottom: 8px;
 }
 .xl-run .xl-process + div > .xl-timeline { margin-top: 8px; }
 .xl-timeline .xl-update {
   color: var(--xl-ink);
   font-size: 15px;
-  line-height: 1.7;
-  padding-block: 3px;
+  line-height: 1.7333;
+  padding-block: 2px;
 }
 .xl-timeline :is(.xl-run-group,.xl-run-item) {
   display: flex;
   max-width: 100%;
   min-height: 30px;
-  gap: 7px;
+  gap: 8px;
   align-items: center;
   justify-content: flex-start;
   text-align: left;
-  border-radius: 5px;
+  border-radius: var(--xl-r1);
 }
 .xl-timeline .xl-run-group { color: var(--xl-quiet); }
 .xl-run-group-wrap { min-width: 0; }
@@ -73,25 +69,25 @@
 }
 .xl-run-group .xl-run-label:not(.xl-run-live-text) { white-space: normal; overflow-wrap: anywhere; }
 .xl-timeline :is(.xl-run-group,.xl-run-item) > svg { flex: none; }
-.xl-timeline button[aria-expanded] > svg:last-child { margin-left: -3px; transition: transform .15s, opacity .15s; }
+.xl-timeline button[aria-expanded] > svg:last-child { margin-left: -2px; transition: transform .15s, opacity .15s; }
 .xl-timeline button[aria-expanded=true] > svg:last-child { transform: rotate(90deg); }
 .xl-chat .xl-run button:is(.xl-process,.xl-run-group,.xl-run-item):is(:hover,:focus-visible,[aria-expanded=true]) {
   color: var(--xl-ink);
 }
 .xl-run-list {
-  margin: 3px 0 2px 7px;
+  margin: 2px 0 2px 8px;
   border-left: 1px solid var(--xl-line);
-  padding-left: 15px;
+  padding-left: 16px;
 }
-.xl-run-list .xl-run-item { min-height: 33px; }
+.xl-run-list .xl-run-item { min-height: 32px; }
 .xl-run-item + .xl-run-item { margin-top: 0; }
 .xl-run-error { color: var(--xl-danger); flex: none; max-width: 64%; overflow-wrap: anywhere; font-size: 13px; }
 .xl-tool-result {
-  background: var(--xl-soft);
-  border: 1px solid var(--xl-stroke);
-  border-radius: 10px;
-  margin: 5px 0;
-  padding: 0 8px;
+  background: var(--xl-panel);
+  border: 1px solid var(--xl-line);
+  border-radius: var(--xl-r2);
+  margin: 4px 0;
+  padding: 0 12px;
   color: var(--xl-dim);
   font-size: 13px;
   overflow: hidden;
@@ -105,8 +101,7 @@
 }
 .xl-tool-result header > span { margin-right: auto; }
 .xl-tool-result footer > span:last-child { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
-.xl-chat .xl-tool-result .xl-action { margin-inline: -4px; padding: 5px 6px; }
-.xl-chat .xl-tool-result .xl-action:hover { background: var(--xl-active); }
+.xl-tool-result .xl-action { margin-inline: -6px; }
 .xl-tool-result pre {
   font: 12px/1.7 var(--xl-mono);
   color: var(--xl-dim);
@@ -115,7 +110,7 @@
   overflow: auto;
   tab-size: 4;
   padding: 4px 0;
-  border-radius: 3px;
+  border-radius: var(--xl-r1);
 }
 .xl-tool-result .xl-run-command {
   max-height: min(calc(6lh + 8px), 24dvh);
@@ -124,14 +119,14 @@
 }
 .xl-tool-result .xl-run-output { max-height: min(calc(8lh + 8px), 30dvh); white-space: pre; }
 .xl-tool-result .xl-run-command + .xl-run-output { padding-top: 6px; margin-top: 2px; }
-.xl-run-images { display: flex; gap: 5px; flex-wrap: wrap; padding-block: 3px; }
+.xl-run-images { display: flex; gap: 6px; flex-wrap: wrap; padding-block: 4px; }
 .xl-timeline .xl-run-image {
   display: grid;
   align-items: center;
   width: min(144px, calc(50% - 3px));
   aspect-ratio: 16 / 9;
   border: 1px solid var(--xl-line);
-  border-radius: 8px;
+  border-radius: var(--xl-r2);
   overflow: hidden;
   background: var(--xl-soft);
   font-size: 12px;
@@ -146,7 +141,7 @@
   .xl-chat .xl-run button:is(.xl-process,.xl-run-group,.xl-run-item) { min-height: 39px; }
 }
 @container xl-main (max-width: 475px) {
-  .xl-run-list { margin-left: 5px; padding-left: 10px; }
+  .xl-run-list { padding-left: 12px; }
   .xl-timeline .xl-run-item { font-size: 13px; }
 }
 @media (prefers-reduced-motion: no-preference) {

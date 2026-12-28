@@ -50,7 +50,7 @@ export const XiaolanStar = memo(function XiaolanStar({ group, change, ideasId }:
         <path d={sparkle} transform="translate(676 68) scale(.65)"/>
       </g>
     </svg>
-    <button className="xl-orbit" aria-label="换一组灵感" title="换一组灵感" type="button"
+    <button className="xl-orbit" aria-label="换一组灵感" data-xl-tip="换一组灵感" type="button"
       aria-controls={ideasId} onClick={change} onPointerMove={follow}>
     <svg viewBox="0 0 338 138" aria-hidden="true" fill="none" className="xl-orbit-scene">
       <defs>
@@ -97,7 +97,7 @@ export const XiaolanStar = memo(function XiaolanStar({ group, change, ideasId }:
         </g>
       </g>
     </svg>
-    <span aria-hidden="true"><ChatIcon name="retry" size={13}/></span>
+    <span aria-hidden="true"><ChatIcon name="retry"/></span>
     </button>
   </div>;
 });
