@@ -77,6 +77,9 @@ function approvalResponse(method, params, choice) {
   return { decision: accepted ? 'accept' : 'decline' };
 }
 
+// Two processes may start at the same moment. They copy one after the other, or
+// the second finds its file renamed away and takes that for a logout.
+let syncing = Promise.resolve();
 async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
   const source = path.join(sourceCodexHome || path.join(homedir(), '.codex'), 'auth.json');
   const target = path.join(targetCodexHome, 'auth.json');
@@ -123,7 +126,7 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     // persistent rollout databases outside the desktop Codex home.
     env.CODEX_HOME = codexHome || path.join(dir, 'openai-codex-home');
     await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
-    if (syncAuth) await syncLocalAuth(sourceCodexHome, env.CODEX_HOME);
+    if (syncAuth) await (syncing = syncing.catch(() => {}).then(() => syncLocalAuth(sourceCodexHome, env.CODEX_HOME)));
     // Desktop workspace discovery may need the host's CA bundle. Forward
     // only the path to the ChatGPT client, never to its shell commands.
     const ca = process.env.CODEX_CA_CERTIFICATE;

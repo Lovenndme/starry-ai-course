@@ -226,7 +226,7 @@
 - 桌面的 `config.toml` 读不出来、正在保存或突然不见，都当作「不知道」：什么都不动，只提示。这时仍可以逐个关。
 - 没接 DeepSeek 时没有这一页，也不抄。
 - 换完只换 DeepSeek 的连接。正在跑的那一轮用旧连接答完再关，GPT 的连接不动。Codex 的一段对话同一时间只许一个进程打开，所以给 DeepSeek 加了 `thread_unload_delay_secs=0`，恢复和归档时短暂重试。
-- 页面上只有 DeepSeek。当时的理由是「GPT 本来就有这些扩展」，查过只对了一小半：小蓝里的 GPT 用自己的 `openai-codex-home`，有 Codex 自带的技能，和跟着 ChatGPT 账号同步来的 21 个官方插件（Gmail、Google Drive、Visualize 等）。装在这台电脑上的 26 个技能、2 个 MCP 和其余 11 个插件（Figma、Canva、PDF 等）都没有。要不要也抄一份给 GPT，等用户决定。
+- 页面上只有 DeepSeek。当时的理由是「GPT 本来就有这些扩展」，查过只对了一小半：小蓝里的 GPT 用自己的 `openai-codex-home`，有 Codex 自带的技能，和跟着 ChatGPT 账号同步来的 21 个官方插件（Gmail、Google Drive、Visualize 等）。装在这台电脑上的 26 个技能、2 个 MCP 和其余 11 个插件（Figma、Canva、PDF 等）都没有。用户定了只补 24 项（动画库、小红书、前端设计、浏览器操作、文档、表格、演示、PDF），名单在数据目录的 `chatgpt/gpt-extensions.json`，写的是一个人装了什么，不进仓库。抄文件还是 `DesktopSharing`，两家各有目录、临时目录和排队。GPT 不在每轮之前对，首字不会变慢。有回答在写时不能换 GPT 的进程，不然排着队的消息会被当成换了账号。真 GPT 还没试过：Word 和 PPT 插件的说明要用 `load_workspace_dependencies` 找运行时，小蓝里没有这个工具，做不出来就给 GPT 加一个同名的。
 - 拨一下在后台大约 0.7 秒换完（真实清单，473 个文件，11.6 MB）。紧接着发给 DeepSeek 的话会等它换完再开始。
 - 真实请求验证过一次（`node scripts/verify-xiaolan-sharing.mjs --live`，全在临时目录里，GPT 和 DeepSeek 各发一条）：打开后 DeepSeek 用上了技能、插件里的技能和 MCP，关掉后都看不到，GPT 那边一项都没有混进去。
 - 有意不做：保存按钮、分页签、给技能和 MCP 配图标（它们没有自己的图标，全用同一个等于没说）。

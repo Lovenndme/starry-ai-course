@@ -151,7 +151,7 @@ npm run xiaolan:local
 | Skill | 在受信任的项目下提供 `.agents/skills/<名称>/SKILL.md`，或使用对应 Codex 用户目录下的 `skills/<名称>/SKILL.md`。在消息中输入 `$技能名` 和任务。使用文档头部的实际名称 |
 | MCP | 在运行 Codex 的机器上为对应账号配置受信任的 MCP 服务。需要独立工作路径的 stdio 服务应设置自己的绝对 `cwd`。重启网关，再用新的对话请求调用 |
 
-个人登录使用 `<数据根>/chatgpt/openai-codex-home` 中的独立 Codex 配置，登录凭据来源默认是当前系统用户的 `~/.codex/auth.json`。需要指定凭据来源时设置 `XIAOLAN_SOURCE_CODEX_HOME`。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。桌面 Codex 里装的技能、插件和 MCP 怎样给 DeepSeek 用，见下面的「扩展页」。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
+个人登录使用 `<数据根>/chatgpt/openai-codex-home` 中的独立 Codex 配置，登录凭据来源默认是当前系统用户的 `~/.codex/auth.json`。需要指定凭据来源时设置 `XIAOLAN_SOURCE_CODEX_HOME`。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。桌面 Codex 里装的技能、插件和 MCP 怎样给 DeepSeek 和 GPT 用，见下面的「扩展页」。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
 
 在上述 CLI 版本下，个人模式用 `gpt-6.3-astra / max` 和「请求批准」实测。文本中的 `$starry-pass` 触发了临时项目技能，模型读取中文路径原稿、调用本地 stdio MCP，再写出 `outputs/星票.txt`，下载内容与文件一致。该测试技能与工具只存在于临时环境，未预装。其他插件仍需分别验证授权、依赖和实际调用。
 
@@ -170,7 +170,7 @@ Windows 上，stdio MCP 可能在取消订阅后继续占用会话目录约一�
 
 网关把选中的复制到 `<数据根>/chatgpt/codex-home/` 的 `skills/starry-shared` 和 `plugins/cache/starry-shared`，只动这两个目录。它不改任何 `config.toml`，不链接桌面目录，也不启动桌面 Codex。看起来像密钥的内容不复制，只认得几种常见写法（私钥、`sk-`、GitHub 令牌）。DeepSeek 每轮开口之前对一遍，桌面那边新装的、更新的、卸载的都跟上，所以装完就能用，不用重启网关。桌面 Codex 的设置读不出来时，照上次的用，什么都不删。
 
-GPT 不在这一页里。它用的是 `<数据根>/chatgpt/openai-codex-home`，有 Codex 自带的技能，和跟着 ChatGPT 账号同步来的官方插件。装在这台电脑上的技能、MCP 和其余插件，它没有（2026-12-29 核对）。
+GPT 不在这一页里。它用的是 `<数据根>/chatgpt/openai-codex-home`，有 Codex 自带的技能，和跟着 ChatGPT 账号同步来的官方插件。这台电脑上装的，默认一项也不给它。要给，就把编号写进 `<数据根>/chatgpt/gpt-extensions.json`，例如 `["skill:gsap-core", "plugin:pdf@openai-primary-runtime"]`。网关启动、打开小蓝和换对话时对一遍，桌面上更新、卸载了都跟上，有回答在写就等下次。不想要了就删掉这个文件。计划模式不带。
 
 ## 项目服务
 
