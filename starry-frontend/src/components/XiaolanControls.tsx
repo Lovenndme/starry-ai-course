@@ -9,6 +9,7 @@ import { TimeLeft } from './XiaolanNews';
 import { XiaolanTimeline } from './XiaolanTimeline';
 import { Morph } from './XiaolanTransitions';
 import { canInspect, fileSize } from '../lib/xiaolanFiles';
+import { shortcut } from '../lib/xiaolanKeys';
 
 export type Selector = 'permission' | 'model' | 'effort';
 type SelectorProps = {
@@ -76,7 +77,7 @@ export function ProfileMenu({ value, models, disabled, active, toggle, onSelect 
   return <div className="xl-profile-pair" role="group" aria-label="模型和思考强度">
     <button type="button" className="xl-model" ref={modelTrigger} disabled={disabled || !models.length}
       aria-label={'模型，' + label} aria-haspopup="menu" aria-expanded={modelOpen}
-      aria-controls={modelOpen ? modelMenuId : undefined} aria-keyshortcuts="Control+Shift+M" data-xl-tip={label + ' (Ctrl+Shift+M)'}
+      aria-controls={modelOpen ? modelMenuId : undefined} aria-keyshortcuts="Control+Shift+M" data-xl-tip={label + ` (${shortcut('Ctrl+Shift+M', '⌃⇧M')})`}
       onKeyDown={openWithArrow('model')} onClick={() => toggle(modelOpen ? undefined : 'model')}>
       <span>{label}</span><Icon name="down"/>
     </button>

@@ -3,6 +3,7 @@ import { Command } from 'cmdk';
 import { toast } from 'sonner';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import type { Chat, HistoryItem } from '../lib/xiaolan';
+import { shortcut } from '../lib/xiaolanKeys';
 import { topicDays, topicState } from '../lib/xiaolanTopics';
 import type { useXiaolan } from '../lib/useXiaolan';
 import { ChatIcon } from './XiaolanReply';
@@ -179,15 +180,15 @@ export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openE
   }}>
     <div className="xl-side-head">
       <img src={foxFaceUrl} alt=""/><strong>小蓝</strong>
-      <button ref={first} type="button" className="xl-tool" data-xl-tip="收起侧栏 (Ctrl+B)" aria-label="收起历史对话" onClick={close}>
+      <button ref={first} type="button" className="xl-tool" data-xl-tip={`收起侧栏 (${shortcut('Ctrl+B', '⌘B')})`} aria-label="收起历史对话" onClick={close}>
         <ChatIcon name="panel"/>
       </button>
     </div>
     <div className="xl-side-nav">
       <button type="button" disabled={disabled} onClick={() => { stopSearch(); setArchived(false); changeChat(); }}>
-        <ChatIcon name="new"/>新对话<kbd>Ctrl ⇧ O</kbd>
+        <ChatIcon name="new"/>新对话<kbd>{shortcut('Ctrl ⇧ O', '⇧⌘O')}</kbd>
       </button>
-      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>Ctrl K</kbd></button>}
+      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>{shortcut('Ctrl K', '⌘K')}</kbd></button>}
     </div>
     {searching ? <Command className="xl-search-command" label="搜索历史对话" shouldFilter={false} loop vimBindings={false}>
       <div className="xl-search">

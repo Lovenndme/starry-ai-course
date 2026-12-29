@@ -14,6 +14,7 @@ import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransition
 import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
+import { commandKey, shortcut } from '../lib/xiaolanKeys';
 import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
@@ -344,9 +345,9 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     else onClose();
   }
   const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
-    <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
+    <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip={`显示侧栏 (${shortcut('Ctrl+B', '⌘B')})`}
       onClick={openSidebar}><ChatIcon name="panel"/></button>
-    <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
+    <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip={`新对话 (${shortcut('Ctrl+Shift+O', '⇧⌘O')})`}
       onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
     {face}
   </div></div>;
@@ -367,7 +368,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     onKeyDown={e => {
       // Don't exit a lesson preview or control the game behind the modal.
       if (e.key === 'Escape' || e.code === 'Space' || e.code === 'ArrowUp') e.stopPropagation();
-      if (edit || e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (edit || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'b') {
         e.preventDefault();
