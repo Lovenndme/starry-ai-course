@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { desktopExtensions, directory, segment } from './desktop-extensions.mjs';
+import { setTimeout as delay } from 'node:timers/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { credential, desktopExtensions, directory, readPlugin, readServer, readSkill, segment } from './desktop-extensions.mjs';
 import { Problem } from './storage.mjs';
 
 // These two subtrees belong exclusively to the local gateway. Never edit a
@@ -9,8 +11,8 @@ import { Problem } from './storage.mjs';
 const market = 'starry-shared';
 const marker = '.starry-selection.json';
 const managed = [['skills', market], ['plugins', 'cache', market]];
-// GPT stays on the native desktop profile. Only the isolated DeepSeek profile
-// can opt into copied extensions.
+// Only the DeepSeek profile gets copies. The GPT profile is a home of its own
+// too. It has the plugins of the ChatGPT account, not what is on this computer.
 const homes = { deepseek: 'codex-home' };
 const unsafe = () => new Problem(409, '共享目录不安全或已有其他文件，请检查小蓝的本地配置。');
 function contains(parent, child) {
@@ -20,7 +22,22 @@ function contains(parent, child) {
 const overlap = (a, b) => contains(a, b) || contains(b, a);
 const validId = id => typeof id === 'string' && /^(?:(?:skill|mcp):[\w-]{1,80}|plugin:[\w-]{1,80}@[\w-]{1,80})$/.test(id);
 
-async function owned(root, parts) {
+// Windows will not rename a folder while anything in it is open, and a virus
+// scan or the search index opens new files for a moment.
+const held = error => ['EPERM', 'EBUSY', 'EACCES'].includes(error.code);
+async function move(from, to) {
+  for (let wait = 16; ; wait *= 2) {
+    try { return await rename(from, to); }
+    catch (error) {
+      if (!held(error) || wait > 1024) throw error;
+      await delay(wait);
+    }
+  }
+}
+
+// A swap takes the folder away for an instant, so look again before judging.
+const owned = (root, parts) => look(root, parts).catch(() => look(root, parts));
+async function look(root, parts) {
   let dir = root;
   for (const part of parts) {
     dir = path.join(dir, part);
@@ -30,11 +47,12 @@ async function owned(root, parts) {
   }
   const file = path.join(dir, marker);
   const info = await lstat(file).catch(() => null);
-  if (!info?.isFile() || info.nlink !== 1 || info.size > 65536) throw unsafe();
+  if (!info?.isFile() || info.nlink !== 1 || info.size > 1024 * 1024) throw unsafe();
   let state;
   try { state = JSON.parse(await readFile(file, 'utf8')); } catch { throw unsafe(); }
-  if (state?.owner !== market || !Array.isArray(state.ids) || !state.ids.every(validId) ||
-      !Array.isArray(state.plugins) || !state.plugins.every(segment)) throw unsafe();
+  const { owner, ids, plugins, off = [], failed = [] } = state ?? {};
+  if (owner !== market || ![ids, off].every(list => Array.isArray(list) && list.every(validId)) ||
+      !Array.isArray(plugins) || !plugins.every(segment) || !Array.isArray(failed)) throw unsafe();
   return state;
 }
 
@@ -42,32 +60,52 @@ async function owned(root, parts) {
 // thread resume. Only registry names and our private cache path reach argv.
 export async function sharingFlags(home) {
   const state = await owned(home, managed[1]);
-  if (!state?.plugins.length) return [];
+  // A conversation moves to a new process when the extensions change, and only
+  // one process may have it open. Let go of it as soon as we ask.
+  const flags = ['thread_unload_delay_secs=0'];
+  if (!state?.plugins.length) return flags;
   return [
+    ...flags,
     'marketplaces.' + market + '={source_type="local",source=' + JSON.stringify(path.join(home, ...managed[1])) + '}',
     ...state.plugins.map(name => 'plugins.' + name + '@' + market + '.enabled=true'),
   ];
 }
 
 const skip = /^(?:\.|node_modules$|__pycache__$|(?:sessions?|archived_sessions|work|workspaces?|history|memories|logs?|credentials|secrets|tokens?|auth|config)(?:\.|$))|\.(?:jsonl|sqlite\d*|db|pem|key|pfx|p12|env|log|pyc)$/i;
+// A file the desktop has open spoils its own extension only, and not for long.
+const busy = () => { throw new Problem(409, '有文件正被占用，过一会儿再试。'); };
 async function copySkills(source, target, budget) {
-  if (!await directory(source)) throw unsafe();
+  if (!await directory(source).catch(busy)) busy();
   await mkdir(target, { recursive: true, mode: 0o700 });
-  for (const entry of await readdir(source, { withFileTypes: true })) {
+  for (const entry of await readdir(source, { withFileTypes: true }).catch(busy)) {
     if (skip.test(entry.name)) continue;
     const from = path.join(source, entry.name);
     const to = path.join(target, entry.name);
-    if (++budget.files > 4000) throw new Problem(400, '所选扩展文件太多，请减少共享项目。');
+    if (++budget.files > 4000) throw new Problem(400, '文件太多或太大。');
     if (entry.isDirectory() && !entry.isSymbolicLink()) { await copySkills(from, to, budget); continue; }
-    const info = await lstat(from);
-    if (!info.isFile() || info.nlink !== 1) throw new Problem(409, '扩展包含文件链接，无法安全共享。');
-    if ((budget.size += info.size) > 64 * 1024 * 1024) throw new Problem(400, '所选扩展超过 64 MB，请减少共享项目。');
-    const bytes = await readFile(from);
-    if (/-----BEGIN (?:\w+ )?PRIVATE KEY-----|\b(?:gh[pousr]_|sk-)[\w-]{24,}/.test(bytes.toString('latin1'))) {
-      throw new Problem(400, '所选扩展包含疑似凭据，未共享。');
-    }
+    const info = await lstat(from).catch(busy);
+    if (!info.isFile() || info.nlink !== 1) throw new Problem(400, '里面有文件链接。');
+    if ((budget.size += info.size) > 64 * 1024 * 1024) throw new Problem(400, '文件太多或太大。');
+    const bytes = await readFile(from).catch(busy);
+    if (credential.test(bytes.toString('latin1'))) throw new Problem(400, '里面有疑似密钥。');
     await writeFile(to, bytes, { mode: info.mode & 0o100 ? 0o700 : 0o600, flag: 'wx' });
   }
+}
+
+// Names, sizes and times are enough to notice that the desktop's files changed.
+async function fingerprint({ type, name, folder, version, skills, server, servers }) {
+  const seen = [version, server || servers];
+  async function walk(dir, at) {
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (skip.test(entry.name) || seen.length > 4000) continue;
+      const file = path.join(dir, entry.name), here = at + '/' + entry.name;
+      if (entry.isDirectory()) { seen.push(here); await walk(file, here); continue; }
+      const { size, mtimeMs } = await lstat(file);
+      seen.push([here, size, mtimeMs]);
+    }
+  }
+  for (const part of type === 'skill' ? [{ name, folder }] : skills || []) await walk(part.folder, part.name);
+  return createHash('sha256').update(JSON.stringify(seen)).digest('hex').slice(0, 16);
 }
 
 async function json(file, data) {
@@ -75,27 +113,15 @@ async function json(file, data) {
   await writeFile(file, JSON.stringify(data), { mode: 0o600, flag: 'wx' });
 }
 
-async function stage(folder, items) {
-  // An empty selection still needs a private destination for the old snapshot.
-  await mkdir(folder, { mode: 0o700 });
+// Whatever cannot be copied is left out and named. The others go ahead.
+async function stage(folder, items, off, prints) {
   const [skills, plugins] = managed.map((_, i) => path.join(folder, String(i)));
   const manifest = { name: market, plugins: [] };
   const servers = Object.create(null);
-  const used = new Set();
-  const budget = { size: 0, files: 0 };
-  const packages = [];
-  for (const item of items) {
-    if (item.type === 'skill') await copySkills(item.folder, path.join(skills, item.name), budget);
-    if (item.type === 'plugin') packages.push(item);
-    if (item.type === 'mcp') servers[item.name] = item.server;
-  }
-  // Register selected MCPs through Codex's native plugin loader, so neither
-  // command arguments nor endpoint URLs are exposed in the process list.
-  if (Object.keys(servers).length) packages.push({ name: 'starry-local-mcp', version: '1.0.0', servers });
-  for (const { name, version, skills: folders, servers } of packages) {
-    const key = name.toLowerCase();
-    if (used.has(key)) throw new Problem(400, '不能同时共享两个同名插件。');
-    used.add(key);
+  const used = new Set(['plugin:starry-local-mcp']);
+  let budget = { size: 0, files: 0 };
+  const ids = [], failed = [];
+  async function pack({ name, version, skills: folders, servers }) {
     const dir = path.join(plugins, name, version);
     const meta = { name, version };
     if (folders?.length) {
@@ -103,101 +129,191 @@ async function stage(folder, items) {
       for (const { name, folder } of folders) await copySkills(folder, path.join(dir, 'skills', name), budget);
     }
     if (Object.keys(servers).length) {
-      for (const server of Object.keys(servers)) {
-        const id = 'mcp:' + server.toLowerCase();
-        if (used.has(id)) throw new Problem(400, '共享项包含同名 MCP 服务。');
-        used.add(id);
-      }
       meta.mcpServers = './.mcp.json';
       await json(path.join(dir, '.mcp.json'), { mcpServers: servers });
     }
     await json(path.join(dir, '.codex-plugin', 'plugin.json'), meta);
     manifest.plugins.push({ name, source: { source: 'local', path: './' + name + '/' + version } });
   }
-  if (packages.length) await json(path.join(plugins, '.agents/plugins/marketplace.json'), manifest);
-  const state = { owner: market, ids: items.map(item => item.id), plugins: packages.map(p => p.name) };
-  if (items.some(i => i.type === 'skill')) await json(path.join(skills, marker), state);
-  // Keep an explicit empty marker so clearing the defaults stays cleared on
-  // the next catalog read.
-  await json(path.join(plugins, marker), state);
+  for (const item of items) {
+    const { id, type, name } = item;
+    const names = (type === 'plugin' ? ['plugin:' + name, ...Object.keys(item.servers).map(key => 'mcp:' + key)]
+      : type === 'mcp' ? [id] : []).map(key => key.toLowerCase());
+    const taken = names.find(key => used.has(key));
+    if (taken) {
+      failed.push({ id, reason: taken.startsWith('mcp:') ? '有同名的 MCP 已经打开了。' : '有同名的插件已经打开了。' });
+      continue;
+    }
+    const before = { ...budget };
+    try {
+      if (type === 'skill') await copySkills(item.folder, path.join(skills, name), budget);
+      if (type === 'plugin') await pack(item);
+      if (type === 'mcp') servers[name] = item.server;
+      for (const key of names) used.add(key);
+      ids.push(id);
+    } catch (error) {
+      if (!(error instanceof Problem)) throw error;
+      failed.push({ id, reason: error.message });
+      if (error.status === 409) delete prints[id];
+      budget = before;
+      await rm(path.join(type === 'skill' ? skills : plugins, name), { recursive: true, force: true });
+    }
+  }
+  // Register selected MCPs through Codex's native plugin loader, so neither
+  // command arguments nor endpoint URLs are exposed in the process list.
+  if (Object.keys(servers).length) await pack({ name: 'starry-local-mcp', version: '1.0.0', servers });
+  if (manifest.plugins.length) await json(path.join(plugins, '.agents/plugins/marketplace.json'), manifest);
+  const state = { owner: market, ids, plugins: manifest.plugins.map(p => p.name), off, failed, prints };
+  // Either folder alone can tell what was chosen, also when nothing is on.
+  for (const dir of [skills, plugins]) await json(path.join(dir, marker), state);
+  return state;
 }
 
-export class DesktopSharing {
-  constructor(config) { this.config = config; }
+const copied = ({ ids, prints }) => ids.map(id => [id, prints?.[id]]);
 
-  async catalog() {
-    const { dir, sourceCodexHome, deepseek, workspace } = this.config;
-    const state = await owned(dir, [homes.deepseek, ...managed[1]]) ??
-      await owned(dir, [homes.deepseek, ...managed[0]]);
-    let entries, warning;
-    try { entries = await desktopExtensions(sourceCodexHome, [dir, workspace]); }
-    catch {
-      // Uninstall must remain possible after a missing or broken desktop config.
-      entries = new Map();
-      warning = '无法读取本机 Codex 配置，仍可关闭共享。';
-    }
-    for (const id of state?.ids || []) {
-      if (!entries.has(id)) entries.set(id, { id, type: id.split(':')[0], label: id.split(':')[1], blocked: '来源已失效' });
-    }
-    // First use starts with every portable item checked. An explicit marker
-    // with an empty list means the user deliberately disabled everything.
-    const selected = { deepseek: state ? state.ids : [...entries.values()].filter(item => !item.blocked).map(item => item.id) };
-    const items = Array.from(entries.values(), ({ id, type, label, blocked, note }) => ({ id, type, label, blocked, note }));
-    const revision = createHash('sha256').update(JSON.stringify([selected, [...entries.values()]])).digest('hex');
-    return { entries, view: { selected, items, revision, warning } };
+// Whatever can be copied and was not switched off. Of two with the same name,
+// the one already in use comes first and stays.
+const wanted = (entries, state, off) => [...new Set([...state?.ids || [], ...entries.keys()])]
+  .filter(id => entries.has(id) && !entries.get(id).blocked && !off.includes(id));
+
+export class DesktopSharing {
+  constructor(config, changed = () => {}) {
+    this.config = config;
+    this.changed = changed;
+    this.last = Promise.resolve();
   }
 
-  async save({ selected, revision }) {
-    const { entries, view } = await this.catalog();
-    if (revision !== view.revision) throw new Problem(409, '共享列表已变化，请刷新后重新选择。');
-    const providers = ['deepseek'];
-    if (!selected || typeof selected !== 'object' || Object.keys(selected).length !== 1 ||
-        !Array.isArray(selected.deepseek) || selected.deepseek.length > 128 ||
-        new Set(selected.deepseek).size !== selected.deepseek.length) throw new Problem(400, '共享选项无效。');
-    const { dir, sourceCodexHome, workspace, deepseek } = this.config;
-    if (!deepseek && selected.deepseek?.length) throw new Problem(400, 'DeepSeek 未配置，请先取消此列的共享。');
+  // One change at a time, in the order they came.
+  queue(job) {
+    const run = this.last.then(job);
+    this.last = run.catch(() => {});
+    return run;
+  }
+
+  async catalog() {
+    const { dir, sourceCodexHome, workspace } = this.config;
+    // A swap does skills first. Reading in reverse always finds one of the two.
+    const plugins = await owned(dir, [homes.deepseek, ...managed[1]]);
+    const skills = await owned(dir, [homes.deepseek, ...managed[0]]);
+    const state = plugins ?? skills;
+    const declared = [...state?.ids || [], ...state?.off || []].some(id => !id.startsWith('skill:'));
+    let entries, warning;
+    try { entries = await desktopExtensions(sourceCodexHome, [dir, workspace], declared); }
+    catch {
+      // Switching off must remain possible after a missing or broken desktop config.
+      entries = await this.copies(state?.ids || []);
+      warning = 'Codex 的设置读不出来，先照上次的用。';
+    }
+    // Only what was switched off is written down, and for good. A new extension
+    // starts switched on. Older markers know just the opposite, what was on.
+    const off = state?.off ?? (state && !warning
+      ? [...entries.keys()].filter(id => !entries.get(id).blocked && !state.ids.includes(id)) : []);
+    // One that was only in use at the time gets another try before the next turn.
+    const stuck = (state?.failed || []).map(item => item?.id).filter(id => state.prints?.[id]);
+    const items = Array.from(entries.values(), ({ id, type, label, about, icon, note, blocked }) =>
+      ({ id, type, label, about, icon, note, blocked }));
+    return { entries, state, whole: !!state && isDeepStrictEqual(skills, plugins), warning, off,
+      view: { warning, selected: { deepseek: wanted(entries, state, off).filter(id => !stuck.includes(id)) }, items } };
+  }
+
+  // What was shared last time, as far as the copies themselves can tell.
+  async copies(ids) {
+    const home = path.join(this.config.dir, homes.deepseek);
+    const local = await readFile(path.join(home, ...managed[1], 'starry-local-mcp', '1.0.0', '.mcp.json'), 'utf8')
+      .then(JSON.parse).catch(() => ({}));
+    const entries = await Promise.all(ids.map(async id => {
+      const [type, name] = id.split(/[:@]/);
+      const entry = type === 'skill' ? await readSkill(path.join(home, ...managed[0], name), name)
+        : type === 'mcp' ? readServer(name, local.mcpServers?.[name], [])
+          : await readPlugin(home, name + '@' + market, new Set(), []).catch(() => {});
+      return entry && [id, { ...entry, id }];
+    }));
+    return new Map(entries.filter(Boolean));
+  }
+
+  // The page says which switches moved, never what it thinks is on. So two
+  // pages, or one with an old list, cannot undo each other.
+  save({ moved }) {
+    return this.queue(async () => {
+      if (!moved || Object.entries(moved).some(([id, on]) => !validId(id) || typeof on !== 'boolean')) {
+        throw new Problem(400, '共享选项无效。');
+      }
+      const now = await this.catalog();
+      const off = now.off.filter(id => !moved[id]);
+      for (const id of now.entries.keys()) if (moved[id] === false && !off.includes(id)) off.push(id);
+      const failed = await this.arrange(off, now);
+      // Told once, when it stops working or somebody tries to switch it on.
+      const known = (now.state?.failed || []).map(item => item.id);
+      const news = failed.filter(({ id }) => moved[id] || !known.includes(id));
+      const { view } = await this.catalog();
+      return { ...view, failed: news, selected: { deepseek: view.selected.deepseek.filter(id => !news.some(item => item.id === id)) } };
+    });
+  }
+
+  // Follow whatever changed on the desktop. When its settings cannot be read,
+  // that says nothing about what is installed, so nothing is touched.
+  tidy() {
+    return this.queue(async () => {
+      const now = await this.catalog();
+      if (!now.warning) await this.arrange(now.off, now);
+    });
+  }
+
+  async arrange(off, { entries, state, whole, warning }) {
+    const items = wanted(entries, state, off).map(id => entries.get(id));
+    if (!state && !items.length && !off.length) return [];
+    // An older marker remains one until the desktop can tell what else there was.
+    if (warning && !state?.off) off = undefined;
+    const prints = Object.fromEntries(await Promise.all(items.map(async item =>
+      [item.id, await fingerprint(item).catch(() => {})])));
+    if (whole && isDeepStrictEqual([state.off, state.prints], [off, prints])) return state.failed;
+    const { dir, sourceCodexHome, workspace } = this.config;
     const root = await realpath(dir);
     const src = await realpath(sourceCodexHome).catch(() => path.resolve(sourceCodexHome));
     const work = await realpath(workspace).catch(() => path.resolve(workspace));
-    if (overlap(src, root) || overlap(src, work)) throw unsafe();
+    const home = path.join(root, homes.deepseek);
+    if (overlap(src, root) || overlap(src, work) || overlap(work, home)) throw unsafe();
+    // A turn that was still using an old copy may have kept it from going.
+    for (const name of await readdir(root)) {
+      if (name.startsWith('.sharing-')) await rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
+    }
     const temp = await mkdtemp(path.join(root, '.sharing-'));
     const changes = [];
     let cleanup = true;
     try {
-      for (const provider of providers) {
-        const ids = selected[provider];
-        if (!ids.length && !view.selected[provider].length) continue;
-        const items = ids.map(id => entries.get(id));
-        if (items.some(e => !e || e.blocked)) throw new Problem(400, '请选择本机可共享的项目。');
-        const home = path.join(root, homes[provider]);
-        if (overlap(work, home)) throw unsafe();
-        const batch = path.join(temp, provider);
-        await stage(batch, items);
-        for (const [index, parts] of managed.entries()) {
-          const before = await owned(root, [homes[provider], ...parts]);
-          const next = path.join(batch, String(index));
-          const exists = !!await directory(next);
-          if (!before && !exists) continue;
-          const dest = path.join(home, ...parts);
-          await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
-          if (!await directory(root, homes[provider], ...parts.slice(0, -1))) throw unsafe();
-          changes.push({ dest, backup: next + '-old', next, before, exists });
-        }
+      const fresh = await stage(temp, items, off, prints);
+      for (const [index, parts] of managed.entries()) {
+        const before = await owned(root, [homes.deepseek, ...parts]);
+        const next = path.join(temp, String(index));
+        const dest = path.join(home, ...parts);
+        await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
+        if (!await directory(root, homes.deepseek, ...parts.slice(0, -1))) throw unsafe();
+        changes.push({ dest, backup: next + '-old', next, before });
+      }
+      if (whole && isDeepStrictEqual(copied(state), copied(fresh))) {
+        // DeepSeek gets the same as before. Only what we remember changed.
+        for (const { next, dest } of changes) await move(path.join(next, marker), path.join(dest, marker));
+        return fresh.failed;
       }
       // All copies and validation have finished before the first visible change.
       for (const change of changes) {
-        if (change.before) { await rename(change.dest, change.backup); change.moved = true; }
-        if (change.exists) { await rename(change.next, change.dest); change.installed = true; }
+        if (change.before) { await move(change.dest, change.backup); change.moved = true; }
+        await move(change.next, change.dest);
+        change.installed = true;
       }
+      return fresh.failed;
     } catch (error) {
       for (const c of changes.reverse()) {
         try {
-          if (c.installed) await rename(c.dest, c.next);
-          if (c.moved) await rename(c.backup, c.dest);
+          if (c.installed) await move(c.dest, c.next);
+          if (c.moved) await move(c.backup, c.dest);
         } catch { cleanup = false; }
       }
-      throw error instanceof Problem ? error : new Problem(409, '无法更新共享项目，请检查文件后重试。');
+      if (error instanceof Problem) throw error;
+      throw new Problem(409, held(error) ? '没能换上，有文件正被占用。过一会儿再试。' : '无法更新共享项目，请检查文件后重试。');
     } finally {
+      // Even after a step back, a process started meanwhile may have seen half.
+      if (changes.some(c => c.moved || c.installed)) this.changed();
       if (cleanup) await rm(temp, { recursive: true, force: true }).catch(() => {});
     }
   }

@@ -1,107 +1,97 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { Icon } from '../assets/icons';
-import { extensionCatalog, saveExtensions, type ExtensionCatalog, type SharedSelection } from '../lib/xiaolan';
+import { extensionCatalog, saveExtensions, type Extension } from '../lib/xiaolan';
+import { extensionSwitches, isOn } from '../lib/xiaolanExtensions';
 import { ChatIcon } from './XiaolanReply';
+import { Waiting } from './XiaolanTransitions';
 import '../styles/xiaolan-sharing.css';
 
-const kinds = { skill: '技能', plugin: '插件', mcp: 'MCP' };
-type Kind = keyof typeof kinds;
+// At the foot of the page a notice covers nothing. The chat has its composer there.
+const place = () => ({ position: document.querySelector('.xl-page') ? 'bottom-center' as const : undefined });
+// Outlives the page. Leaving early loses nothing, and coming back waits for nothing.
+const switches = extensionSwitches({ read: extensionCatalog, save: saveExtensions,
+  tell: text => toast.error(text, { id: 'xiaolan-extensions', ...place() }) });
 
-export function XiaolanSharing({ sessionId, close }: { sessionId: string; close: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const [catalog, setCatalog] = useState<ExtensionCatalog>();
-  const [selected, setSelected] = useState<SharedSelection>({ deepseek: [] });
-  const [kind, setKind] = useState<Kind>('skill');
+const kinds = [['plugin', '插件'], ['skill', '技能'], ['mcp', 'MCP']] as const;
+
+/** Only plugins bring a mark of their own. The same stand-in on every skill would tell nothing. */
+function Face({ item }: { item: Extension }) {
+  return <>
+    {item.type === 'plugin' && <i aria-hidden="true">{item.icon ? <img src={item.icon} alt=""/> : <ChatIcon name="blocks"/>}</i>}
+    <span data-xl-tip={item.about}>
+      <b>{item.label}{item.note && <em data-xl-tip="其余部分要靠 Codex 桌面版，或者要单独登录">{item.note}</em>}</b>
+      <small>{item.about}</small>
+    </span>
+  </>;
+}
+
+/** What is installed in Codex, with a switch for each thing DeepSeek may use as well. */
+export function XiaolanSharing({ sessionId }: { sessionId: string }) {
+  const now = useSyncExternalStore(switches.subscribe, switches.get);
+  const items = now.catalog?.items, problem = now.error || now.catalog?.warning;
+  const load = useCallback(() => void switches.load(sessionId), [sessionId]);
+  useEffect(load, [load]);
+  const turn = (ids: string[], on: boolean) => void switches.turn(sessionId, ids, on);
   const [query, setQuery] = useState('');
-  const [retry, setRetry] = useState(0);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState('');
-  useLayoutEffect(() => {
-    const el = dialog.current!;
-    el.showModal();
-    return () => el.close();
-  }, []);
-  useEffect(() => {
-    const controller = new AbortController();
-    setError('');
-    setCatalog(undefined);
-    extensionCatalog(sessionId, controller.signal).then(data => {
-      if (controller.signal.aborted) return;
-      setCatalog(data);
-      setSelected(data.selected);
-    }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
-    return () => controller.abort();
-  }, [sessionId, retry]);
-
-  const count = selected.deepseek.length;
-  const filter = query.trim().toLowerCase();
-  const items = catalog?.items.filter(item => item.type === kind &&
-    (item.label + ' ' + item.id).toLowerCase().includes(filter)) || [];
-  const outdated = catalog?.items.some(item => item.blocked && selected.deepseek.includes(item.id));
-  const changed = selected.deepseek.length !== catalog?.selected.deepseek.length ||
-    selected.deepseek.some(id => !catalog?.selected.deepseek.includes(id));
-
-  function toggle(id: string) {
-    const ids = selected.deepseek;
-    setSelected({ deepseek: ids.includes(id) ? ids.filter(i => i !== id) : [...ids, id] });
+  const [open, setOpen] = useState(false);
+  const field = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  // So the keys that scroll do so from the start.
+  useLayoutEffect(() => list.current?.focus({ preventScroll: true }), []);
+  const words = query.trim().toLowerCase();
+  const found = items?.filter(item => (item.label + '\n' + item.id + '\n' + (item.about || '')).toLowerCase().includes(words)) || [];
+  const beyond = found.filter(item => item.blocked);
+  function turnAll(rows: Extension[], on: boolean) {
+    const ids = rows.map(item => item.id).filter(id => isOn(now, id) !== on);
+    turn(ids, on);
+    // The same button takes it back, unless some of them stood this way before.
+    if (ids.length < rows.length) toast((on ? '已打开 ' : '已关闭 ') + ids.length + ' 个扩展',
+      { id: 'xiaolan-extensions-undo', ...place(), action: { label: '撤销', onClick: () => turn(ids, !on) } });
   }
-
-  async function save() {
-    if (!catalog || saving) return;
-    setSaving(true);
-    setError('');
-    try {
-      await saveExtensions(sessionId, catalog.revision, selected);
-      close();
-      toast.success(count ? '已同步所选扩展' : '已关闭扩展共享');
-    } catch (e) {
-      setSaving(false);
-      setError(e instanceof Error ? e.message : '无法保存共享设置。');
-    }
-  }
-
-  return <dialog ref={dialog} className="xl-sharing" aria-labelledby="xl-sharing-title" aria-describedby="xl-sharing-info"
-    onCancel={e => { e.preventDefault(); e.stopPropagation(); if (!saving) close(); }}
-    onKeyDown={e => e.stopPropagation()}>
-    <header>
-      <h3 id="xl-sharing-title">Codex 扩展共享</h3>
-      <button type="button" className="xl-tool" aria-label="关闭扩展共享设置" disabled={saving} onClick={close}><Icon name="close"/></button>
-    </header>
-    <p id="xl-sharing-info">DeepSeek 使用这里的共享项。GPT 保留 Codex 原生能力，聊天和工作区独立保存。{kind === 'mcp' ? ' MCP 可运行本机程序，请只选择可信服务。' : ''}</p>
-    <div className="xl-share-controls">
-      <div role="group" aria-label="扩展类型">
-        {(Object.keys(kinds) as Kind[]).map(key => <button key={key} type="button" aria-pressed={kind === key}
-          onClick={() => { setKind(key); setQuery(''); }}>{kinds[key]}</button>)}
+  return <>
+    <header className="xl-page-head">
+      <div>
+        <h2>扩展</h2>
+        <p><span>你在 Codex 里装的扩展，DeepSeek 也能用。</span><span>不想给的，在这里关掉。</span></p>
       </div>
-      <label><ChatIcon name="search"/><input type="search" aria-label={'搜索' + kinds[kind]} value={query}
-        placeholder={'搜索' + kinds[kind]} onChange={e => setQuery(e.target.value)}/></label>
+      <div className="xl-search">
+        <ChatIcon name="search"/>
+        <input ref={field} value={query} placeholder="搜索扩展" aria-label="搜索扩展" autoComplete="off" maxLength={60}
+          onChange={e => setQuery(e.target.value)} onKeyDown={e => {
+            if (e.key !== 'Escape' || !query || e.nativeEvent.isComposing) return;
+            e.preventDefault(); e.stopPropagation(); setQuery('');
+          }}/>
+        {query && <button type="button" className="xl-tool" aria-label="清空搜索" onClick={() => { setQuery(''); field.current?.focus(); }}><Icon name="close"/></button>}
+      </div>
+    </header>
+    <div className="xl-page-list" ref={list} tabIndex={-1}>
+      {!items && !problem && <Waiting label="正在读取扩展" lines={8}/>}
+      {problem && <p role="alert" className="xl-page-note">{problem}
+        <button type="button" className="xl-action" onClick={load}><ChatIcon name="retry"/>重试</button></p>}
+      {kinds.map(([type, name]) => {
+        const rows = found.filter(item => item.type === type && !item.blocked);
+        const count = rows.filter(item => isOn(now, item.id)).length, all = count === rows.length;
+        return rows.length > 0 && <section key={type} aria-label={name}>
+          <h3>{name}<small>{all ? count : count + ' / ' + rows.length}</small>{type === 'mcp' && <small>只留信得过的</small>}
+            {rows.length > 1 && <button type="button" className="xl-action" onClick={() => turnAll(rows, !all)}>
+              {words ? (all ? '关闭这 ' : '打开这 ') + rows.length + ' 个' : all ? '全部关闭' : '全部打开'}</button>}
+          </h3>
+          {rows.map(item => <label key={item.id} className="xl-extension">
+            <Face item={item}/>
+            <input type="checkbox" role="switch" className="xl-switch" aria-label={item.label} checked={isOn(now, item.id)}
+              onChange={e => turn([item.id], e.target.checked)}/>
+          </label>)}
+        </section>;
+      })}
+      {beyond.length > 0 && <section aria-label="DeepSeek 用不了的扩展">
+        {words ? <h3>只能在 Codex 里用<small>{beyond.length}</small></h3>
+          : <button type="button" className="xl-process" aria-expanded={open} onClick={() => setOpen(!open)}>
+              另有 {beyond.length} 个只能在 Codex 里用<Icon name="next"/></button>}
+        {(open || words) && [...new Set(beyond.map(item => item.blocked))].map(why => [<p key={why}>{why}</p>,
+          ...beyond.filter(item => item.blocked === why).map(item => <div key={item.id} className="xl-extension"><Face item={item}/></div>)])}
+      </section>}
+      {items && !found.length && <p className="xl-page-note" role="status">{words ? '没有找到「' + query.trim() + '」' : '你在 Codex 里还没有装扩展，装好以后会出现在这里。'}</p>}
     </div>
-    <div className="xl-share-list" key={kind} aria-busy={!catalog && !error}>
-      {catalog ? <table aria-label={kinds[kind] + '共享设置'}>
-        <thead><tr><th scope="col">{kinds[kind]}</th><th scope="col">DeepSeek</th></tr></thead>
-        <tbody>{items.map(item => <tr key={item.id} className={item.blocked ? 'is-blocked' : ''}>
-          <th scope="row">{item.label}
-            {(item.blocked || item.note) && <small>{item.blocked || item.note}</small>}
-          </th>
-          <td><label>
-            <input type="checkbox" aria-label={'DeepSeek · ' + item.label} checked={selected.deepseek.includes(item.id)}
-              disabled={saving || (!!item.blocked && !selected.deepseek.includes(item.id))} onChange={() => toggle(item.id)}/>
-          </label></td>
-        </tr>)}</tbody>
-      </table> : !error && <p role="status">正在读取本机扩展…</p>}
-      {catalog && !items.length && <p role="status">{filter ? '没有匹配的扩展' : '没有可用的' + kinds[kind]}</p>}
-    </div>
-    {(error || outdated || catalog?.warning) && <p role="alert">{error ||
-      (outdated ? '部分已选扩展不可用，请取消勾选后保存。' : catalog?.warning)}</p>}
-    <footer>
-      <button type="button" disabled={saving || !count} onClick={() => setSelected({ deepseek: [] })}>
-        清空选择</button>
-      {error && <button type="button" onClick={() => setRetry(n => n + 1)}>重新加载</button>}
-      <button type="button" disabled={saving} onClick={close}>取消</button>
-      <button type="button" className="xl-primary" disabled={!catalog || saving || outdated || (!changed && !count)} onClick={save}>
-        {saving ? '同步中…' : changed || !count ? '保存' : '重新同步'}
-      </button>
-    </footer>
-  </dialog>;
+  </>;
 }

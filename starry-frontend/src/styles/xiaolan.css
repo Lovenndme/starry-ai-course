@@ -263,7 +263,7 @@
 }
 .xl-side-nav > button > svg { color: var(--xl-dim); }
 .xl-side-nav > button:not(:disabled):hover { background: var(--xl-hover); }
-.xl-side-nav > button:not(:disabled):is(:active, [aria-pressed=true]) { background: var(--xl-active); }
+.xl-side-nav > button:not(:disabled):is(:active, [aria-pressed=true], [aria-current]) { background: var(--xl-active); }
 .xl-side-nav kbd { opacity: 0; transition: opacity .12s; }
 .xl-side-nav button:is(:hover,:focus-visible) kbd { opacity: 1; }
 .xl-search { background: var(--xl-bg); border-radius: var(--xl-r2); color: var(--xl-dim); padding-right: 4px; box-shadow: inset 0 0 0 1px var(--xl-stroke); }

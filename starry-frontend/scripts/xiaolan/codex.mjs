@@ -115,8 +115,7 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
   }
-  // The GPT profile already owns Codex's native desktop extensions. Sharing
-  // only belongs to the isolated DeepSeek profile and must never shadow GPT.
+  // Only the DeepSeek profile has the shared copies.
   if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
   return { args: [...args, ...flags.flatMap(value => ['-c', value])], env, cwd };
 }

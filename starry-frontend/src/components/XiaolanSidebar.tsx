@@ -113,10 +113,10 @@ function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: st
 
 type SidebarProps = {
   api: Api; close: () => void; searchTick: number; changeChat: (id?: string) => void;
-  edit: (edit: Edit) => void; share: () => void; disabled: boolean; overlay: boolean;
+  edit: (edit: Edit) => void; extensions: boolean; openExtensions: () => void; disabled: boolean; overlay: boolean;
 };
 
-export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, searchTick, overlay }: SidebarProps) {
+export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openExtensions, disabled, searchTick, overlay }: SidebarProps) {
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -128,6 +128,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, 
   const { history, chat, search } = api;
   const [, tick] = useState(0);
   const normalized = query.trim();
+  // While another page is open, no chat is the one on screen.
+  const here = extensions ? undefined : chat?.sessionId;
   function beginSearch() {
     setSearching(true);
     requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
@@ -205,8 +207,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, 
           : <Command.Empty>{nothing}</Command.Empty>)}
         {!loading && !empty && groups.map(([title, list]) => list.length > 0 && <Command.Group key={title} heading={title}>
           {list.map(item => <Command.Item key={item.id} value={item.id} keywords={[item.title]} disabled={disabled}
-            className={'xl-command-topic' + (chat?.sessionId === item.id ? ' is-current' : '')}
-            data-xl-tip={item.title} aria-current={chat?.sessionId === item.id} onSelect={() => {
+            className={'xl-command-topic' + (here === item.id ? ' is-current' : '')}
+            data-xl-tip={item.title} aria-current={here === item.id} onSelect={() => {
               stopSearch(); setArchived(Boolean(item.archived)); changeChat(item.id);
             }}>
             <ChatIcon name={item.running ? 'terminal' : 'history'}/>
@@ -222,8 +224,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, 
         ? <div className="xl-empty-history" role="status">{nothing}</div>
         : groups.map(([title, list]) => list.length > 0 && <section key={title}>
             <h3>{title}</h3>
-            {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
-              <button type="button" className="xl-topic" disabled={disabled} aria-current={chat?.sessionId === item.id}
+            {list.map(item => <div className={'xl-row' + (here === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
+              <button type="button" className="xl-topic" disabled={disabled} aria-current={here === item.id}
                 onClick={() => changeChat(item.id)}><Renamed>{item.title}</Renamed></button>
               <TopicEnd item={item} chat={chat} day={title}/>
               <TopicActions item={item} api={api} edit={edit}/>
@@ -231,8 +233,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, 
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
-      {api.sharing && <button type="button" disabled={!chat.sessionId || api.connecting} aria-haspopup="dialog"
-        onClick={share}><ChatIcon name="settings"/>扩展共享</button>}
+      {api.sharing && <button type="button" disabled={!chat.sessionId} aria-current={extensions ? 'page' : undefined} onClick={openExtensions}>
+        <ChatIcon name="blocks"/>扩展</button>}
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>
         <ChatIcon name={archived ? 'history' : 'archive'}/>{archived ? '返回最近对话' : '已归档'}
       </button>

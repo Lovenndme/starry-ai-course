@@ -223,7 +223,7 @@ function watch(res, active) {
   res.on('close', () => { clearInterval(heartbeat); active.listeners.delete(res); });
 }
 
-async function execute(active, agent, chats, pending) {
+async function execute(active, agent, chats, pending, sharing) {
   const { controller, chat, listeners, cwd, shared } = active;
   const reply = chat.messages.at(-1);
   const started = reply.startedAt || Date.now();
@@ -285,6 +285,10 @@ async function execute(active, agent, chats, pending) {
   let collect;
   try {
     collect = await trackWorkspace(cwd, shared);
+    // Whatever was switched, installed or updated until now already counts.
+    // Should that fail, the copies are still the ones from before.
+    if (sharing && chat.profile?.provider === 'deepseek') await sharing.tidy().catch(() => {});
+    controller.signal.throwIfAborted();
     const live = active.live = liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
     await agent.run({
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
@@ -371,7 +375,7 @@ async function execute(active, agent, chats, pending) {
         chats.put(chat);
         Object.assign(active, state, { nativeTurn: undefined, live: undefined });
         broadcast('snapshot', snapshot(chat, active));
-        active.done = execute(active, agent, chats, pending);
+        active.done = execute(active, agent, chats, pending, sharing);
         return;
       } catch {
         chat.messages.splice(-2);
@@ -390,8 +394,8 @@ async function execute(active, agent, chats, pending) {
 
 export function createXiaolanServer(config = configuration(), agent = new HomeAgent(config)) {
   const chats = new Chats(config.dir);
-  const sharing = config.mode === 'chatgpt' && !config.secret && config.sharingFlags && new DesktopSharing(config);
-  let changing = false, requests = 0;
+  const sharing = config.mode === 'chatgpt' && !config.secret && config.deepseek && config.sharingFlags &&
+    new DesktopSharing(config, () => agent.retire?.('deepseek'));
   const pending = new Map();
   const preparing = new Set();
   const starts = new Map();
@@ -495,7 +499,6 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     return models.length ? models : [defaultProfile];
   };
   const server = http.createServer(async (req, res) => {
-    requests++;
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', config.secret ? 'same-origin' : 'same-site');
@@ -513,23 +516,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       if (media && ['HEAD', 'GET'].includes(req.method)) {
         return await chats.serve(req, res, owner, media[1], media[2], url.searchParams);
       }
-      if (changing) throw new Problem(409, '正在更新共享设置，请稍后重试。');
       if (sharing && route === 'sharing' && req.method === 'POST') {
         if (!req.headers.origin) throw new Problem(403, '请从本机星启首页管理共享。');
         const data = await readBody(req, 32768);
         chats.get(owner, data.sessionId);
-        if (data.selected === undefined) return json(res, 200, (await sharing.catalog()).view);
-        // Resource settings affect the local App Server pool. Never close a
-        // connection during generation, approval, native history or setup.
-        if (requests > 1 || pending.size || preparing.size || closing || changing) {
-          throw new Problem(409, '小蓝正在工作，请等当前任务结束后再保存。');
-        }
-        changing = true;
-        try {
-          await sharing.save(data);
-          agent.resetConnections();
-          return json(res, 200, { ok: true });
-        } finally { changing = false; }
+        return json(res, 200, data.moved === undefined ? (await sharing.catalog()).view : await sharing.save(data));
       }
       if (route === 'health' && req.method === 'GET') {
         try { await (agent.ready ? agent.ready() : agent.client.ready()); } catch (e) { throw new Problem(503, userError(e)); }
@@ -719,12 +710,12 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         } catch (error) { await rollback(); throw error; }
         pending.set(chat.id, run);
         watch(res, run);
-        run.done = execute(run, agent, chats, pending);
+        run.done = execute(run, agent, chats, pending, sharing);
       } finally { preparing.delete(chat.id); }
     } catch (e) {
       if (res.headersSent) return res.end();
       json(res, e instanceof Problem ? e.status : 500, { error: e instanceof Problem ? e.message : '小蓝服务暂时不可用，请稍后再试。' });
-    } finally { requests--; }
+    }
   });
   server.requestTimeout = 30000;
   server.on('close', () => {

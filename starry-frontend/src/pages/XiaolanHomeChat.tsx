@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Toaster, toast } from 'sonner';
 import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
@@ -70,7 +70,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   const [drawer, setDrawer] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
-  const [sharing, setSharing] = useState(false);
+  // They have a page of their own, in the chat's place.
+  const [extensions, setExtensions] = useState(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
   const lastWork = useRef<Media | 'list'>('list');
   if (inspector) lastWork.current = inspector;
@@ -101,10 +102,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   const switchingDisabled = reading || chat.pending === 'saving' || (busy && !chat?.requestId);
   const blocked = connecting || lost || !sessionId || !!chat?.archived;
   const disabled = blocked || busy || reading || !!chat?.queue?.length;
-  const { overlay, sidebar, covered } = arrange({ columns, work: !!inspector, docked, drawer });
+  // The work belongs to the chat. It steps aside with it.
+  const work = extensions ? undefined : inspector;
+  const { overlay, sidebar, covered } = arrange({ columns, work: !!work, docked, drawer });
   const beside = sidebar && !overlay;
   const workButton = narrow ? '对话文件' : inspector ? '收起作品' : '显示作品';
-  const canDrop = !reading && !blocked && !edit && !sharing && !covered && !inspector;
+  const canDrop = !reading && !blocked && !edit && !extensions && !covered && !inspector;
   const { rootRef: dialog, getRootProps, getInputProps, isDragActive, open } = useDropzone({
     noClick: true, noKeyboard: true, noDragEventsBubbling: true,
     // Keep drag and picker on one path. Only take individual files, never recurse into a dropped folder.
@@ -234,9 +237,17 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   function closeSidebar() { setSidebar(false); focus(); }
   function dismissPreview() { setInspector(undefined); focus(); }
   function search() { openSidebar(); setSearchTick(v => v + 1); }
+  function openExtensions() { setDrawer(false); setExtensions(true); }
+  function closeExtensions() {
+    setExtensions(false);
+    if (matchMedia('(pointer: fine)').matches) focus();
+  }
   function changeChat(id?: string) {
     if (switchingDisabled) return;
     setDrawer(false);
+    // The chat never left. It only comes back into view.
+    if (extensions && id === sessionId) { closeExtensions(); return; }
+    setExtensions(false);
     setInspector(undefined);
     // An empty chat already is a new one.
     if (id || !welcome || lost) void select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile);
@@ -326,11 +337,19 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     focus();
   }
   function dismiss() {
-    if (edit || sharing) return;
+    if (edit) return;
     if (overlay && sidebar) closeSidebar();
+    else if (extensions) closeExtensions();
     else if (inspector) dismissPreview();
     else onClose();
   }
+  const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
+    <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
+      onClick={openSidebar}><ChatIcon name="panel"/></button>
+    <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
+      onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
+    {face}
+  </div></div>;
 
   return <dialog {...getRootProps({ role: 'dialog' })} aria-label="小蓝自由对话" className={'xl-chat' + (expanded ? ' is-expanded' : '')}
     onCancel={e => {
@@ -359,18 +378,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     <input {...getInputProps({ 'aria-label': '选择附件', accept: uploadAccept })}/>
     <Linger>{sidebar && <>
       {overlay && <div className="xl-scrim" onClick={closeSidebar}/>}
-      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} share={() => setSharing(true)} searchTick={searchTick}
+      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} extensions={extensions} openExtensions={openExtensions} searchTick={searchTick}
         overlay={overlay} disabled={switchingDisabled} changeChat={changeChat}/>
     </>}</Linger>
     <Glide welcome={welcome} covered={covered}>
       <header className="xl-top">
-        <div className="xl-top-tools" inert={beside}><div>
-          <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
-            onClick={openSidebar}><ChatIcon name="panel"/></button>
-          <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
-            onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
-          {welcome && <img src={foxFaceUrl} alt=""/>}
-        </div></div>
+        {tools(welcome && <img src={foxFaceUrl} alt=""/>)}
         <h2 data-xl-tip={welcome ? undefined : chat?.title}>
           <Renamed key={chat.sessionId}>{!welcome ? chat.title : beside ? '新对话' : '小蓝'}</Renamed></h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
@@ -456,19 +469,25 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
         submit={submit} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
+      {extensions && <section className="xl-page" aria-label="扩展">
+        <header className="xl-top">
+          {tools()}
+          <button type="button" className="xl-action" data-wanted={!!approval} onClick={closeExtensions}><Icon name="left"/>{approval ? '小蓝在等你' : '回到对话'}</button>
+        </header>
+        <XiaolanSharing sessionId={sessionId}/>
+      </section>}
     </Glide>
-    <Linger>{inspector && <XiaolanInspector key={visit} messages={messages} selection={inspector} select={setInspector}
+    <Linger>{work && <XiaolanInspector key={visit} messages={messages} selection={work} select={setInspector}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
-      <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
-        onClick={() => inspector ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>
+      {!extensions && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
+        onClick={() => inspector ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>}
       <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
         onClick={() => { setExpanded(!expanded); keepFull(!expanded); }}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
       <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
     </div>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
-    {sharing && api.sharing && sessionId && <XiaolanSharing sessionId={sessionId} close={() => setSharing(false)}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
     <XiaolanResize/>
     <XiaolanTooltip dialog={dialog}/>

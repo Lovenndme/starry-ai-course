@@ -100,12 +100,15 @@ export interface Session extends Chat {
   sharing?: boolean;
 }
 
-export type SharedSelection = { deepseek: string[] };
+/** Something installed in Codex. `note` says that only a part of it reaches DeepSeek, `blocked` that nothing does. */
+export type Extension = { id: string; type: 'skill' | 'plugin' | 'mcp'; label: string; about?: string; icon?: string;
+  note?: string; blocked?: string };
 export type ExtensionCatalog = {
-  revision: string;
   warning?: string;
-  selected: SharedSelection;
-  items: { id: string; type: 'skill' | 'plugin' | 'mcp'; label: string; note?: string; blocked?: string }[];
+  selected: { deepseek: string[] };
+  items: Extension[];
+  /** What was asked for just now and could not be turned on. */
+  failed?: { id: string; reason: string }[];
 };
 
 export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
@@ -165,11 +168,10 @@ export async function openSession(sessionId?: string, fresh = false, permission?
   return session;
 }
 
-export const extensionCatalog = async (sessionId: string, signal: AbortSignal): Promise<ExtensionCatalog> =>
-  (await post('sharing', { sessionId }, AbortSignal.any([signal, AbortSignal.timeout(15000)]))).json();
-export const saveExtensions = async (sessionId: string, revision: string, selected: SharedSelection) => {
-  await post('sharing', { sessionId, revision, selected }, AbortSignal.timeout(60000));
-};
+export const extensionCatalog = async (sessionId: string): Promise<ExtensionCatalog> =>
+  (await post('sharing', { sessionId }, AbortSignal.timeout(15000))).json();
+export const saveExtensions = async (sessionId: string, moved: ReadonlyMap<string, boolean>): Promise<ExtensionCatalog> =>
+  (await post('sharing', { sessionId, moved: Object.fromEntries(moved) }, AbortSignal.timeout(60000))).json();
 
 export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
 export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>

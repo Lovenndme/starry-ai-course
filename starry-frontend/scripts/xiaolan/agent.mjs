@@ -163,6 +163,18 @@ export async function projectImage({ key, imageModel }, prompt, reference, signa
   return Buffer.from(encoded, 'base64');
 }
 
+// Only one process may have a conversation open. The one before may take a
+// moment to let go of it, or to finish closing.
+async function takeOver(task, signal) {
+  for (let wait = 20; ; wait *= 2) {
+    try { return await task(); }
+    catch (error) {
+      if (wait > 1000 || !/active writer|is closing/.test(error.message)) throw error;
+      await delay(wait, undefined, { signal });
+    }
+  }
+}
+
 export class HomeAgent {
   constructor(options, codex) {
     this.options = options;
@@ -227,11 +239,11 @@ export class HomeAgent {
 
   async confirmTurn(chat, { provider, turnId, parentTurnId }, { recoverFinal = false, signal } = {}) {
     const ref = chat.native[provider];
-    const client = this.historyClient(provider, chat.permission);
     const [question, answer] = chat.messages.slice(-2);
     const lookup = async () => {
       let continuation;
-      for await (const turn of client.savedTurns(ref.id, parentTurnId ? 2 : 1)) {
+      // The process may have been replaced between two looks.
+      for await (const turn of this.historyClient(provider, chat.permission).savedTurns(ref.id, parentTurnId ? 2 : 1)) {
         if (parentTurnId && !continuation) {
           if (turn.id !== turnId) return;
           continuation = turn;
@@ -307,8 +319,7 @@ export class HomeAgent {
   async organize(chat, key, value) {
     if (key !== 'title') await this.release(chat.id);
     for (const [provider, ref] of Object.entries(chat.native)) {
-      const client = this.historyClient(provider, chat.permission);
-      await client.organize(ref.id, key, value);
+      await takeOver(() => this.historyClient(provider, chat.permission).organize(ref.id, key, value));
     }
   }
 
@@ -318,16 +329,22 @@ export class HomeAgent {
     if (item && item.epoch === item.client?.epoch) return item.client.release(item.threadId);
   }
 
-  resetConnections() {
-    this.live.clear();
-    this.login?.collect(true);
-    for (const client of new Set(this.clients.values())) client.close();
-    this.clients.clear();
+  // The next request starts afresh. Whatever still runs keeps its process, which
+  // closes once nothing needs it.
+  retire(provider) {
+    for (const [key, client] of this.clients) {
+      if (!key.endsWith(':' + provider)) continue;
+      this.clients.delete(key);
+      this.login?.draining.add(client);
+    }
+    this.login?.collect();
   }
 
   close() {
     clearInterval(this.gc);
-    this.resetConnections();
+    this.live.clear();
+    this.login?.collect(true);
+    for (const client of new Set(this.clients.values())) client.close();
   }
 
   async steer(id, messageId, text) {
@@ -369,8 +386,7 @@ export class HomeAgent {
   async run(request) {
     const client = this.clientFor(request.permission, request.profile?.provider);
     const execute = () => this.runOnClient(client, request);
-    if (!this.login || client.options.mode !== 'chatgpt') return execute();
-    return this.login.use(client, execute);
+    return this.login ? this.login.use(client, execute) : execute();
   }
 
   async runOnClient(client, { id, messages, emit, signal, load, save, permission = 'full', onApproval, cwd, profile, plan = false,
@@ -396,13 +412,13 @@ export class HomeAgent {
     if (restoring) {
       if (context) await this.release(id);
       let runtime;
-      const threadId = await client.startThread({
+      const threadId = await takeOver(() => client.startThread({
         threadId: binding?.id,
         instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek', allowOutput),
         tools: provider === 'deepseek' ? (allowOutput ? [sceneTool, outputTool] : [sceneTool]) : [imageTool, motionTool, sceneTool],
         permission, cwd, profile,
         onReady(info) { runtime = info; },
-      });
+      }), signal);
       context = { threadId, epoch: client.epoch, used: Date.now(), client, permission, runtime, cwd, profile };
       this.live.set(id, context);
       // Only bridge legacy messages or turns made in the other provider's

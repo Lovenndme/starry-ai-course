@@ -64,10 +64,11 @@ async function post(route, body, owner = 'openai') {
 
 async function apply(deepseek) {
   const body = { sessionId: chats.deepseek.sessionId };
-  const { revision } = await post('sharing', body, 'deepseek');
-  const selected = { deepseek };
-  await post('sharing', { ...body, revision, selected }, 'deepseek');
-  assert.deepEqual((await post('sharing', body, 'deepseek')).selected, selected);
+  const { items } = await post('sharing', body, 'deepseek');
+  const moved = Object.fromEntries(items.map(({ id }) => [id, deepseek.includes(id)]));
+  const saved = await post('sharing', { ...body, moved }, 'deepseek');
+  assert.deepEqual([saved.selected.deepseek.toSorted(), saved.failed], [deepseek.toSorted(), []]);
+  assert.deepEqual((await post('sharing', body, 'deepseek')).selected, saved.selected);
 }
 
 async function verifyList(provider, enabled) {
@@ -125,9 +126,11 @@ try {
     const chat = chats[provider] = await post('sessions', provider === 'openai'
       ? { sessionId: session.sessionId, profile } : { new: true, permission: 'full', profile }, provider);
     await put(path.join(workspaceFor(cfg, chat.sessionId), 'marker.txt'), provider);
-    await verifyList(provider, false);
   }
   assert.notEqual(chats.openai.sessionId, chats.deepseek.sessionId);
+  // Everything starts out switched on.
+  await apply([]);
+  for (const provider of providers) await verifyList(provider, false);
   await apply(selection);
   await verifyList('openai', false);
   await verifyList('deepseek', true);

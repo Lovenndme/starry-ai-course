@@ -25,6 +25,7 @@ const marks = {
   queue: <path d="M4 6h13M4 12h9M4 18h6M18 11v9m-4.5-4.5L18 20l4.5-4.5"/>,
   steer: <path d="M5 19v-3a7 7 0 0 1 7-7h7m-5-5 5 5-5 5"/>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>,
+  blocks: <><rect x="3" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="13.5" width="7.5" height="7.5" rx="2"/><path d="m16.75 2.4 4.35 4.35-4.35 4.35-4.35-4.35Z"/></>,
   settings: <path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0m5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/>,
   warning: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></>,
   wrap: <path d="M4 6h16M4 11h12a3 3 0 0 1 0 6h-4m2-2-2 2 2 2M4 17h3"/>,
