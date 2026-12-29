@@ -25,7 +25,7 @@ import { DesktopSharing, sharingFlags } from './xiaolan/sharing.mjs';
 
 const localOrigins = ['127.0.0.1', 'localhost'].flatMap(host =>
   [5173, 4173].map(port => 'http://' + host + ':' + port));
-const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'organize', 'queue', 'restore']);
+const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'works', 'organize', 'queue', 'restore']);
 const prefix = '/api/xiaolan/';
 const sha = value => createHash('sha256').update(value).digest();
 const cookieName = 'starry_home_v1';
@@ -535,6 +535,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         return json(res, 200, withWaiting(await historyFor(owner, body.query.trim())));
       }
       if (route === 'news') return json(res, 200, await news(owner, body.seen, res));
+      if (route === 'works') return json(res, 200, { works: chats.works(owner) });
       if (route === 'sessions') {
         if (body.permission !== undefined && !permissions.has(body.permission)) throw new Problem(400, '权限模式无效。');
         const history = await historyFor(owner);

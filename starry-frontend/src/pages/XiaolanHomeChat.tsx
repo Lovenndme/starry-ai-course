@@ -4,8 +4,9 @@ import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
-import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/XiaolanSidebar';
+import { TopicActions, TopicDialog, XiaolanSidebar, type Page } from '../components/XiaolanSidebar';
 import { XiaolanSharing } from '../components/XiaolanSharing';
+import { XiaolanWorks } from '../components/XiaolanWorks';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
 import { picking, Said, XiaolanQuote } from '../components/XiaolanQuote';
@@ -13,7 +14,7 @@ import { CallOffer } from '../components/XiaolanNotify';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
-import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
+import { mediaUrl, type HistoryItem, type Media, type Message, type Upload, type Work } from '../lib/xiaolan';
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
@@ -30,6 +31,12 @@ import '../styles/xiaolan-versions.css';
 function reuse(file: Media): Upload {
   return { name: file.title, dataUrl: mediaUrl(file), mediaName: file.name, size: file.size,
     document: file.kind === 'attachment' || file.kind === 'file' };
+}
+
+/** Why these cannot join what is in the composer already. */
+function tooMuch(there: Upload[], incoming: (File | Media)[]) {
+  if (there.length + incoming.length > 6) return '一次最多添加 6 个附件。';
+  if ([...there, ...incoming].reduce((sum, file) => sum + (file.size || 0), 0) > uploadLimit) return '附件总大小不能超过 8 MB。';
 }
 
 function Artwork({ file, version, preview, edit }: { file: Media; version?: string; preview: () => void; edit: () => void }) {
@@ -80,8 +87,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const [drawer, setDrawer] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
-  // They have a page of their own, in the chat's place.
-  const [extensions, setExtensions] = useState(false);
+  // A page in the chat's place.
+  const [page, setPage] = useState<Page>();
+  // The work that is open there, in one of its versions.
+  const [piece, setPiece] = useState<{ work: Work; file: Media }>();
+  // It came along from there, and stays open while its chat arrives.
+  const brought = useRef(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
   const lastWork = useRef<Media | 'list'>('list');
   if (inspector) lastWork.current = inspector;
@@ -112,11 +123,11 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const blocked = connecting || lost || !sessionId || !!chat?.archived;
   const disabled = blocked || busy || reading || !!chat?.queue?.length;
   // The work belongs to the chat. It steps aside with it.
-  const work = extensions ? undefined : inspector;
+  const work = page ? piece?.file : inspector;
   const { overlay, sidebar, covered } = arrange({ columns, work: !!work, docked, drawer });
   const beside = sidebar && !overlay;
-  const workButton = narrow ? '对话文件' : inspector ? '收起作品' : '显示作品';
-  const canDrop = !reading && !blocked && !edit && !extensions && !covered && !inspector;
+  const workButton = work ? '收起作品' : narrow ? '对话文件' : '显示作品';
+  const canDrop = !reading && !blocked && !edit && !page && !covered && !inspector;
   const { rootRef: dialog, getRootProps, getInputProps, isDragActive, open } = useDropzone({
     noClick: true, noKeyboard: true, noDragEventsBubbling: true,
     // Keep drag and picker on one path. Only take individual files, never recurse into a dropped folder.
@@ -195,8 +206,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     };
   }, [dialog]);
   useLayoutEffect(() => {
-    setInspector(undefined);
-    lastWork.current = 'list';
+    if (!brought.current) { setInspector(undefined); lastWork.current = 'list'; }
+    brought.current = false;
     jump();
     // Before the new composer is painted, so its focus ring never blinks.
     if (matchMedia('(pointer: fine)').matches) {
@@ -244,12 +255,16 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     redraw();
   }
   const setSidebar = overlay ? setDrawer : setDocked;
-  function openSidebar() { if (narrow) setInspector(undefined); setSidebar(true); }
+  function openSidebar() { if (narrow) { setInspector(undefined); setPiece(undefined); } setSidebar(true); }
   function closeSidebar() { setSidebar(false); focus(); }
-  function dismissPreview() { setInspector(undefined); focus(); }
+  function dismissPreview() {
+    if (page) { setPiece(undefined); return; }
+    setInspector(undefined);
+    focus();
+  }
   /** After that the student says what to change. Where the panel covers the chat, it makes room for that. */
-  async function restore(file: Media) {
-    const item = await api.restore(file.name);
+  async function restore(file: Media, id = sessionId) {
+    const item = await api.restore(file.name, id);
     if (!item) return;
     jump();
     if (narrow) { dismissPreview(); return; }
@@ -257,24 +272,43 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     return item;
   }
   function search() { openSidebar(); setSearchTick(v => v + 1); }
-  function openExtensions() { setDrawer(false); setExtensions(true); }
-  function closeExtensions() {
-    setExtensions(false);
+  function openPage(next: Page) { setDrawer(false); setPiece(undefined); setPage(next); }
+  function closePage() {
+    setPage(undefined);
     if (matchMedia('(pointer: fine)').matches) focus();
   }
-  function changeChat(id?: string) {
+  function changeChat(id?: string, along?: Media) {
     if (switchingDisabled) return;
     setDrawer(false);
+    if (along) setInspector(along);
     // The chat never left. It only comes back into view.
-    if (extensions && id === sessionId) { closeExtensions(); return; }
-    setExtensions(false);
-    setInspector(undefined);
+    if (page && id === sessionId) { closePage(); return; }
+    setPage(undefined);
+    if (!along) { setInspector(undefined); setPiece(undefined); }
+    brought.current = !!along;
     // An empty chat already is a new one.
-    if (id || !welcome || lost) void select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile);
+    const there = id || !welcome || lost ? select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile) : undefined;
     // On a touch screen this would bring up the keyboard.
     if (matchMedia('(pointer: fine)').matches) focus();
+    return there;
   }
-  useImperativeHandle(change, () => id => { if (id !== sessionId || extensions) changeChat(id); });
+  useImperativeHandle(change, () => id => { if (id !== sessionId || page) changeChat(id); });
+  /** To the chat a work was made in. With `change` the work goes into the composer there, or an older version of it becomes the newest again.
+   *  It stays open, unless it would cover the chat. */
+  async function goHome({ work: { chat: id, versions }, file }: NonNullable<typeof piece>, change?: boolean) {
+    const older = change && file.name !== versions.at(-1)!.name;
+    const { uploads } = drafts.get(id) || blank;
+    const added = change && !older && !uploads.some(item => item.mediaName === file.name);
+    const problem = added && tooMuch(uploads, [file]);
+    if (added && !problem) saveDraft(drafts, id, { uploads: [...uploads, reuse(file)] });
+    const there = changeChat(id, narrow ? undefined : file);
+    if (problem) setError(problem);
+    if (change) focus();
+    if (!older) return;
+    await there;
+    const item = await restore(file, id);
+    if (item) setInspector(item);
+  }
   async function submitEdit(item: HistoryItem, title?: string) {
     if (title !== undefined) {
       const ok = await api.organize(item.id, { title });
@@ -291,11 +325,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   async function add(files: FileList | File[] | Media) {
     if (!sessionId || reading || blocked) return;
     const incoming = files instanceof FileList ? Array.from(files) : Array.isArray(files) ? files : [files];
-    if (incoming.length + draft.uploads.length > 6) { setError('一次最多添加 6 个附件。'); return; }
-    const already = draft.uploads.reduce((sum, file) => sum + (file.size || 0), 0);
-    if (incoming.reduce((sum, file) => sum + (file.size || 0), already) > uploadLimit) {
-      setError('附件总大小不能超过 8 MB。'); return;
-    }
+    const problem = tooMuch(draft.uploads, incoming);
+    if (problem) { setError(problem); return; }
     if (incoming.some(file => !(file instanceof File) && draft.uploads.some(f => f.mediaName === file.name))) {
       setError('这份附件已在输入框里。'); return;
     }
@@ -371,8 +402,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   function dismiss() {
     if (edit) return;
     if (overlay && sidebar) closeSidebar();
-    else if (extensions) closeExtensions();
-    else if (inspector) dismissPreview();
+    else if (work) dismissPreview();
+    else if (page) closePage();
     else onClose();
   }
   const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
@@ -410,7 +441,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     <input {...getInputProps({ 'aria-label': '选择附件', accept: uploadAccept })}/>
     <Linger>{sidebar && <>
       {overlay && <div className="xl-scrim" onClick={closeSidebar}/>}
-      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} extensions={extensions} openExtensions={openExtensions} searchTick={searchTick}
+      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} page={page} openPage={openPage} searchTick={searchTick}
         overlay={overlay} disabled={switchingDisabled} changeChat={changeChat}/>
     </>}</Linger>
     <Glide welcome={welcome} covered={covered}>
@@ -503,21 +534,25 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
         submit={submit} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
-      {extensions && <section className="xl-page" aria-label="扩展">
+      {page && <section className="xl-page" aria-label={page === 'works' ? '作品' : '扩展'}>
         <header className="xl-top">
           {tools()}
-          <button type="button" className="xl-action" data-wanted={!!approval} onClick={closeExtensions}><Icon name="left"/>{approval ? '小蓝在等你' : '回到对话'}</button>
+          <button type="button" className="xl-action" data-wanted={!!approval} onClick={closePage}><Icon name="left"/>{approval ? '小蓝在等你' : '回到对话'}</button>
         </header>
-        <XiaolanSharing sessionId={sessionId}/>
+        {page === 'works' ? <XiaolanWorks open={piece?.work} changes={history.map(row => row.id + row.running + row.title).join()} room={beside + '' + !!work}
+          select={work => setPiece(work && { work, file: work.versions.find(file => file.name === piece?.file.name) || work.versions.at(-1)! })} start={() => changeChat()}/>
+          : <XiaolanSharing sessionId={sessionId}/>}
       </section>}
     </Glide>
-    <Linger>{work && <XiaolanInspector key={visit} messages={messages} selection={work} select={setInspector}
+    <Linger>{work && <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
+      messages={piece && (page || chat.pending === 'unknown') ? [{ id: piece.work.chat, role: 'assistant', text: '', media: piece.work.versions }] : messages}
+      home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
       restore={blocked || busy ? undefined : restore}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
-      {!extensions && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
-        onClick={() => inspector ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>}
+      {(!page || work) && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
+        onClick={() => work ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>}
       <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
         onClick={() => { setExpanded(!expanded); keepFull(!expanded); }}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
       <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>

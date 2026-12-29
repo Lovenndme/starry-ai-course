@@ -11,7 +11,8 @@ import { isOpening, pageTitle, workTitle } from './titles.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
 export const validId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
-const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+  mp4: 'video/mp4' };
 const mediaName = /^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|gif|file)$/;
 export class Problem extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -87,7 +88,7 @@ export function presentFile(res, media, query) {
   const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
   if (page) res.setHeader('Content-Type', 'text/html; charset=utf-8');
   else if (picture) {
-    // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
+    // Shown through <img> or <video>, where nothing runs. Nothing may run when it is opened directly either.
     res.setHeader('Content-Type', picture);
     res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
   }
@@ -150,6 +151,32 @@ export class Chats {
     return this.db.prepare("SELECT id,title,running,unread,CASE unread WHEN 'completed' THEN json_extract(messages,'$[#-1].media') END AS media " +
       "FROM chats WHERE owner=? AND archived=0 AND (running=1 OR unread<>'') ORDER BY updated DESC LIMIT 20").all(owner)
       .map(row => ({ ...row, media: JSON.parse(row.media || '[]') }));
+  }
+
+  /** Everything Xiaolan finished for this person, the latest first. The same file delivered again in one chat is a version of one work,
+   *  as in groupFiles on the page. Goes by what the chats have on record and opens none of the files. */
+  works(owner) {
+    const works = [];
+    for (const { id, title, updated, messages } of this.db.prepare('SELECT id,title,updated,messages FROM chats WHERE owner=?').iterate(owner)) {
+      const own = new Map(), seen = new Set();
+      try {
+        for (const { role, media, startedAt, durationMs } of JSON.parse(messages)) {
+          if (role !== 'assistant') continue;
+          for (const file of media || []) {
+            if (!['name', 'title', 'url', 'mime'].every(key => typeof file?.[key] === 'string') || file.draft || seen.has(file.name)) continue;
+            seen.add(file.name);
+            const key = file.kind === 'file' && file.relativePath ? 'out:' + file.relativePath : file.name;
+            const versions = [...own.get(key)?.versions || [], file];
+            // 「index」 and 「小蓝绘画」 say nothing. The chat has a better name.
+            own.set(key, { chat: id, title, name: workTitle(file.title.replace(/\.\w+$/, '')) || title, versions,
+              // Older replies do not say when they were made.
+              updated: Number.isFinite(startedAt) ? startedAt + (Number(durationMs) || 0) : updated });
+          }
+        }
+      } catch { /* A chat that cannot be read must not take the others along. */ }
+      works.push(...own.values());
+    }
+    return works.sort((a, b) => b.updated - a.updated);
   }
 
   bindings(owner) {

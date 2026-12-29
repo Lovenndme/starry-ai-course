@@ -313,20 +313,21 @@ export function useXiaolan(first?: string) {
     } catch (e) { if (!signal?.aborted) setError(failure(e)); return false; }
   }
   /** Makes an older version of a work the newest again and returns it. Until that is done nothing can be sent. */
-  async function restore(name: string) {
-    if (locked.current || lost) return;
+  async function restore(name: string, id = chat.sessionId) {
+    // The student may have gone elsewhere while the chat it belongs to was opened.
+    if (locked.current || (lost && id === chat.sessionId) || seen.shown.sessionId !== id) return;
     const signal = connection.current?.signal;
     locked.current = true;
     setError('');
     try {
-      const added = await restoreVersion(chat.sessionId, name);
+      const added = await restoreVersion(id, name);
       if (signal?.aborted) return;
       setChat(c => {
         const last = c.messages.at(-1)!;
         return { ...c, messages: [...c.messages.slice(0, -1), { ...last,
           media: [...last.media, ...added.filter(file => !last.media.some(f => f.name === file.name))] }] };
       });
-      setHistory(rows => rows.map(row => row.id === chat.sessionId ? { ...row, updated: Date.now() } : row)
+      setHistory(rows => rows.map(row => row.id === id ? { ...row, updated: Date.now() } : row)
         .sort((a, b) => b.updated - a.updated));
       return added.at(-1);
     } catch (e) { if (!signal?.aborted) setError(failure(e)); }

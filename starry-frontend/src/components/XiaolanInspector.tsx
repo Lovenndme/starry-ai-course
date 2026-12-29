@@ -18,6 +18,8 @@ interface InspectorProps {
   reuse: (file: Media) => void;
   /** Makes an older version the newest again. Answers with it if the panel is to go on showing it. */
   restore?: (file: Media) => Promise<Media | undefined>;
+  /** Opened outside its chat. Instead of what else is in there, the ways back to it. */
+  home?: { disabled: boolean; visit: () => void; goOn: () => void };
 }
 type Tab = 'preview' | 'source' | 'diff';
 const types: Record<string, string> = {
@@ -159,7 +161,7 @@ function Viewer({ file, previous, tab, files, select }: {
   const fail = (text: string) => { setError(text); setBlob(''); setSource(undefined); };
   useEffect(() => {
     setError('');
-    if (tooLarge || html || original || !file.url) return;
+    if (tooLarge || html || original || !canInspect(file)) return;
     const ctrl = new AbortController();
     async function load(item: Media) {
       const response = await fetch(mediaUrl(item) + '?download', {
@@ -183,6 +185,7 @@ function Viewer({ file, previous, tab, files, select }: {
   }, [asBlob, ext, file.url, html, original, previous, retry, tab, tooLarge]);
   // Not before the next one is there: until then this one is on show.
   useEffect(() => () => URL.revokeObjectURL(blob), [blob]);
+  if (file.url && !canInspect(file)) return <div className="xlf-notice">这个文件要下载以后才能打开。<Download file={file}/></div>;
   if (tooLarge) return <div className="xlf-notice">{file.live ? '源文件超过 1 MB，做好以后可以下载查看。' : '源文件超过 1 MB，请下载查看。'}<Download file={file}/></div>;
   if (error) return <div role="alert" className="xlf-notice">{error}
     <button className="xl-action" type="button" onClick={() => { setError(''); setRetry(n => n + 1); }}>重试</button>
@@ -208,7 +211,7 @@ function Viewer({ file, previous, tab, files, select }: {
   return <TextView {...source}/>;
 }
 
-export function XiaolanInspector({ messages, selection, select, close, reuse, restore }: InspectorProps) {
+export function XiaolanInspector({ messages, selection, select, close, reuse, restore, home }: InspectorProps) {
   const [expanded, setExpanded] = useState(false);
   // In percent of the window. Until the student drags the edge, the style sheet decides.
   const [width, setWidth] = useState<number>();
@@ -226,7 +229,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
   const latest = versions.at(-1);
   const work = allVersions[0]?.name;
   const attach = (item: Media) => { setExpanded(false); reuse(item); };
-  const add: Action = file && canReuse(file) && { icon: 'plus', label: '添加到输入框', run: () => attach(file) };
+  const add: Action = !home && file && canReuse(file) && { icon: 'plus', label: '添加到输入框', run: () => attach(file) };
   const tab = file && view?.name === file.name ? view.tab : file && canRender(file) ? 'preview' : 'source';
   const tabs: [Tab,string][] = [];
   if (file && canRender(file)) tabs.push(['preview','预览']);
@@ -244,7 +247,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
     return 100 * (right - left) / width;
   };
   useLayoutEffect(() => { pane.current!.focus({ preventScroll: true }); }, [work]);
-  return <aside className={'xlf-pane' + (expanded && file ? ' is-wide' : '')} aria-label="对话文件" tabIndex={-1}
+  return <aside className={'xlf-pane' + (expanded && file ? ' is-wide' : '')} aria-label={home ? '作品' : '对话文件'} tabIndex={-1}
     style={width ? { '--xlf-width': width + 'cqw' } as CSSProperties : undefined} ref={pane}>
     <div className="xlf-handle" role="separator" tabIndex={0} aria-label="拖动调整预览宽度" aria-orientation="vertical"
       aria-valuemin={32} aria-valuemax={62} aria-valuenow={Math.round(width || 50)}
@@ -260,19 +263,22 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
       }}/>
     <div className="xlf-bar">
       <div className="xlf-head">
-        {file && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
+        {file && !home && <button className="xl-tool" type="button" onClick={() => select('list')} aria-label="返回文件列表" data-xl-tip="返回文件列表">
           <ChatIcon name="files"/>
         </button>}
         <h3 data-xl-tip={file?.relativePath || file?.title}>{file?.live ? '正在做 · ' : file?.draft && '草稿 · '}{file?.title || '对话文件'}</h3>
       </div>
-      {file && (tabs.length > 1 || versions.length > 1) && <>
+      {file && (home || tabs.length > 1 || versions.length > 1) && <>
         <div className="xlf-versions">
           {close && reload && <button type="button" className="xl-tool" aria-label={reload.label} data-xl-tip={reload.label} onClick={reload.run}><ChatIcon name="retry"/></button>}
           {versions.length > 1 && <VersionMenu versions={allVersions} file={file} messages={messages} show={show}/>}
         </div>
         <div className="xlf-tabs">
-          {/* The first version keeps the last button, too. Without it the others would shift with every version picked. */}
-          {tabs.map(([key,label]) => <button type="button" key={key} disabled={key === 'diff' && !previous} aria-pressed={tab === key} onClick={() => setView({ name: file.name, tab: key })}>
+          {home ? <>
+            <button type="button" disabled={home.disabled} onClick={home.visit}>去这段对话</button>
+            {canReuse(file) && <button type="button" className="xl-primary" disabled={home.disabled} onClick={home.goOn}>接着改</button>}
+          </> : /* The first version keeps the last button, too. Without it the others would shift with every version picked. */
+          tabs.map(([key,label]) => <button type="button" key={key} disabled={key === 'diff' && !previous} aria-pressed={tab === key} onClick={() => setView({ name: file.name, tab: key })}>
             {label}
           </button>)}
         </div>
@@ -289,7 +295,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
       <Viewer key={work + tab + refresh} file={firstOf(allVersions, file)} previous={tab === 'diff' ? previous : undefined}
         files={groups.flat().reverse()} tab={tab} select={select}/>
       {latest && <OlderVersion versions={allVersions} file={file} latest={latest} show={item => { show(item); pane.current!.focus({ preventScroll: true }); }}
-        restore={restore && (async () => { const item = await restore(file); if (item) show(item); })}/>}
+        restore={home ? null : restore && (async () => { const item = await restore(file); if (item) show(item); })}/>}
     </div> : <FileList groups={groups} select={select} reuse={attach}/>}
   </aside>;
 }

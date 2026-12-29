@@ -114,6 +114,9 @@ export type ExtensionCatalog = {
   failed?: { id: string; reason: string }[];
 };
 
+/** Something Xiaolan made: every version of it, the last one last, and the chat it was made in, whose title is `title`. */
+export type Work = { chat: string; title: string; name: string; updated: number; versions: Media[] };
+
 export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
 type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
 export type Turn = { sessionId: string; requestId: string; text?: string; attachments?: Attachment[]; plan?: boolean;
@@ -184,6 +187,7 @@ export const findSessions = async (query: string, signal: AbortSignal): Promise<
 /** Chats at work, and works nobody has seen. Answered at once, or as soon as that is no longer what was `seen`. */
 export const readNews = async (seen: string, signal: AbortSignal): Promise<{ seen: string; chats: (HistoryItem & { media: Media[] })[] }> =>
   (await post('news', { seen }, AbortSignal.any([signal, AbortSignal.timeout(40000)]))).json();
+export const readWorks = async (): Promise<Work[]> => (await (await post('works', {})).json()).works;
 export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
   (await post('queue', { sessionId, id, requestId, text })).json();
 /** Makes an older version the newest again. Answers with what that added to the last reply, that version last. */

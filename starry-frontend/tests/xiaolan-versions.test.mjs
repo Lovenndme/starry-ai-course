@@ -73,7 +73,7 @@ test('有一版打不开，不影响看别的版本', () => {
 
 test('退回时先锁上再发，连点两下只发一次，期间也发不出消息', () => {
   const [body] = /async function restore\([^]*?\n  \}/.exec(read('lib/useXiaolan.ts'));
-  const steps = ['if (locked.current || lost) return;','locked.current = true;','await restoreVersion('].map(step => body.indexOf(step));
+  const steps = ['if (locked.current || ','locked.current = true;','await restoreVersion('].map(step => body.indexOf(step));
   assert.deepEqual(steps, [...steps].sort((a, b) => a - b));
   assert.ok(steps[0] > 0, '少了一步：' + steps);
 });

@@ -88,7 +88,7 @@ export function TopicDialog({ target, close, submit, error }: {
 }
 
 /** Under a day only what its heading leaves open. */
-function topicTime(timestamp: number, day?: string) {
+export function topicTime(timestamp: number, day?: string) {
   const at = new Date(timestamp), date = at.getMonth() + 1 + '/' + at.getDate();
   if (day === '昨天') return at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
   if (day === '更早') return date;
@@ -112,12 +112,14 @@ function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: st
   return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{topicTime(item.updated, day)}</time>;
 }
 
+/** What can stand in the chat's place. */
+export type Page = 'works' | 'extensions';
 type SidebarProps = {
   api: Api; close: () => void; searchTick: number; changeChat: (id?: string) => void;
-  edit: (edit: Edit) => void; extensions: boolean; openExtensions: () => void; disabled: boolean; overlay: boolean;
+  edit: (edit: Edit) => void; page?: Page; openPage: (page: Page) => void; disabled: boolean; overlay: boolean;
 };
 
-export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openExtensions, disabled, searchTick, overlay }: SidebarProps) {
+export function XiaolanSidebar({ api, changeChat, close, edit, page, openPage, disabled, searchTick, overlay }: SidebarProps) {
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -130,7 +132,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openE
   const [, tick] = useState(0);
   const normalized = query.trim();
   // While another page is open, no chat is the one on screen.
-  const here = extensions ? undefined : chat?.sessionId;
+  const here = page ? undefined : chat?.sessionId;
   function beginSearch() {
     setSearching(true);
     requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
@@ -189,6 +191,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openE
         <ChatIcon name="new"/>新对话<kbd>{shortcut('Ctrl ⇧ O', '⇧⌘O')}</kbd>
       </button>
       {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>{shortcut('Ctrl K', '⌘K')}</kbd></button>}
+      {!searching && <button type="button" disabled={!chat.sessionId} aria-current={page === 'works' ? 'page' : undefined} onClick={() => openPage('works')}>
+        <ChatIcon name="works"/>作品</button>}
     </div>
     {searching ? <Command className="xl-search-command" label="搜索历史对话" shouldFilter={false} loop vimBindings={false}>
       <div className="xl-search">
@@ -234,7 +238,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, extensions, openE
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
-      {api.sharing && <button type="button" disabled={!chat.sessionId} aria-current={extensions ? 'page' : undefined} onClick={openExtensions}>
+      {api.sharing && <button type="button" disabled={!chat.sessionId} aria-current={page === 'extensions' ? 'page' : undefined} onClick={() => openPage('extensions')}>
         <ChatIcon name="blocks"/>扩展</button>}
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>
         <ChatIcon name={archived ? 'history' : 'archive'}/>{archived ? '返回最近对话' : '已归档'}

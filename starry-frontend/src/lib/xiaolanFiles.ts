@@ -10,6 +10,7 @@ export const isHtml = (file: Media) => file.kind === 'file' && !file.draft && /\
 /** Shown as an image, wherever it came from. */
 export const isPicture = (file: Media) => !file.draft &&
   (file.mime.startsWith('image/') || /\.(?:svg|png|webp|jpe?g|gif)$/i.test(file.title));
+export const isFilm = (file: Media) => !file.draft && (file.kind === 'video' || /\.mp4$/i.test(file.title));
 export const canRender = (file: Media) => !file.draft && canInspect(file) &&
   (!isText(file) || isHtml(file) || /\.(?:svg|md|csv|tsv)$/i.test(file.title));
 

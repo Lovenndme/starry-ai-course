@@ -480,11 +480,11 @@
   overflow: hidden; color: var(--xl-dim); background: var(--xl-panel); border: 1px solid var(--xl-line); border-radius: var(--xl-r1);
 }
 .xl-file .xl-cover.is-icon { --xl-cover: 40; aspect-ratio: 1; }
-.xl-cover > :is(iframe, img) { position: absolute; top: 0; left: 0; border: 0; opacity: 0; transition: opacity .2s; }
-.xl-cover[data-ready] > :is(iframe, img):not([data-next]) { opacity: 1; }
+.xl-cover > :is(iframe, img, video) { position: absolute; top: 0; left: 0; border: 0; opacity: 0; transition: opacity .2s; }
+.xl-cover[data-ready] > :is(iframe, img, video):not([data-next]) { opacity: 1; }
 /* It would show through a picture without a background. */
 .xl-cover[data-ready] > svg { opacity: 0; transition: opacity .2s; }
-.xl-cover > img { width: 100%; height: 100%; object-fit: cover; }
+.xl-cover > :is(img, video) { width: 100%; height: 100%; object-fit: cover; }
 .xl-cover > iframe { width: 1024px; height: 640px; background: white; transform: scale(calc((var(--xl-cover) - 2) / 1024)); transform-origin: 0 0; }
 .xl-chat .xl-jump {
   position: absolute; z-index: 1; bottom: 8px; left: 50%; translate: -50% 0; width: 32px; height: 32px;
