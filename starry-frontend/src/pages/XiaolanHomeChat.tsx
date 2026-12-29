@@ -18,7 +18,7 @@ import { mediaUrl, type HistoryItem, type Media, type Message, type Upload, type
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
-import { blank, join, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
@@ -117,7 +117,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
   const current = history.find(h => h.id === sessionId);
   const wanted = history.some(h => h.id !== sessionId && !h.archived && (h.waiting || h.unread));
-  const draft = drafts.get(sessionId) || blank;
+  const draft = composerDraft(drafts, chat);
   // Let a sent message or a changed setting reach the gateway first.
   const switchingDisabled = reading || chat.pending === 'saving' || (busy && !chat?.requestId);
   const blocked = connecting || lost || !sessionId || !!chat?.archived;
@@ -251,6 +251,9 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
 
   // Drafts outlive closing the window, changing the chat or the page, and a refresh.
   function update(patch: Partial<Draft>) {
+    if (patch.plan !== undefined && !patch.sent) {
+      patch.exitedPlan = !patch.plan && tail?.runtime?.plan ? tail.id : undefined;
+    }
     saveDraft(drafts, sessionId, patch);
     redraw();
   }
@@ -385,15 +388,15 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     if (retry) {
       if (disabled) return;
       jump();
-      send(withQuote({ draft: text, quote }), uploads, plan);
+      send(withQuote({ draft: text, quote }), uploads, draft.plan || plan);
     } else {
       if (draft.draft || draft.quote || draft.uploads.length) { setError('请先处理输入框里的草稿。'); return; }
-      update({ draft: text, quote, uploads, plan });
+      update({ draft: text, quote, uploads, plan: draft.plan || plan });
       focus();
     }
   }
   function implement() {
-    const id = !disabled && send('请实施上面的计划，完成后交付结果。');
+    const id = !disabled && send('请实施上面的计划，完成后交付结果。', [], false);
     if (!id) return;
     update({ plan: false, sent: { ...blank, id, plan: draft.plan } });
     jump();
@@ -516,7 +519,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                     {m.note && <span role="status">{m.note}</span>}
                     {m.text && m.status !== 'running' && <CopyButton value={m.text}/>}
                     {m === tail && (m.status === 'failed' || m.status === 'interrupted') && (m.draftFrom || m.media.some(f => f.draft)) &&
-                      <button type="button" className="xl-action" disabled={disabled} onClick={() => {
+                      <button type="button" className="xl-action" disabled={disabled || draft.plan} onClick={() => {
                         jump();
                         send('请从中断处继续，先读取工作区已有草稿，按原要求完成。请用 Markdown 链接交付已完成的文件。', [], false, m.id);
                       }}><ChatIcon name="retry"/>继续完成</button>}

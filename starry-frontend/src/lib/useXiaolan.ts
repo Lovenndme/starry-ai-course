@@ -265,7 +265,7 @@ export function useXiaolan(first?: string) {
       : file.document ? { dataUrl: file.dataUrl, filename: file.name }
         : { dataUrl: file.dataUrl, imageName: file.name });
     const id = requestId();
-    setChat(c => addSent(c, id, text.trim(), files));
+    setChat(c => addSent(c, id, text.trim(), files, plan));
     void stream({ sessionId: chat.sessionId, requestId: id, text: text.trim(), attachments, plan, continueDraft,
       profile: chat.profile, permission: chat.permission }, ctrl, false);
     return id;

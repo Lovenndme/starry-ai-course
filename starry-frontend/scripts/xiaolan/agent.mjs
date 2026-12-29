@@ -44,17 +44,25 @@ const motionTool = {
 const guide = readFileSync(new URL('./AGENTS.md', import.meta.url), 'utf8').trim();
 if (!guide) throw Error('首页小蓝的 AGENTS.md 为空。');
 
-function instructions(video, quota, deepseek = false, output = false) {
+function instructions(video, quota, deepseek = false) {
   return [
     guide,
     '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。若某一步失败，先看实际输出和退出码，再说明依据，换一种有理由的做法。没有新证据就不要重试同一种失败操作。',
     video ? '短片工具导出无声 MP4，请如实说明循环效果。' : '当前内置短片工具缺少 MP4 编码器。',
     '不要索取未成年人的敏感身份信息。拒绝危险、色情、欺凌和侵犯隐私的请求，不绕过安全拒绝。动画不仿冒公众人物或复制受保护角色和电影名场景。图片和视频不生成写实人体裸露。',
     quota ? '当前绘图额度不足，合适的原创插画可用 render_art 绘制并说明。' : '',
-    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。生成插画可用 render_art。按要求创作 HTML、SVG 或代码文件时直接编写文件。' : '',
+    '计划模式下只读。可以读取现有文件、询问用户和提出计划。请勿写入文件、生成作品或请求提升权限。切回普通模式后才按本轮权限执行。',
+    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。普通模式下生成插画可用 render_art。' : '',
     deepseek ? '每次需要同步进度时，首行写【进度：短标题】，把短标题换成当前动作和对象，最多 80 字。下一行用自己的话说明进展，独立成句，不加粗标题、不用套话、不粘贴命令输出或凭据。只有在同一次响应中实际调用工具时才能写进度，写完必须立即发出对应的工具调用。仍有步骤未完成就继续调用工具，不能用进度消息结束任务。最后直接交付结果或说明阻碍，正常使用 Markdown，答案中不要写进度标记。' : '',
+  ].filter(Boolean).join('\n');
+}
+
+// The first developer message persists across thread/resume. Only describe
+// writable tools in the current turn's replaceable application context.
+function deepseekFiles(output) {
+  return [
     output ? '新建文本作品时，简述方案并在同一响应中紧接着调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。进度文字和接下来的工具调用放在同一响应内，写完才发最终答复。描述刚写入的具体细节，不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
-    deepseek && process.platform === 'win32' ? 'Windows 下不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。仅在工具列表明确提供独立补丁工具时直接用该工具。无专用工具时，新作品可用 PowerShell 的 UTF-8 文本命令分段保存，避免把大段文字作为外部程序参数。' : '',
+    process.platform === 'win32' ? '本轮是 Windows 工作区。没有专用写入工具时，新建文本文件请用 exec_command（login=false）和 PowerShell 的 Set-Content -LiteralPath ... -Encoding utf8 分段保存。不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。只有工具列表中独立的补丁工具才可直接调用。' : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -208,17 +216,19 @@ export class HomeAgent {
 
   get client() { return this.clientFor(); }
 
-  clientFor(permission = 'full', provider = 'openai') {
+  clientFor(permission = 'full', provider = 'openai', plan = false) {
     if (this.fixedClient) return this.fixedClient;
     if (provider === 'openai' && this.login?.sync(this.clients)) {
       // Late quota events on a draining connection belong to the prior login.
       this.imageQuota = { pauseUntil: 0 };
     }
-    const key = permission + ':' + provider;
+    // A plan must never reuse a writable process with live shell sessions,
+    // MCP connections or plugin hooks. Both clients share the same native history.
+    const key = (plan ? 'plan' : permission) + ':' + provider;
     let client = this.clients.get(key);
     if (!client) {
       const deepseek = provider === 'deepseek' ? this.options.deepseek : null;
-      client = new CodexClient({ ...this.options, permission,
+      client = new CodexClient({ ...this.options, permission, plan,
         mode: deepseek ? 'deepseek' : this.options.mode,
         provider,
         key: deepseek?.key || this.options.key,
@@ -237,7 +247,8 @@ export class HomeAgent {
   canContinueQueue(chat) {
     if (!this.login || chat.profile?.provider === 'deepseek') return true;
     // A queued message was approved before the login changed.
-    try { return this.live.get(chat.id)?.client === this.clientFor(chat.permission); }
+    const context = this.live.get(chat.id);
+    try { return context?.client === this.clientFor(chat.permission, 'openai', context?.plan); }
     catch { return false; }
   }
 
@@ -393,7 +404,7 @@ export class HomeAgent {
   }
 
   async run(request) {
-    const client = this.clientFor(request.permission, request.profile?.provider);
+    const client = this.clientFor(request.permission, request.profile?.provider, request.plan);
     const execute = () => this.runOnClient(client, request);
     return this.login ? this.login.use(client, execute) : execute();
   }
@@ -415,7 +426,7 @@ export class HomeAgent {
     signal.throwIfAborted();
     let context = this.live.get(id);
     const restoring = !context || context.client !== client || context.epoch !== client.epoch ||
-      context.permission !== permission || context.cwd !== cwd ||
+      context.plan !== plan || context.permission !== permission || context.cwd !== cwd ||
       context.profile.model !== profile.model || context.profile.effort !== profile.effort ||
       (context.profile.provider || 'openai') !== provider;
     if (restoring) {
@@ -423,12 +434,14 @@ export class HomeAgent {
       let runtime;
       const threadId = await takeOver(() => client.startThread({
         threadId: binding?.id,
-        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek', allowOutput),
+        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek'),
+        // The thread persists its tool definitions for later implementation.
+        // The planning turn rejects every invocation before doing any work.
         tools: provider === 'deepseek' ? (allowOutput ? [sceneTool, outputTool] : [sceneTool]) : [imageTool, motionTool, sceneTool],
-        permission, cwd, profile,
+        permission, plan, cwd, profile,
         onReady(info) { runtime = info; },
       }), signal);
-      context = { threadId, epoch: client.epoch, used: Date.now(), client, permission, runtime, cwd, profile };
+      context = { threadId, epoch: client.epoch, used: Date.now(), client, permission, plan, runtime, cwd, profile };
       this.live.set(id, context);
       // Only bridge legacy messages or turns made in the other provider's
       // isolated CODEX_HOME. A normal resume already has the entire rollout.
@@ -470,6 +483,7 @@ export class HomeAgent {
     let lastUpdate = 0;
     const tool = async (name, args) => {
       signal.throwIfAborted();
+      if (plan) throw Object.assign(Error('plan_read_only'), { publicToolError: '计划模式只读。请给出计划，等待用户确认实施。' });
       if (name === outputTool.name) {
         try {
           if (!writer) throw Error('output_denied');
@@ -496,7 +510,6 @@ export class HomeAgent {
           });
         }
       }
-      if (plan) return '当前为计划模式。只给出计划，等待用户明确要求实施。';
       emit('canSteer', false);
       if (written) return '这次的作品已经交付，不能重复生成，请简短回复。';
       if (making) return '本轮已有一件作品正在制作，请勿重复调用。';
@@ -565,14 +578,14 @@ export class HomeAgent {
       task: provider === 'deepseek' && !plan ? last.text : undefined });
     const failureGuard = createCommandFailureGuard();
     let directImage;
-    const collaboration = plan ? 'plan' : context.wasPlanning || (restoring && binding) ? 'default' : undefined;
-    context.wasPlanning = plan;
+    const collaboration = plan ? 'plan' : restoring && binding ? 'default' : undefined;
     context.running = true;
     context.steered = false;
     try {
       let originalTurnId, blocked = plan;
       const invoke = parentTurnId => client.run(context.threadId, parentTurnId ? [] : input, {
         signal, tool, permission, cwd, ...profile, collaboration,
+        fileInstructions: provider === 'deepseek' && !plan ? deepseekFiles(!!writer) : undefined,
         onApproval(request) {
           blocked = true;
           return onApproval?.(request);
@@ -636,7 +649,7 @@ export class HomeAgent {
               throw Object.assign(Error('repeated_tool_failure'), { reason: repeated.reason });
             }
           }
-          if (method === 'item/completed' && item?.type === 'imageGeneration') {
+          if (!plan && method === 'item/completed' && item?.type === 'imageGeneration') {
             if (!written && !making && typeof item.result === 'string' &&
                 item.result.length > 100 && item.result.length < 32000000) directImage = item.result;
             if (item.failure?.type === 'usageLimitExceeded') lastFailure = Error('image_quota');

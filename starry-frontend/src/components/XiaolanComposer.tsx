@@ -117,6 +117,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const suggest = !lock && !dismissed && !menu && !composing;
   const keyword = draft.slice(1).toLowerCase();
   const matches = suggest && /^\/[\w-]*$/.test(draft) ? commands.filter(c => {
+    if (c.id === 'permission' && plan && keyword !== c.id) return false;
     if ((c.id === 'model' || c.id === 'effort') && (!models.length || !chat?.profile)) return false;
     if (c.id === 'effort' && !models.some(m => m.model === chat?.profile?.model &&
       (m.provider || 'openai') === (chat?.profile?.provider || 'openai') && m.efforts.length)) return false;
@@ -227,8 +228,9 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     requestAnimationFrame(() => field.current?.setSelectionRange(start, start));
   }
   const nameOf = (c: (typeof commands)[number]) =>
-    c.id === 'plan' && plan ? '退出计划模式' : c.id === 'notify' && isCalling() ? '不用叫我了' : c.label;
+    c.id === 'permission' && plan ? '计划模式下只读' : c.id === 'plan' && plan ? '退出计划模式' : c.id === 'notify' && isCalling() ? '不用叫我了' : c.label;
   function command(id: (typeof commands)[number]['id']) {
+    if (id === 'permission' && plan) return;
     setMenu(undefined);
     setDismissed(true);
     update({ draft: '', ...(id === 'plan' ? { plan: !plan } : {}) });
@@ -296,7 +298,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
               disabled={reading} aria-label={'移除附件 ' + file.name}><Icon name="close"/></button>
           </div>)}
         </div>}
-        {plan && <button type="button" className="xl-plan-chip" disabled={busy} onClick={() => { update({ plan: false }); focus(); }} data-xl-tip="退出计划模式">
+        {plan && <button type="button" className="xl-plan-chip" disabled={lock} onClick={() => { update({ plan: false }); focus(); }} data-xl-tip="退出计划模式">
           <ChatIcon name="plan"/>计划模式<Icon name="close"/>
         </button>}
         {quote && <Quoting key={quote} quote={quote} drop={() => { update({ quote: undefined }); focus(); }}/>}
@@ -344,6 +346,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
             </button>;
           })}
           {matches.map((c, i) => <button type="button" id={listId + i} key={c.id} role="option" aria-label={nameOf(c) + ' /' + c.id} aria-selected={i === chosen} tabIndex={-1}
+            disabled={c.id === 'permission' && plan}
             onPointerDown={e => e.preventDefault()} onPointerMove={() => setCursor(i)} onClick={() => command(c.id)}>
             <ChatIcon name={c.icon}/>{nameOf(c)}<code>/{c.id}</code>
           </button>)}
@@ -370,7 +373,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
               <ChatIcon name="slash"/>快捷命令<kbd>/</kbd>
             </button>
           </XiaolanMenu>}
-          <PermissionMenu {...menuProps} value={chat?.permission || 'full'}
+          <PermissionMenu {...menuProps} value={chat?.permission || 'full'} plan={plan}
             onSelect={permission => { void select(sessionId, false, permission); focus(); }}/>
           <div className="xl-fill"/>
           {draft.length >= room - 500 && <span className="xl-limit">{longest - room + draft.length}/{longest}</span>}

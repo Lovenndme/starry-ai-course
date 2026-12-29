@@ -13,6 +13,7 @@ test('主对话只按绑定的原生 ID 恢复，响应错配或原文件丢失�
   cli.ready = async () => {};
   const thread = { id: 'original', ephemeral: false };
   cli.rpc = async (method, params) => {
+    if (method === 'config/read') return { config: {} };
     calls.push({ method, params });
     return { thread, model: profile.model, reasoningEffort: 'high', sandbox: { type: 'workspaceWrite' },
       approvalPolicy: 'on-request', approvalsReviewer: 'user' };
@@ -32,7 +33,10 @@ test('主对话只按绑定的原生 ID 恢复，响应错配或原文件丢失�
   thread.id = 'original';
   thread.ephemeral = true;
   await assert.rejects(cli.startThread(opts), /thread_unavailable/);
-  cli.rpc = async method => { assert.equal(method, 'thread/resume'); throw Error('no rollout'); };
+  cli.rpc = async method => {
+    if (method === 'config/read') return { config: {} };
+    assert.equal(method, 'thread/resume'); throw Error('no rollout');
+  };
   await assert.rejects(cli.startThread(opts), /no rollout/);
   assert.ok(calls.every(c => c.method === 'thread/resume'));
 });

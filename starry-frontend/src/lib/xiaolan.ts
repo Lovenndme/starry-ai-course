@@ -19,7 +19,7 @@ export interface Media {
 export type Profile = { model: string; effort: string; provider?: 'openai' | 'deepseek' };
 export type ModelChoice = { model: string; efforts: string[]; provider?: 'openai' | 'deepseek' };
 export type Change = { title?: string; pinned?: boolean; archived?: boolean };
-export type Queued = { id: string; text: string };
+export type Queued = { id: string; text: string; plan?: boolean };
 export type Progress = string | { kind: 'update'; id?: string; text: string; updatedAt?: number } |
   { kind: 'tool'; id?: string; label: string; detail: string; failed: boolean; duration: number;
     updatedAt?: number; reason?: string; empty?: boolean; part?: number; bytes?: number;
@@ -56,6 +56,7 @@ export interface Chat {
   title: string;
   messages: Message[];
   requestId?: string;
+  activePlan?: boolean;
   canSteer?: boolean;
   status?: string;
   liveTitle?: string;

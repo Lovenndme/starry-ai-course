@@ -253,7 +253,13 @@ export async function stageFile(cwd, relativePath, bytes, shared = false) {
   return { current, place, clear };
 }
 
-export async function trackWorkspace(root, shared = false) {
+export async function trackWorkspace(root, shared = false, plan = false) {
+  // A new chat needs a valid cwd even when it starts read-only. Do not
+  // create outputs/ or publish unrelated edits made while drafting a plan.
+  if (plan) {
+    await ensureFolder(root);
+    return;
+  }
   await ensureFolder(root, 'outputs');
   const cwd = await realpath(root);
   const before = await inventory(cwd, shared);
