@@ -1,0 +1,74 @@
+/* Pointing at a part of a work. The line along its outline is drawn by the page itself, everything else lies above it. */
+.xl-chat .xlf-bar button.xl-point-toggle { display: inline-flex; align-items: center; gap: 4px; margin-right: 2px; }
+.xl-point-toggle > svg { width: 16px; height: 16px; }
+.xl-chat .xlf-bar button.xl-point-toggle[aria-pressed=true] { color: var(--xl-bg); background: var(--xl-ink); }
+.xl-chat .xlf-bar button.xl-point-toggle:disabled { color: var(--xl-off); background: none; cursor: default; }
+.xl-point { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.xl-point > * { position: absolute; left: 0; top: 0; }
+.xl-point[data-on] > .xl-point-layer { inset: 0; pointer-events: auto; cursor: crosshair; touch-action: none; }
+.xl-point-box {
+  /* Drawn on the work, which looks the same in the dark. White and blue show up on any colour, like the line. */
+  border: 1.5px solid #0b62c4; border-radius: var(--xl-r1); background: #0b62c412; outline: 1px solid #fff; outline-offset: -2.5px;
+  transition: translate .16s var(--xl-ease), width .16s var(--xl-ease), height .16s var(--xl-ease); animation: xl-menu-in .12s ease-out;
+}
+.xl-point-box.is-drawn { transition: none; }
+.xl-point-name {
+  padding: 2px 8px; border-radius: var(--xl-r1); background: var(--xl-ink); color: var(--xl-bg); font-size: 13px; line-height: 20px; white-space: nowrap;
+  transition: translate .16s var(--xl-ease); animation: xl-menu-in .12s ease-out;
+}
+.xl-point-bubble {
+  z-index: 2; width: min(300px, 100% - 24px); padding: 8px; pointer-events: auto;
+  border: 1px solid var(--xl-line); border-radius: var(--xl-r3); background: var(--xl-popover); box-shadow: var(--xl-shadow);
+}
+.xl-point-bubble > * { animation: xl-menu-in .16s ease-out; }
+.xl-point-head { display: flex; align-items: center; min-height: 24px; padding-left: 8px; font-size: 13px; color: var(--xl-quiet); }
+.xl-point-head > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--xl-ink); }
+.xl-chat .xl-point-head > button:not(.xl-tool) { gap: 0; color: var(--xl-quiet); white-space: nowrap; border-radius: var(--xl-r1); }
+.xl-chat .xl-point-head > button:not(.xl-tool):hover { color: var(--xl-ink); }
+.xl-chat .xl-point-head > button[aria-current=true] { color: var(--xl-ink); }
+.xl-point-head > button + button:not(.xl-tool)::before, .xl-point-where > i::after { content: "›"; padding: 0 4px; color: var(--xl-off); }
+.xl-chat .xl-point-head > .xl-tool { width: 24px; height: 24px; margin-left: auto; border-radius: var(--xl-r1); }
+.xl-point-bubble textarea {
+  display: block; width: 100%; padding: 4px 8px; min-height: 32px; max-height: 104px; field-sizing: content; resize: none; border: 0; outline: 0;
+  font: inherit; font-size: 15px; line-height: 24px; color: var(--xl-ink); background: transparent; caret-color: var(--xl-ink); overflow-wrap: anywhere;
+}
+.xl-point-bubble textarea::placeholder { color: var(--xl-quiet); opacity: 1; }
+.xl-point-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; }
+.xl-point-mark {
+  z-index: 1; min-width: 22px; height: 22px; padding: 0; gap: 2px; pointer-events: auto; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  animation: xl-point-pop .22s var(--xl-ease);
+}
+.xl-chat .xl-point > button.xl-point-mark.xl-point-mark {
+  color: var(--xl-bg); background: var(--xl-ink); border: 2px solid var(--xl-bg); border-radius: 99px; box-sizing: content-box; box-shadow: var(--xl-shadow); opacity: 1;
+}
+.xl-point-mark > .xl-spinner { border: 2px solid color-mix(in srgb, var(--xl-bg) 30%, transparent); border-top-color: var(--xl-bg); }
+.xl-chat .xl-point > button.xl-point-mark.has-undo { padding: 0 8px 0 4px; }
+.xl-chat .xl-point-mark > svg { width: 14px; height: 14px; stroke-width: 2.25px; animation: xl-point-pop .26s var(--xl-ease); }
+.xl-point > .xl-linger { inset: 0; }
+.xl-point-dock {
+  position: absolute; bottom: 16px; left: 50%; translate: -50% 0; display: flex; align-items: center; gap: 4px; min-height: 40px; padding: 0 16px;
+  white-space: nowrap; font-size: 13px; pointer-events: none; color: var(--xl-ink);
+  background: var(--xl-popover); border: 1px solid var(--xl-line); border-radius: var(--xl-r3); box-shadow: var(--xl-shadow);
+  transition: opacity .2s, translate .2s var(--xl-ease);
+}
+.xl-point-dock:has(button) { padding: 4px 4px 4px 16px; pointer-events: auto; }
+.is-leaving > .xl-point-dock { opacity: 0; translate: -50% 8px; }
+@starting-style { .xl-point-dock { opacity: 0; translate: -50% 8px; } }
+/* A finger never hovers, so nothing would send the hint away. */
+@media (hover: none) { .xl-point-dock:not(:has(button)) { animation: xl-point-hint 4s forwards; } }
+.xl-point-dock > span { margin-right: 4px; }
+.xl-chat .xl-point-dock > button { height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--xl-r2); }
+/* In the chat. */
+.xl-pointed { display: grid; gap: 6px; white-space: normal; }
+.xl-pointed p { margin: 0; white-space: pre-wrap; }
+.xl-point-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-right: 8px; padding: 0 8px 0 6px; vertical-align: top;
+  border-radius: var(--xl-r1); background: var(--xl-bg); font-size: 13px; line-height: 24px; white-space: nowrap; cursor: default;
+}
+.xl-chat .xl-point-chip > svg { width: 14px; height: 14px; color: var(--xl-dim); }
+.xl-point-where > i { font-style: normal; color: var(--xl-quiet); }
+@keyframes xl-point-hint { 92% { opacity: 1; } to { opacity: 0; visibility: hidden; } }
+@keyframes xl-point-pop { from { scale: .4; opacity: 0; } 60% { scale: 1.08; } }
+@media (pointer: coarse) { .xl-point-bubble textarea { font-size: 16px; } }
+@container xl-files (max-width: 599px) { .xl-chat .xlf-bar button.xl-point-toggle { padding-inline: 6px; } }
+@media (prefers-reduced-motion: reduce) { .xl-point * { animation: none !important; transition: none !important; } .xl-point-mark > .xl-spinner { animation: xl-spin 1.6s linear infinite !important; } }

@@ -99,7 +99,7 @@ test('发消息的每条路都带着引用，选着字的时候页面不自己�
     assert.ok(page.includes(call), '这里要发拼好引用的话：' + call);
   assert.equal(page.match(/bottom\.current && !picking\(/g)?.length, 2, '选着字的时候，两处跟着往下滚的地方都要停住');
   assert.match(page, /<Said text=\{m\.text\}\/>/, '气泡里不能露出 >');
-  assert.match(composer, /splitQuote\(item\.text\)\.draft\}<\/span>/, '排队那一行不能露出 >');
+  assert.match(composer, /wordsOf = \(text: string\) => splitQuote\(plainPoints\(text\)\)\.draft;[^]*\{wordsOf\(item\.text\)\}<\/span>/, '排队那一行不能露出 >，也不能露出指着的位置');
   assert.match(composer, /<Morph on=\{asked\?\.approvalId \|\| quote\}>/, '引用块进出时，输入框要顺着长高、收回');
   assert.match(styles, /\.xl-form \{ align-content: unsafe end; \}/, '少了 unsafe，引用块进来时写字的那一行会先掉下去再回来');
   assert.match(styles, /\.xl-quoting > \.xl-quote > blockquote \{ -webkit-line-clamp: 2; \}/, '输入框上面最多两行');

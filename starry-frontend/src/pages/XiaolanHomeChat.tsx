@@ -19,12 +19,14 @@ import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
 import { blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { plainPoints } from '../lib/xiaolanPoint';
 import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
 import { openState, type News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
+import '../styles/xiaolan-point.css';
 import '../styles/xiaolan-quote.css';
 import '../styles/xiaolan-versions.css';
 
@@ -382,7 +384,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     field.current?.focus({ preventScroll: true });
   }
   function reuseQuestion(question: Message, retry: boolean, plan: boolean) {
-    const { draft: text, quote } = join(...saidIn(question).map(said => ({ ...blank, ...splitQuote(said) })));
+    // Sent once more as it was. In the composer only the words can be read.
+    const { draft: text, quote } = join(...saidIn(question).map(said => ({ ...blank, ...splitQuote(retry ? said : plainPoints(said)) })));
     if (text.length > roomFor(quote)) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
     const uploads = question.media.map(reuse);
     if (retry) {
@@ -394,6 +397,19 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       update({ draft: text, quote, uploads, plan: draft.plan || plan });
       focus();
     }
+  }
+  /** Said right at the work. What is in the composer stays there. */
+  async function sayThere(text: string) {
+    if (busy) {
+      let accepted = false;
+      await api.queue(text, () => { accepted = true; });
+      return accepted;
+    }
+    const id = send(text, [], draft.plan);
+    if (!id) return false;
+    update({ sent: { ...blank, id, draft: plainPoints(text), plan: draft.plan } });
+    jump();
+    return true;
   }
   function implement() {
     const id = !disabled && send('请实施上面的计划，完成后交付结果。', [], false);
@@ -488,7 +504,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                   {m.text && <Said text={m.text}/>}
                   {m.additions?.map(extra => <Said key={extra.id} text={extra.text} addition/>)}
                   <div className="xl-user-actions">
-                    {m.text && <CopyButton value={saidIn(m).join('\n')} label="复制消息"/>}
+                    {m.text && <CopyButton value={saidIn(m).map(plainPoints).join('\n')} label="复制消息"/>}
                     <button type="button" className="xl-action" disabled={blocked || reading} data-xl-tip="放入输入框修改" aria-label="重用消息"
                       onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit"/></button>
                   </div>
@@ -551,7 +567,9 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       messages={piece && (page || chat.pending === 'unknown') ? [{ id: piece.work.chat, role: 'assistant', text: '', media: piece.work.versions }] : messages}
       home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
-      restore={blocked || busy ? undefined : restore}/>}</Linger>
+      restore={blocked || busy ? undefined : restore}
+      talk={page ? undefined : { ready: !blocked && !reading && !stopping && !steering, idle: !busy && !chat.queue?.length, status: pendingAction || '小蓝正在改', say: sayThere,
+        undo: to => { void api.restore(to.name).then(item => { if (item) setInspector(item); }); } }}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
       {(!page || work) && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}

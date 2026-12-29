@@ -1,6 +1,8 @@
 import { Component, createRef, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../assets/icons';
 import { besideQuote, clipQuote, overlap, splitQuote, wasClipped, type Box } from '../lib/xiaolanQuote';
+import { readPoints } from '../lib/xiaolanPoint';
+import { Pointed } from './XiaolanPoint';
 import { ChatIcon } from './XiaolanReply';
 
 type Ends = [Node | null, number, Node | null, number];
@@ -199,6 +201,8 @@ function Passage({ text }: { text: string }) {
 
 /** What the student said. If it is about something, that stands above it the way it was picked. */
 export function Said({ text, addition }: { text: string; addition?: boolean }) {
+  const pointed = readPoints(text);
+  if (pointed) return <Pointed {...pointed}/>;
   const { quote, draft } = splitQuote(text), look = 'xl-plain' + (addition ? ' xl-addition' : '');
   return quote ? <div className={look}><Passage text={quote}/>{draft && <p>{draft}</p>}</div> : <p className={look}>{text}</p>;
 }
