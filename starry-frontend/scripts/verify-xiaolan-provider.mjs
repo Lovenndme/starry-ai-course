@@ -130,7 +130,8 @@ const server = createServer(async (req, res) => {
 
 class LoopbackClient extends CodexClient {
   async connect() {
-    const launch = await launchOptions(this.options);
+    // One process serves every permission here, so it needs the PATH of a sandboxed one.
+    const launch = await launchOptions({ ...this.options, permission: 'ask' });
     const deepseek = this.options.mode === 'deepseek';
     const base = 'model_providers.' + (deepseek ? 'starry_deepseek' : 'starry_openai') + '.base_url=';
     const i = launch.args.findIndex(a => a.startsWith(base));
