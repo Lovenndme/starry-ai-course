@@ -70,8 +70,9 @@ async function fixture(t) {
   await put(path.join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: {
     ink: { command: 'node', args: ['ink.mjs'] }, unsafe: { command: 'node', env: { KEY: 'must-not-copy' } },
   } }));
-  let changes = 0;
+  let changes = 0, swaps = 0;
   const sharing = new DesktopSharing(cfg, () => { changes++; });
+  const forGpt = new DesktopSharing(cfg, () => { swaps++; }, 'openai');
   const view = async () => (await sharing.catalog()).view;
   const save = async ({ deepseek }) => sharing.save(moves(await view(), deepseek));
   const f = { base, cfg, source, dir, gpt, ds, plugin, config, sharing, view, save, changes: () => changes,
@@ -81,7 +82,13 @@ async function fixture(t) {
     install: (name, content = name, file = 'SKILL.md') => put(path.join(source, 'skills', name, file), content),
     uninstall: name => rm(path.join(source, 'skills', name), { recursive: true }),
     shared: async () => (await readdir(path.join(ds, skills))).filter(name => name !== marker).sort(),
-    leftovers: async () => (await readdir(dir)).filter(name => name.startsWith('.sharing-')) };
+    leftovers: async () => (await readdir(dir)).filter(name => name.startsWith('.sharing-')),
+    /** GPT 的名单。写成字，就原样写进去 */
+    allow: ids => put(path.join(dir, 'gpt-extensions.json'), typeof ids === 'string' ? ids : JSON.stringify(ids)),
+    follow: () => forGpt.tidy(), swaps: () => swaps,
+    /** GPT 那份里有哪些技能、哪些插件 */
+    given: () => Promise.all([skills, market].map(async at =>
+      (await readdir(path.join(gpt, at)).catch(() => [])).filter(name => !name.startsWith('.')).sort())) };
   t.after(async () => {
     await f.stop?.();
     await rm(base, { recursive: true, force: true, maxRetries: 4 });
@@ -581,26 +588,161 @@ test('Windows 上刚写完的文件会被系统占用一小会儿：等一等再
   assert.deepEqual((await turnOff('skill:sky')).selected, { deepseek: ['plugin:print@demo'] });
 });
 
+// ---- GPT 那一份：只有名单里的 ----
+
+const listed = ['skill:sky', 'plugin:print@demo'];
+const stamps = home => Promise.all([skills, market].map(async at => (await stat(path.join(home, at, marker), { bigint: true })).mtimeNs));
+
+test('没有名单，GPT 起进程的参数和目录一点不变，什么都不写', async t => {
+  const { cfg, dir, gpt, follow, swaps } = await fixture(t);
+  await follow();
+  assert.deepEqual([await readdir(dir), swaps()], [['work'], 0]);
+  for (const plan of [false, true]) {
+    const start = sharingFlags => launchOptions({ ...cfg, syncAuth: false, plan, sharingFlags });
+    assert.deepEqual(await start(sharingFlags), await start());
+  }
+  assert.deepEqual(await readdir(gpt), []);
+});
+
+test('给 GPT 的只有名单里的，别的一个也不抄；它原来的文件、DeepSeek 那一份都不动', async t => {
+  const { sharing, view, gpt, ds, config, install, allow, follow, given, shared, swaps, changes } = await fixture(t);
+  const own = ['auth.json', 'skills/.system/imagegen/SKILL.md', 'plugins/cache/openai-curated-remote/print/2.0.0/.codex-plugin/plugin.json'];
+  for (const file of own) await put(path.join(gpt, file), file);
+  await install('other');
+  await sharing.tidy();
+  const before = await read(config), theirs = [await view(), await shared(), await stamps(ds), await sharingFlags(ds)];
+  // 桌面上停用的、没装的、带不过去的，写进名单也没有用，也不碍事
+  await allow([...listed, 'skill:private', 'skill:nowhere', 'plugin:nowhere@demo', 'mcp:headers']);
+  await follow();
+  assert.deepEqual([await given(), swaps()], [[['sky'], ['print']], 1]);
+  assert.deepEqual((await readdir(path.join(gpt, skill))).sort(), ['SKILL.md', 'assets']);
+  assert.equal(await read(path.join(gpt, market, 'print', '1.10.0', 'skills', 'draw', 'SKILL.md')), 'print');
+  assert.deepEqual(await sharingFlags(gpt), [letGo,
+    'marketplaces.starry-shared={source_type="local",source=' + JSON.stringify(path.join(gpt, market)) + '}',
+    'plugins.print@starry-shared.enabled=true']);
+  for (const file of own) assert.equal(await read(path.join(gpt, file)), file);
+  assert.equal(await read(config), before);
+  assert.deepEqual([await view(), await shared(), await stamps(ds), await sharingFlags(ds)], theirs);
+  assert.equal(changes(), 1, 'DeepSeek 的连接不用换');
+});
+
+test('GPT 平时带着这几项起进程。计划进程一项都不带，自己会扫到的技能也关上；标记坏了也照样起得来', async t => {
+  const { cfg, gpt, ds, sharing, allow, follow } = await fixture(t);
+  await allow(listed);
+  await Promise.all([follow(), sharing.tidy()]);
+  /** 比没有这一套时多了哪些参数。原来的一个不少 */
+  async function added(options) {
+    const start = async sharingFlags => (await launchOptions({ ...cfg, syncAuth: false, key: 'test', ...options, sharingFlags }))
+      .args.filter(arg => arg !== '-c');
+    const [given, plain] = [await start(sharingFlags), await start()];
+    assert.deepEqual(given.filter(arg => plain.includes(arg)), plain);
+    return given.filter(arg => !plain.includes(arg));
+  }
+  const plan = true, mode = 'deepseek', [mine, theirs] = [await sharingFlags(gpt), await sharingFlags(ds)].map(flags => flags.slice(1));
+  assert.deepEqual([await added(), mine.length], [mine, 2]);
+  assert.deepEqual(await added({ plan }), ['skills.config=[{path=' + JSON.stringify(path.join(gpt, skill, 'SKILL.md')) + ',enabled=false}]']);
+  assert.deepEqual([await added({ mode }), await added({ mode, plan })], [theirs, []], 'DeepSeek 照旧');
+  await writeFile(path.join(gpt, market, marker), '{}');
+  assert.deepEqual([await added(), await added({ plan })], [[], []]);
+});
+
+test('桌面更新、升级、卸载，名单增减，GPT 都跟上；没变就一个文件都不动', async t => {
+  const { gpt, plugin, install, uninstall, allow, follow, given, swaps } = await fixture(t);
+  await allow('\uFEFF' + JSON.stringify(listed));
+  await follow();
+  const stamp = await stamps(gpt);
+  await install('fresh');
+  await follow();
+  assert.deepEqual([await given(), await stamps(gpt), swaps()], [[['sky'], ['print']], stamp, 1], '新装的不在名单里，和 GPT 无关');
+
+  await install('sky', 'much better');
+  await put(path.join(plugin, '..', '1.11.0', '.codex-plugin', 'plugin.json'), JSON.stringify({ name: 'print', skills: './skills/' }));
+  await put(path.join(plugin, '..', '1.11.0', 'skills', 'draw', 'SKILL.md'), 'print 1.11');
+  await follow();
+  assert.equal(await read(path.join(gpt, skill, 'SKILL.md')), 'much better');
+  assert.deepEqual(await readdir(path.join(gpt, market, 'print')), ['1.11.0']);
+  await uninstall('sky');
+  await follow();
+  assert.deepEqual(await given(), [[], ['print']]);
+  await install('sky');
+  await allow(['skill:fresh', 'skill:sky']);
+  await follow();
+  assert.deepEqual([await given(), await sharingFlags(gpt)], [[['fresh', 'sky'], []], [letGo]]);
+  await rm(path.join(gpt, '..', 'gpt-extensions.json'));
+  await follow();
+  assert.deepEqual([await given(), await sharingFlags(gpt), await sharingFlags(gpt, true), swaps()], [[[], []], [letGo], [], 5]);
+});
+
+test('名单写坏了、桌面设置读不出来，GPT 那份什么都不删；修好以后照旧', async t => {
+  const { source, base, config, gpt, install, allow, follow, given, swaps } = await fixture(t);
+  await allow(listed);
+  await follow();
+  const good = await read(config), before = [await given(), await stamps(gpt), 1], away = path.join(base, 'away');
+  for (const [breakIt, mend] of [
+    ...['', 'skill:sky', '{"skill:sky":true}', '["skill:sky",]', '["skill:sky","../../auth.json"]', '[1]', 'null'].map(text => [() => allow(text), () => allow(listed)]),
+    [() => writeFile(config, 'invalid['), () => writeFile(config, good)],
+    [() => writeFile(config, ''), () => writeFile(config, good)],
+    [() => rename(source, away), () => rename(away, source)],
+  ]) {
+    await breakIt();
+    await follow();
+    assert.deepEqual([await given(), await stamps(gpt), swaps()], before, String(breakIt));
+    await mend();
+    await follow();
+    assert.deepEqual([await given(), await stamps(gpt), swaps()], before);
+  }
+  await install('sky', 'later');
+  await follow();
+  assert.equal(await read(path.join(gpt, skill, 'SKILL.md')), 'later');
+});
+
+test('两家同时在抄，谁也不清掉谁抄到一半的；各自上次没清干净的，各自清', { timeout: 20000 }, async t => {
+  const { dir, gpt, ds, sharing, install, allow, follow, given, shared, leftovers } = await fixture(t);
+  await allow(listed);
+  for (const temp of ['.sharing-old', '.gpt-sharing-old']) await put(path.join(dir, temp, 'x.txt'), 'x');
+  const real = disk.readFile, began = Promise.withResolvers(), over = Promise.withResolvers();
+  t.after(() => { over.resolve(); disk.readFile = real; syncBuiltinESMExports(); });
+  // GPT 那边抄到一半停住，这时 DeepSeek 从头到尾抄完一遍
+  disk.readFile = async (file, ...rest) => {
+    if (String(file).endsWith(path.join('sky', 'assets', 'note.txt'))) { began.resolve(); await over.promise; }
+    return real(file, ...rest);
+  };
+  syncBuiltinESMExports();
+  const following = follow();
+  await began.promise;
+  disk.readFile = real;
+  syncBuiltinESMExports();
+  await sharing.tidy();
+  assert.deepEqual([await shared(), await given(), await leftovers()], [['sky'], [[], []], []]);
+  over.resolve();
+  await following;
+  assert.deepEqual(await given(), [['sky'], ['print']]);
+  for (const home of [gpt, ds]) assert.equal(await read(path.join(home, skill, 'assets', 'note.txt')), 'public');
+  assert.deepEqual((await readdir(dir)).filter(name => name.startsWith('.')), []);
+});
+
 // ---- 真网关、真的连接管理、真文件，只有 Codex 进程是假的 ----
 
-async function gateway(t, options) {
+async function gateway(t, options, list) {
   const f = await fixture(t);
   Object.assign(f.cfg, options);
+  if (list) await f.allow(list);
   const clients = [], ended = new Set(), turns = [], opened = [], slow = new Map(), held = [], refusals = {};
   const hold = () => {
     const began = Promise.withResolvers(), over = Promise.withResolvers();
     held.push(over);
     return { began: began.promise, begin: began.resolve, over: over.promise, release: over.resolve };
   };
-  let sharing, cookie = '', sessionId;
-  const { catalog: look, arrange } = DesktopSharing.prototype, { close } = CodexClient.prototype;
-  t.mock.method(DesktopSharing.prototype, 'catalog', function () { sharing = this; return look.call(this); });
+  let cookie = '', sessionId;
+  const sharers = new Set();
+  const { queue, arrange } = DesktopSharing.prototype, { close } = CodexClient.prototype;
+  t.mock.method(DesktopSharing.prototype, 'queue', function (job) { sharers.add(this); return queue.call(this, job); });
   t.mock.method(CodexClient.prototype, 'close', function () { ended.add(this); return close.call(this); });
   t.mock.method(CodexClient.prototype, 'connect', async function () {
-    // 进程启动时看到哪些扩展，这辈子就是哪些
-    this.extensions = this.options.mode === 'deepseek' && await sharingFlags(f.ds);
-    this.epoch++;
     clients.push(this);
+    // 进程启动时看到哪些扩展，这辈子就是哪些
+    this.extensions = await sharingFlags(this.options.mode === 'deepseek' ? f.ds : f.gpt);
+    this.epoch++;
   });
   t.mock.method(CodexClient.prototype, 'rpc', async function (method, params) {
     if (method === 'thread/start' || method === 'thread/resume' || method === 'thread/archive') opened.push({ method, client: this });
@@ -628,12 +770,17 @@ async function gateway(t, options) {
   const server = createXiaolanServer(f.cfg, new HomeAgent(f.cfg));
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const idle = () => sharing?.last;
-  f.stop = async () => {
-    for (const { resolve } of held) resolve();
+  const idle = () => Promise.all([...sharers].map(sharing => sharing.last));
+  await idle();
+  assert.equal(clients.length, 0, '没有人打开小蓝，就不起进程');
+  const shut = () => {
     const closed = once(server, 'close');
     server.shutdown();
-    await Promise.all([closed, idle()]);
+    return closed;
+  };
+  f.stop = async () => {
+    for (const { resolve } of held) resolve();
+    await Promise.all([shut(), idle()]);
   };
   const post = async (route, body = {}, headers = { origin }) => {
     const res = await fetch('http://127.0.0.1:' + server.address().port + '/api/xiaolan/' + route, { method: 'POST',
@@ -657,18 +804,22 @@ async function gateway(t, options) {
   const catalog = async () => (await post('sharing', { sessionId })).json();
   const turn = (moved, headers) => post('sharing', { sessionId, moved }, headers);
   const save = async (deepseek, headers) => turn(moves(await catalog(), deepseek).moved, headers);
-  return Object.assign(f, { clients, ended, turns, opened, refusals, post, chat, catalog, turn, save, sessionId,
+  return Object.assign(f, { clients, ended, turns, opened, refusals, post, chat, catalog, turn, save, sessionId, idle, shut,
     native: () => clients.filter(client => client.options.mode === 'chatgpt'),
     /** 小蓝收到这句话就一直写，或者 Codex 一直停在这一步，直到放行 */
     slow(text) { const wait = hold(); slow.set(text, wait); return wait; },
-    /** 按住下一次更换，直到放行 */
-    holdChange() {
+    /** 按住这一家的下一次更换，直到放行 */
+    holdChange(home = 'codex-home') {
       const wait = hold();
+      let once = true;
       t.mock.method(DesktopSharing.prototype, 'arrange', async function (...args) {
-        wait.begin();
-        await wait.over;
+        if (once && this.home === home) {
+          once = false;
+          wait.begin();
+          await wait.over;
+        }
         return arrange.apply(this, args);
-      }, { times: 1 });
+      });
       return wait;
     } });
 }
@@ -870,4 +1021,86 @@ test('DeepSeek 的令牌失效说的是 DeepSeek，不会当成 ChatGPT 掉了�
   await ds.say('还在');
   assert.equal(g.clients.length, 2);
   assert.equal(g.ended.size, 0);
+});
+
+test('GPT 的那几项：网关一起来就有，没接 DeepSeek 也一样；重新打开小蓝时跟上桌面，答到一半的不换', { timeout: 20000 }, async t => {
+  const g = await gateway(t, { deepseek: null }, listed);
+  const sky = () => read(path.join(g.gpt, skill, 'SKILL.md'));
+  await g.idle();
+  assert.deepEqual([await g.given(), await sky(), g.native().length], [[['sky'], ['print']], 'sky', 1], '第一个进程就带着，不用再换');
+  const chat = await g.chat(), long = g.slow('慢慢写'), requestId = id();
+  await g.idle();
+  const answer = chat.say('慢慢写', requestId);
+  await long.began;
+  const { client } = g.turns.at(-1);
+  assert.deepEqual(client.extensions.slice(2), ['plugins.print@starry-shared.enabled=true']);
+
+  // 桌面更新了，又开了一段新对话：先不换，排着队的下一句也不会被当成换了账号
+  await g.install('sky', 'better');
+  await g.post('queue', { sessionId: chat.sessionId, id: id(), requestId, text: '排着队的' });
+  await g.chat();
+  await g.idle();
+  assert.deepEqual([await sky(), g.ended.has(client)], ['sky', false]);
+  long.release();
+  assert.deepEqual([(await answer).status, (await answer).note], ['completed', undefined]);
+  assert.deepEqual(g.turns.map(turn => [turn.text, turn.client === client]), [['慢慢写', true], ['排着队的', true]]);
+
+  await g.post('sessions', { sessionId: chat.sessionId });
+  await g.idle();
+  assert.deepEqual([await sky(), g.ended.has(client)], ['better', true]);
+  for (let i = 0; i < 400 && g.native().at(-1) === client; i++) await delay(5);
+  const next = g.native().at(-1);
+  await chat.say('接着说');
+  assert.equal(g.turns.at(-1).client, next, '新进程在开口之前就起好了');
+  assert.deepEqual(g.opened.at(-1), { method: 'thread/resume', client: next });
+});
+
+test('GPT 开口不翻桌面，正赶上在换才等它换完；打开小蓝和 DeepSeek 都不用等', { timeout: 20000 }, async t => {
+  const g = await gateway(t, {}, listed);
+  const gpt = await g.chat(), ds = await g.chat('deepseek');
+  await g.idle();
+  const looks = t.mock.method(DesktopSharing.prototype, 'tidy').mock;
+  await gpt.say('一');
+  assert.equal(looks.callCount(), 0);
+  const { client } = g.turns.at(-1);
+
+  await g.install('sky', 'better');
+  const change = g.holdChange('openai-codex-home');
+  assert.equal((await g.post('sessions', { sessionId: gpt.sessionId })).status, 200);
+  await change.began;
+  const answer = gpt.say('二');
+  assert.equal((await ds.say('DeepSeek 的')).status, 'completed');
+  await delay(50);
+  assert.deepEqual(g.turns.map(turn => turn.text), ['一', 'DeepSeek 的']);
+  change.release();
+  assert.equal((await answer).status, 'completed');
+  assert.notEqual(g.turns.at(-1).client, client);
+  assert.equal(await read(path.join(g.gpt, skill, 'SKILL.md')), 'better');
+
+  // 正在换的时候关掉小蓝：换完就完了，不再起新进程
+  await g.install('sky', 'best');
+  const last = g.holdChange('openai-codex-home'), { length } = g.clients;
+  await g.post('sessions', { sessionId: gpt.sessionId });
+  await last.began;
+  g.stop = null;
+  await g.shut();
+  last.release();
+  await g.idle();
+  await delay(50);
+  assert.deepEqual([g.clients.length, await read(path.join(g.gpt, skill, 'SKILL.md'))], [length, 'best']);
+});
+
+test('GPT 的名单写坏了、抄不成，都不耽误聊天，下次再来', async t => {
+  const g = await gateway(t, {}, 'skill:sky');
+  const gpt = await g.chat();
+  await g.idle();
+  assert.equal((await gpt.say('一')).status, 'completed');
+  await assert.rejects(readdir(g.gpt), { code: 'ENOENT' });
+  await g.allow(listed);
+  t.mock.method(DesktopSharing.prototype, 'arrange', async () => { throw Error('disk'); }, { times: 1 });
+  const open = async () => { await g.post('sessions', { sessionId: gpt.sessionId }); await g.idle(); };
+  await open();
+  assert.deepEqual([(await gpt.say('二')).status, await g.given()], ['completed', [[], []]]);
+  await open();
+  assert.deepEqual([(await gpt.say('三')).status, await g.given()], ['completed', [['sky'], ['print']]]);
 });

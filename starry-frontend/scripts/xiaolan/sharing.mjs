@@ -3,7 +3,7 @@ import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFi
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { isDeepStrictEqual } from 'node:util';
-import { credential, desktopExtensions, directory, readPlugin, readServer, readSkill, segment } from './desktop-extensions.mjs';
+import { credential, desktopExtensions, directory, readPlugin, readServer, readSkill, segment, text } from './desktop-extensions.mjs';
 import { Problem } from './storage.mjs';
 
 // These two subtrees belong exclusively to the local gateway. Never edit a
@@ -11,9 +11,13 @@ import { Problem } from './storage.mjs';
 const market = 'starry-shared';
 const marker = '.starry-selection.json';
 const managed = [['skills', market], ['plugins', 'cache', market]];
-// Only the DeepSeek profile gets copies. The GPT profile is a home of its own
-// too. It has the plugins of the ChatGPT account, not what is on this computer.
-const homes = { deepseek: 'codex-home' };
+// Each profile is a home of its own and gets copies of its own. DeepSeek has all
+// that was not switched off. GPT comes with the plugins of the ChatGPT account,
+// and has only what the owner of this computer put on a list.
+const profiles = {
+  deepseek: { home: 'codex-home', temp: '.sharing-', find: desktopExtensions },
+  openai: { home: 'openai-codex-home', temp: '.gpt-sharing-', find: listed },
+};
 const unsafe = () => new Problem(409, '共享目录不安全或已有其他文件，请检查小蓝的本地配置。');
 function contains(parent, child) {
   const rel = path.relative(parent, child);
@@ -21,6 +25,16 @@ function contains(parent, child) {
 }
 const overlap = (a, b) => contains(a, b) || contains(b, a);
 const validId = id => typeof id === 'string' && /^(?:(?:skill|mcp):[\w-]{1,80}|plugin:[\w-]{1,80}@[\w-]{1,80})$/.test(id);
+
+// The list says what one person has installed, so it stays with their data. No
+// list is an empty one. A broken list says nothing, so nothing is touched.
+async function listed(source, roots, declared) {
+  const ids = JSON.parse(await text(path.join(roots[0], 'gpt-extensions.json')) ?? '[]');
+  if (!Array.isArray(ids) || !ids.every(validId)) throw unsafe();
+  if (!ids.length) return new Map();
+  const entries = await desktopExtensions(source, roots, declared);
+  return new Map([...entries].filter(([id]) => ids.includes(id)));
+}
 
 // Windows will not rename a folder while anything in it is open, and a virus
 // scan or the search index opens new files for a moment.
@@ -58,8 +72,14 @@ async function look(root, parts) {
 
 // Keep the same configuration on cold start, permissions changes, and native
 // thread resume. Only registry names and our private cache path reach argv.
-export async function sharingFlags(home) {
+export async function sharingFlags(home, plan = false) {
   const state = await owned(home, managed[1]);
+  if (plan) {
+    // Every process finds the skills in its home by itself. Close them one by one.
+    const skills = (state?.ids || []).filter(id => id.startsWith('skill:'))
+      .map(id => path.join(home, ...managed[0], id.slice('skill:'.length), 'SKILL.md'));
+    return skills.length ? ['skills.config=[' + skills.map(file => '{path=' + JSON.stringify(file) + ',enabled=false}') + ']'] : [];
+  }
   // A conversation moves to a new process when the extensions change, and only
   // one process may have it open. Let go of it as soon as we ask.
   const flags = ['thread_unload_delay_secs=0'];
@@ -177,7 +197,8 @@ const wanted = (entries, state, off) => [...new Set([...state?.ids || [], ...ent
   .filter(id => entries.has(id) && !entries.get(id).blocked && !off.includes(id));
 
 export class DesktopSharing {
-  constructor(config, changed = () => {}) {
+  constructor(config, changed = () => {}, profile = 'deepseek') {
+    Object.assign(this, profiles[profile]);
     this.config = config;
     this.changed = changed;
     this.last = Promise.resolve();
@@ -193,12 +214,12 @@ export class DesktopSharing {
   async catalog() {
     const { dir, sourceCodexHome, workspace } = this.config;
     // A swap does skills first. Reading in reverse always finds one of the two.
-    const plugins = await owned(dir, [homes.deepseek, ...managed[1]]);
-    const skills = await owned(dir, [homes.deepseek, ...managed[0]]);
+    const plugins = await owned(dir, [this.home, ...managed[1]]);
+    const skills = await owned(dir, [this.home, ...managed[0]]);
     const state = plugins ?? skills;
     const declared = [...state?.ids || [], ...state?.off || []].some(id => !id.startsWith('skill:'));
     let entries, warning;
-    try { entries = await desktopExtensions(sourceCodexHome, [dir, workspace], declared); }
+    try { entries = await this.find(sourceCodexHome, [dir, workspace], declared); }
     catch {
       // Switching off must remain possible after a missing or broken desktop config.
       entries = await this.copies(state?.ids || []);
@@ -218,7 +239,7 @@ export class DesktopSharing {
 
   // What was shared last time, as far as the copies themselves can tell.
   async copies(ids) {
-    const home = path.join(this.config.dir, homes.deepseek);
+    const home = path.join(this.config.dir, this.home);
     const local = await readFile(path.join(home, ...managed[1], 'starry-local-mcp', '1.0.0', '.mcp.json'), 'utf8')
       .then(JSON.parse).catch(() => ({}));
     const entries = await Promise.all(ids.map(async id => {
@@ -271,27 +292,27 @@ export class DesktopSharing {
     const root = await realpath(dir);
     const src = await realpath(sourceCodexHome).catch(() => path.resolve(sourceCodexHome));
     const work = await realpath(workspace).catch(() => path.resolve(workspace));
-    const home = path.join(root, homes.deepseek);
+    const home = path.join(root, this.home);
     if (overlap(src, root) || overlap(src, work) || overlap(work, home)) throw unsafe();
     // A turn that was still using an old copy may have kept it from going.
     for (const name of await readdir(root)) {
-      if (name.startsWith('.sharing-')) await rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
+      if (name.startsWith(this.temp)) await rm(path.join(root, name), { recursive: true, force: true }).catch(() => {});
     }
-    const temp = await mkdtemp(path.join(root, '.sharing-'));
+    const temp = await mkdtemp(path.join(root, this.temp));
     const changes = [];
     let cleanup = true;
     try {
       const fresh = await stage(temp, items, off, prints);
       for (const [index, parts] of managed.entries()) {
-        const before = await owned(root, [homes.deepseek, ...parts]);
+        const before = await owned(root, [this.home, ...parts]);
         const next = path.join(temp, String(index));
         const dest = path.join(home, ...parts);
         await mkdir(path.dirname(dest), { recursive: true, mode: 0o700 });
-        if (!await directory(root, homes.deepseek, ...parts.slice(0, -1))) throw unsafe();
+        if (!await directory(root, this.home, ...parts.slice(0, -1))) throw unsafe();
         changes.push({ dest, backup: next + '-old', next, before });
       }
       if (whole && isDeepStrictEqual(copied(state), copied(fresh))) {
-        // DeepSeek gets the same as before. Only what we remember changed.
+        // The model gets the same as before. Only what we remember changed.
         for (const { next, dest } of changes) await move(path.join(next, marker), path.join(dest, marker));
         return fresh.failed;
       }

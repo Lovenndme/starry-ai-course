@@ -26,7 +26,7 @@ export async function directory(root, ...parts) {
   return folder;
 }
 
-async function text(name, max = 2 * 1024 * 1024) {
+export async function text(name, max = 2 * 1024 * 1024) {
   const info = await lstat(name).catch(e => { if (e.code !== 'ENOENT') throw e; });
   if (!info) return;
   if (!info.isFile() || info.nlink !== 1 || info.size > max) throw new Problem(400, '请检查 Codex 扩展文件的类型和大小。');

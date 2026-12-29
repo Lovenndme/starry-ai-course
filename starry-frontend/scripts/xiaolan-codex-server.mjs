@@ -294,6 +294,8 @@ async function execute(active, agent, chats, pending, sharing) {
     // Whatever was switched, installed or updated until now already counts.
     // Should that fail, the copies are still the ones from before.
     if (!active.plan && sharing && chat.profile?.provider === 'deepseek') await sharing.tidy().catch(() => {});
+    // GPT never looks at the desktop here. It only lets a change finish first.
+    if (chat.profile?.provider !== 'deepseek') await active.forGpt?.last;
     controller.signal.throwIfAborted();
     const live = active.live = collect && liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
     await agent.run({
@@ -401,6 +403,8 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   const chats = new Chats(config.dir);
   const sharing = config.mode === 'chatgpt' && !config.secret && config.deepseek && config.sharingFlags &&
     new DesktopSharing(config, () => agent.retire?.('deepseek'));
+  const forGpt = config.mode === 'chatgpt' && !config.secret && config.sharingFlags &&
+    new DesktopSharing(config, () => agent.retire?.('openai'), 'openai');
   const pending = new Map();
   const preparing = new Set();
   const starts = new Map();
@@ -503,6 +507,12 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     }
     return models.length ? models : [defaultProfile];
   };
+  // GPT follows the desktop when Xiaolan opens, so no message has to wait. An
+  // answer and the messages queued behind it keep the process they started with.
+  function follow(permission) {
+    if (!forGpt || pending.size) return;
+    forGpt.tidy().then(() => permission && !closing && agent.ready?.(permission)).catch(() => {});
+  }
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -572,6 +582,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         }
         if (!active) await hydrate(chat);
         chats.read(chat);
+        follow(selected);
         return json(res, 200, { ...snapshot(active?.chat || chat, active), profile: chat.profile || defaultProfile,
           models, history: withWaiting(chats.list(owner)), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek),
           ...(sharing && { sharing: true }) });
@@ -717,7 +728,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         if (!chat.messages.length) chat.title = openingTitle(text, files);
         if (next) chat.queue.shift();
         chat.profile = profile;
-        const run = { chat, cwd, shared: config.sharedWorkspace, listeners: new Set(),
+        const run = { chat, cwd, shared: config.sharedWorkspace, forGpt, listeners: new Set(),
           ...appendTurn(chat, requestId, text, files, next ? next.plan : body.plan === true) };
         if (draftFrom) chat.messages.at(-1).draftFrom = draftFrom;
         try {
@@ -734,6 +745,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     }
   });
   server.requestTimeout = 30000;
+  server.once('listening', () => follow());
   server.on('close', () => {
     closing = true;
     for (const timer of cleanups) clearTimeout(timer);

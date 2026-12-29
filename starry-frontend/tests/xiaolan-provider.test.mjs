@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { configuration } from '../scripts/xiaolan-codex-server.mjs';
@@ -55,6 +55,22 @@ test('本机 ChatGPT provider 使用独立 CODEX_HOME，登录凭据来源仍是
   assert.match(opts.args.join(' '), /--forced-login-method chatgpt/);
   assert.match(opts.args.join(' '), /features\.default_mode_request_user_input=true/);
   assert.ok(opts.args.includes('tools.update_plan.enabled=true'));
+});
+
+test('两个 GPT 进程一起启动，谁也不会把刚抄好的登录文件弄丢；桌面退出登录时才跟着没有', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'xl-provider-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const desktop = path.join(dir, 'desktop'), home = path.join(dir, 'openai-codex-home');
+  const start = plan => launchOptions({ dir, mode: 'chatgpt', sourceCodexHome: desktop, plan });
+  await mkdir(desktop);
+  for (let i = 0; i < 20; i++) {
+    await writeFile(path.join(desktop, 'auth.json'), 'login ' + i);
+    await Promise.all([start(false), start(true)]);
+    assert.equal(await readFile(path.join(home, 'auth.json'), 'utf8'), 'login ' + i);
+  }
+  await rm(path.join(desktop, 'auth.json'));
+  await Promise.all([start(false), start(true)]);
+  assert.deepEqual(await readdir(home), []);
 });
 
 test('桌面登录仅继承 CA 路径，命令子进程和独立 provider 不继承', async t => {
