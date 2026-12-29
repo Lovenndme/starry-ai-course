@@ -112,6 +112,7 @@ export function pickParts(stoppable) {
     over({ n, x, y, path, run }) { if (!run) stop(true); show(n, path ? find(path) : near(x, y)); },
     go() { light(); stop(false); },
     area({ n, rect: { x, y, w, h } }) {
+      stop(true);
       light();
       const all = [...document.body.querySelectorAll('*')].filter(el => {
         const r = el.getBoundingClientRect();

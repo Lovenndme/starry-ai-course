@@ -3,11 +3,22 @@ import { pickParts } from './point.mjs';
 
 // Makes the time in a page stop and go. `settle` is for a page that is to stand still as a picture.
 function stoppable(settle) {
-  const { requestAnimationFrame: frame, setTimeout: later, setInterval: every } = window;
-  const clock = performance.now.bind(performance), date = Date.now;
-  let held = false, since = 0, lost = 0, waiting = [], stopped = [];
-  window.requestAnimationFrame = fn => frame(time => held ? waiting.push(() => window.requestAnimationFrame(fn)) : fn(time - lost));
-  window.setTimeout = (fn, ms, ...rest) => later(() => held ? waiting.push(() => fn(...rest)) : fn(...rest), ms);
+  const { requestAnimationFrame: frame, setTimeout: later, clearTimeout: cancel, setInterval: every } = window;
+  const clock = performance.now.bind(performance), date = Date.now, timers = new Map();
+  const waiting = [];
+  let held = false, since = 0, lost = 0, stopped = [];
+  window.requestAnimationFrame = fn => frame(time => held ? waiting.push(fn) : fn(time - lost));
+  // While it is held a timer keeps what is left of its time. Otherwise a story told by the clock would leap to its end.
+  const run = timer => later(() => { timers.delete(timer.id); timer.fn(); }, timer.due - performance.now());
+  window.setTimeout = (fn, ms, ...rest) => {
+    const timer = { fn: () => fn(...rest), due: performance.now() + (+ms || 0) };
+    // The page knows it by its first number.
+    timer.id = timer.now = run(timer);
+    if (held) cancel(timer.now);
+    timers.set(timer.id, timer);
+    return timer.id;
+  };
+  window.clearTimeout = window.clearInterval = id => { cancel(timers.get(id)?.now ?? id); timers.delete(id); };
   window.setInterval = (fn, ms, ...rest) => every(() => held || fn(...rest), ms);
   // Its clock stops too. Otherwise a game would leap ahead by all the time it was held.
   const behind = () => lost + (held ? clock() - since : 0);
@@ -30,13 +41,13 @@ function stoppable(settle) {
         else if (!(item instanceof CSSAnimation)) stopped.push(item);
       }
       for (const item of stopped) item.pause();
+      for (const timer of timers.values()) cancel(timer.now);
       document.documentElement.append(still);
     } else {
       still.remove();
       for (const item of stopped) item.play()?.catch(() => {});
-      const go = waiting;
-      waiting = [];
-      for (const fn of go) fn();
+      for (const fn of waiting.splice(0)) window.requestAnimationFrame(fn);
+      for (const timer of timers.values()) timer.now = run(timer);
     }
   };
 }

@@ -58,13 +58,13 @@ export function readArea(raw: any, rect: Box, view: Box): Part {
 
 export type Said = { part: Pick<Part, 'levels' | 'where'>; note: string };
 export const lastOf = (part: Pick<Part, 'levels'>) => part.levels.at(-1)!;
-const line = ({ part, note }: Said) => '【' + part.levels.map(level => level.name).join(' › ') + '】' + note.replace(/\s*\n\s*/g, ' ').trim();
+const line = ({ part, note }: Said) => '【' + part.levels.map(level => level.name).join(' › ') + '】' + note.replace(/\s*[\n\u2028\u2029]\s*/g, ' ').trim();
 /** The message as it is sent. */
 export const writePoints = (file: Media, view: Box, said: Said[]) =>
   `在作品 ${file.relativePath || file.title} 的画面上，我指着 ${said.length} 处说：\n` + said.map((one, i) => i + 1 + '. ' + line(one)).join('\n') +
   `\n\n位置（画面 ${Math.round(view.w)}×${Math.round(view.h)}）：\n` + said.map(({ part }, i) => i + 1 + '. ' + part.where).join('\n');
-/** Whether this message says it. */
-export const says = (message: string | undefined, one: Said) => !!message?.includes('. ' + line(one) + '\n');
+/** Whether this message says it. Two parts without a name can be told the same, so the place counts as well. */
+export const says = (message: string | undefined, one: Said) => [line(one), one.part.where].every(text => (message + '\n').includes('. ' + text + '\n'));
 
 /** Takes such a message apart again. */
 export function readPoints(message: string) {

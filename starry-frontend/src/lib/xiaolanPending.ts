@@ -81,4 +81,9 @@ export function addSent(chat: Chat, id: string, text: string, uploads: Upload[],
   return { ...chat, activePlan: plan, messages: [...chat.messages, question,
     { id: id + ':reply', role: 'assistant', text: '', media: [], status: 'running', pending: true }] };
 }
+/** Whether the gateway has this message. Nothing as long as it is only shown here. */
+export const arrived = ({ messages }: Pick<Chat, 'messages'>, id: string) => {
+  const message = messages.find(m => m.id === id);
+  return message?.pending ? undefined : !!message;
+};
 export const dropSent = (chat: Chat): Chat => ({ ...chat, activePlan: undefined, messages: chat.messages.filter(m => !m.pending) });

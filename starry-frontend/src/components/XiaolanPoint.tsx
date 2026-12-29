@@ -14,6 +14,7 @@ type Now = { marks: Mark[]; /** Being written. */ open?: Mark };
 export interface Pointing {
   /** The version that is picked. One that was made the newest again shows the page of an older one. */
   file: Media;
+  /** Turned on by the student. */
   on: boolean;
   leave: () => void;
   /** Sends what was said. Answers whether it got through. */
@@ -89,13 +90,15 @@ function Bubble({ mark, layer, others, full, write, widen, keep, send, close }: 
 }
 
 /** Lies over the page of a work. It catches the pointer, asks the page what is there, and never passes on what is written. */
-export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, latest, follow, asked, undo, chat }: Pointing & {
+export function XiaolanPoint({ file, page, shown, ready, on: wanted, leave, say, idle, latest, follow, asked, undo, chat }: Pointing & {
   page: RefObject<HTMLIFrameElement | null>; /** The page on show, and whether that is the one of `file`. */ shown?: string; ready: boolean;
 }) {
   const [{ marks, open }, setNow] = useState<Now>({ marks: [] });
   // What is asked of the page is answered later, and then these must be the last ones.
   const now = useRef<Now>({ marks, open });
   const change = (patch: Partial<Now>) => { now.current = { ...now.current, ...patch }; setNow(now.current); };
+  // Only the newest can be pointed at. Another one just arrived, or an older one was picked to look at.
+  const newest = useRef(latest.name), arriving = file.name === newest.current, away = file.name !== latest.name && !arriving, on = wanted && !away;
   const [layer, setLayer] = useState<HTMLDivElement | null>(null);
   const [over, setOver] = useState<Part>();
   const [drawn, setDrawn] = useState<Box>();
@@ -115,6 +118,8 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   const tell = (data: object) => page.current?.contentWindow?.postMessage({ type: 'starry:point', ...data }, '*');
   const ask = (data: object, then: (part: unknown) => void, sure = false) => { question.current = { n: question.current.n + 1, then, sure }; tell({ ...data, n: question.current.n }); };
   const rid = (...states: Mark['state'][]) => now.current.marks.filter(mark => !states.includes(mark.state));
+  const isFull = () => now.current.marks.filter(mark => mark.state === 'held').length >= most;
+  const look = (at: Spot) => ask({ do: 'over', ...at }, part => setOver(readPart(part, view())));
 
   useEffect(() => {
     if (!layer) return;
@@ -152,7 +157,7 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   useEffect(() => { if (path) tell({ do: 'over', path }); }, [path, shown]);
   const quiet = !open;
   useEffect(() => { if (quiet) tell({ do: 'go' }); }, [quiet, on]);
-  useEffect(() => { question.current.sure = false; }, [shown]);
+  useEffect(() => { question.current.sure = false; setOver(undefined); }, [shown]);
   useEffect(() => { setTold(told => on && (told || !!over || !!open || !!marks.length)); }, [on, over, open, marks]);
   useEffect(() => {
     if (!on) { put(); rested(); setDrawn(undefined); start.current = undefined; return; }
@@ -168,14 +173,11 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   }, [on]);
 
   const waiting = marks.some(mark => mark.state === 'sent');
-  // The change shows up where it was asked for. But what is pointed at does not change under the words about it.
-  const newest = useRef(latest.name);
-  useEffect(() => {
-    if (!quiet || newest.current === latest.name) return;
-    const here = file.name === newest.current;
+  // The change shows up where it was asked for. What is marked goes along, and so does what is being written.
+  useLayoutEffect(() => {
     newest.current = latest.name;
-    if (here && waiting) follow();
-  }, [latest.name, quiet]);
+    if (arriving && (on || marks.length)) follow();
+  }, [latest.name]);
   useEffect(() => {
     if (!ready || file.live) return;
     const isDone = (mark: Mark) => mark.state === 'sent' && says(asked, mark);
@@ -196,10 +198,11 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   useEffect(() => {
     if (!waiting) return;
     setSame(false);
-    if (!idle) return;
+    // The answer may have brought another version, and its page is still on the way.
+    if (!idle || !ready || away) return;
     const timer = window.setTimeout(() => { change({ marks: rid('sent') }); setSame(true); }, 1200);
     return () => clearTimeout(timer);
-  }, [idle, waiting]);
+  }, [idle, waiting, ready, away]);
 
   const local = (e: { clientX: number; clientY: number }) => { const { left, top } = layer!.getBoundingClientRect(); return { x: e.clientX - left, y: e.clientY - top }; };
   const held = marks.filter(mark => mark.state === 'held'), lastDone = marks.filter(mark => mark.state === 'done').at(-1);
@@ -207,7 +210,7 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   /** Words that are written already are kept when something else is clicked. */
   function put() {
     const { open, marks } = now.current;
-    if (open) change({ open: undefined, marks: open.note.trim() && marks.filter(mark => mark.state === 'held').length < most ? [...marks, open] : marks });
+    if (open) change({ open: undefined, marks: open.note.trim() ? [...marks, open] : marks });
   }
   function pick(part: Part, at: Spot) {
     const { x, y, w, h } = part.rect;
@@ -222,6 +225,7 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
     const at = local(e), { w, h } = view();
     setDrawn(undefined);
     put();
+    if (isFull()) return;
     if (drawn && drawn.w > 8 && drawn.h > 8) return around(drawn, at);
     ask({ do: 'over', ...at }, raw => {
       const part = readPart(raw, view());
@@ -241,13 +245,12 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
   const lit = over || open?.part, named = over && !open && !unnamed(over) ? over : undefined;
   const status = same ? '小蓝回复了' : chat?.status;
   const dock = held.length && !open ? <>
-      <span>指了 {held.length} 处</span>
+      <span>指了 {held.length} 处{isFull() && '，先改这些'}</span>
       <button type="button" className="xl-action" onClick={() => change({ marks: rid('held') })}>清空</button>
       <button type="button" className="xl-primary" onClick={() => void send(held)}>一起改</button></>
     : chat && !open && (waiting || same) ? <><span>{status}</span><button type="button" className="xl-action" onClick={chat.show}>看对话</button></>
     : on && !told ? <span>想改哪里，就点哪里</span> : undefined;
-  // An older version was picked to look at. What was said is about the newest.
-  return <div className="xl-point" data-on={on || undefined} hidden={file.name !== latest.name && quiet && !waiting}>
+  return <div className="xl-point" data-on={on || undefined} hidden={away}>
     <div className="xl-point-layer" ref={setLayer} aria-hidden="true"
       onPointerMove={e => {
         const at = hand.current = local(e);
@@ -258,11 +261,18 @@ export function XiaolanPoint({ file, page, shown, ready, on, leave, say, idle, l
           if (drawn || Math.hypot(at.x - x, at.y - y) > 6) { setOver(undefined); setDrawn({ x: Math.min(x, at.x), y: Math.min(y, at.y), w: Math.abs(at.x - x), h: Math.abs(at.y - y) }); }
           return;
         }
-        if (open || question.current.sure || e.pointerType === 'touch' || (rest.current && Math.hypot(at.x - rest.current.x, at.y - rest.current.y) < 14)) return;
+        if (open || isFull() || question.current.sure || e.pointerType === 'touch' || (rest.current && Math.hypot(at.x - rest.current.x, at.y - rest.current.y) < 14)) return;
         rest.current = undefined;
-        ask({ do: 'over', ...at }, part => setOver(readPart(part, view())));
+        look(at);
       }}
-      onPointerDown={e => { if (e.button) return; e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId); start.current = local(e); }}
+      onPointerDown={e => {
+        if (e.button || isFull()) return;
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        start.current = local(e);
+        // A finger does not hover first. The page stands still from here on, or what is drawn around would move away.
+        if (e.pointerType === 'touch' && !open) look(start.current);
+      }}
       onPointerUp={drop} onPointerCancel={() => { start.current = undefined; setDrawn(undefined); }}
       onPointerLeave={() => { if (open || start.current || question.current.sure) return; rest.current = undefined; rested(); }}
       onWheel={e => { const line = e.deltaMode ? 16 : 1; tell({ do: 'scroll', ...local(e), dx: e.deltaX * line, dy: e.deltaY * line }); }}/>

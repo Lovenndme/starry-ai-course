@@ -18,7 +18,7 @@ import { mediaUrl, type HistoryItem, type Media, type Message, type Upload, type
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
-import { blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { arrived, blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { plainPoints } from '../lib/xiaolanPoint';
 import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
@@ -398,6 +398,14 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       focus();
     }
   }
+  /** What was said at the work, until the gateway has it or turns it down. */
+  const there = useRef<{ id: string; answer: (got: boolean) => void }>(undefined);
+  useLayoutEffect(() => {
+    const got = there.current && arrived(chat, there.current.id);
+    if (got === undefined) return;
+    there.current!.answer(got);
+    there.current = undefined;
+  }, [chat.messages]);
   /** Said right at the work. What is in the composer stays there. */
   async function sayThere(text: string) {
     if (busy) {
@@ -407,9 +415,9 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     }
     const id = send(text, [], draft.plan);
     if (!id) return false;
-    update({ sent: { ...blank, id, draft: plainPoints(text), plan: draft.plan } });
     jump();
-    return true;
+    // Until the gateway has it, the words are kept there and not in the composer, where they would lose their place.
+    return new Promise<boolean>(answer => { there.current = { id, answer }; });
   }
   function implement() {
     const id = !disabled && send('请实施上面的计划，完成后交付结果。', [], false);
@@ -568,7 +576,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
       restore={blocked || busy ? undefined : restore}
-      talk={page ? undefined : { ready: !blocked && !reading && !stopping && !steering, idle: !busy && !chat.queue?.length, status: pendingAction || '小蓝正在改', say: sayThere,
+      talk={page ? undefined : { ready: !blocked && !reading && !stopping && !steering, idle: !disabled, status: pendingAction || '小蓝正在改', say: sayThere,
         undo: to => { void api.restore(to.name).then(item => { if (item) setInspector(item); }); } }}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>

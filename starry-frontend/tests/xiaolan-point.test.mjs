@@ -25,6 +25,9 @@ test('指着说的话写进消息，模型找得到地方，学生只看到自�
   assert.equal(plainPoints(message), '【小橘猫 › 帽子】改成金色 亮一点\n【标题】写成【到家】1. 好吗');
   assert.deepEqual(said.map(one => says(message, one)), [true, true]);
   assert.deepEqual([says(message, { part, note: '改成金色' }), says(undefined, said[0])], [false, false], '另一句话引出的版本，不能算这一句改好了');
+  const star = left => readPart({ ...hat, levels: [{ name: '', path: 'circle:nth-child(' + left + ')' }], rect: { ...hat.rect, x: left } }, view), bigger = [90, 180].map(left => ({ part: star(left), note: '大一点' }));
+  assert.deepEqual(bigger.map(one => says(writePoints(file, view, [bigger[0]]), one)), [true, false], '两颗没名字的星星说了同一句话，改好的只是第一颗');
+  assert.deepEqual(readPoints(writePoints(file, view, [{ part, note: '改成金色\u2028亮一点' }]))?.points[0].note, '改成金色 亮一点', '从别处粘贴来的换行');
   for (const other of ['在作品里我指着 2 处说：好', '> 引用\n\n改成金色', '']) assert.deepEqual([readPoints(other), plainPoints(other)], [undefined, other]);
 });
 
@@ -62,6 +65,7 @@ class El {
   closest(selector) { for (let n = this; n; n = n.parentElement) if (n.matches(selector)) return n; return null; }
   get children() { return this.kids; }
   querySelector() { return null; }
+  querySelectorAll() { return this.kids.flatMap(kid => [kid, ...kid.querySelectorAll()]); }
   get textContent() { return this.getAttribute('文字') || this.kids.map(kid => kid.textContent).join(''); }
 }
 function studio() {
@@ -71,9 +75,11 @@ function studio() {
   const svg = new El('svg', [0, 0, 900, 600], {}, [new El('g', [0, 0, 900, 600], { 'data-name': '星空' }, [sky, star]), cat, new El('g', [600, 380, 60, 50], { id: 'lotus' }, [leaf, bud])]);
   const bold = new El('b', [210, 510, 30, 20], { 文字: '跳' }), button = new El('button', [200, 500, 120, 40], {}, [bold]), canvas = new El('canvas', [500, 0, 300, 400]);
   const body = new El('body', [0, 0, 900, 600], {}, [svg, button, canvas]), html = new El('html', [0, 0, 900, 600], {}, [body]);
-  let under = [], queue = [], now = 0;
+  let under = [], queue = [], now = 0, serial = 0;
+  const timers = new Map();
   const heard = [], sent = [], page = { parent: { postMessage: data => sent.push(JSON.parse(JSON.stringify(data))) }, innerWidth: 900, innerHeight: 600, navigator: { vendor: '' }, scrollTo() {}, scrollX: 0, scrollY: 0,
-    addEventListener: (name, fn) => { if (name === 'message') heard.push(fn); }, performance: { now: () => now }, setTimeout() {}, setInterval() {}, CSSAnimation: class {}, CSS: { escape: text => text },
+    addEventListener: (name, fn) => { if (name === 'message') heard.push(fn); }, performance: { now: () => now }, setInterval() {}, CSSAnimation: class {}, CSS: { escape: text => text },
+    setTimeout: (fn, ms) => { timers.set(++serial, { fn, at: now + ms }); return serial; }, clearTimeout: id => timers.delete(id),
     requestAnimationFrame: fn => queue.push(fn), getComputedStyle: el => ({ display: el.localName === 'b' ? 'inline' : 'block', filter: 'none', borderTopLeftRadius: '0px' }),
     document: { createElement: () => ({ remove() {} }), body, documentElement: Object.assign(html, { append() {} }), getAnimations: () => [], elementsFromPoint: () => under,
       querySelectorAll: selector => Array(+['[data-name="小橘猫"]', '[data-name="帽子"]', '[data-name="星空"]', '#lotus'].includes(selector)) } };
@@ -81,7 +87,8 @@ function studio() {
   vm.runInNewContext(/<script>([^]*)<\/script>/.exec(pointPage(''))[1], page);
   const say = (data, source = page.parent) => { for (const fn of heard) fn({ data, source, stopImmediatePropagation() {} }); };
   return { page, sent, say, eye, band, star, sky, bud, leaf, bold, canvas, svg, body, html,
-    wait(ms) { for (const end = now + ms; now < end;) { now += 16; const due = queue; queue = []; for (const fn of due) fn(now); } },
+    wait(ms) { for (const end = now + ms; now < end;) { now += 16; const due = queue; queue = []; for (const fn of due) fn(now);
+      for (const [id, { fn, at }] of timers) if (at <= now) { timers.delete(id); fn(); } } },
     at(...els) { under = [...els, body, html]; sent.length = 0; say({ type: 'starry:point', do: 'over', n: 1, x: 1, y: 1 }); return sent.at(-1).part; } };
 }
 
@@ -115,4 +122,31 @@ test('平时什么也不做，指着的时候整页停住，松开从原处接�
   s.wait(160);
   assert.ok(times.length >= 29);
   assert.ok(times.every((time, i) => !i || time - times[i - 1] < 40), '停住的一分钟不算进作品的时间');
+});
+
+test('停住的时候计时也停，松开以后接着数剩下的', () => {
+  const s = studio(), told = [], go = () => s.say({ type: 'starry:point', do: 'go' });
+  for (const n of [1, 2, 3]) s.page.setTimeout((...rest) => told.push(rest.join('')), n * 1000, '第', n);
+  const dropped = s.page.setTimeout(() => told.push('取消了的'), 2500);
+  s.wait(496);
+  s.at(s.band);
+  s.page.setTimeout(() => told.push('停着的时候定的'), '3000');
+  s.wait(60000);
+  assert.deepEqual(told, []);
+  go();
+  s.wait(608);
+  assert.deepEqual(told, ['第1'], '按时间演的故事不会一下子跳到结尾');
+  s.page.clearTimeout(dropped);
+  s.wait(4000);
+  assert.deepEqual(told, ['第1', '第2', '第3', '停着的时候定的']);
+});
+
+test('框一片的时候整页也停住，说得出里面有谁', () => {
+  const s = studio();
+  let frames = 0;
+  s.page.requestAnimationFrame(function step() { frames++; s.page.requestAnimationFrame(step); });
+  s.say({ type: 'starry:point', do: 'area', n: 1, rect: { x: 370, y: 110, w: 170, h: 290 } });
+  assert.deepEqual(s.sent.at(-1).part.names, ['小橘猫']);
+  s.wait(1600);
+  assert.ok(frames <= 1, '触屏上手指不会先停在上面，框的时候才停');
 });

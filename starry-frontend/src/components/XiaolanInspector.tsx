@@ -306,7 +306,7 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
       {/* One for all versions, so the next takes the place of the last without a blank in between. */}
       <Viewer key={work + tab + refresh} file={firstOf(allVersions, file)} previous={tab === 'diff' ? previous : undefined}
         files={groups.flat().reverse()} tab={tab} select={select}
-        pointing={talk && latest && { file, on: pointed, leave: () => setPointing(false), say: talk.say, idle: talk.idle, latest, follow: () => show(latest), asked: messages[reply - 1]?.text,
+        pointing={talk && latest && { file, on: pointing && tab === 'preview', leave: () => setPointing(false), say: talk.say, idle: talk.idle, latest, follow: () => show(latest), asked: messages[reply - 1]?.text,
           undo: talk.idle && isLatest && !file.live && previous && !previous.draft ? () => talk.undo(previous) : undefined, chat: uncover && { status: talk.status, show: uncover } }}/>
       {latest && <OlderVersion versions={allVersions} file={file} latest={latest} show={item => { show(item); pane.current!.focus({ preventScroll: true }); }}
         restore={home ? null : restore && (async () => { const item = await restore(file); if (item) show(item); })}/>}
