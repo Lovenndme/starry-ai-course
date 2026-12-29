@@ -89,6 +89,15 @@ node scripts/lesson3-art/films.mjs <案例视频文件夹>  # 从资源包的 10
 - 第 3 课：三本样书的分段、默认剧本和字幕在 `src/data/animation/sample-films.json`，八部案例片子和招数在 `films.json`。`public/courseware/lesson3/` 下的 `pack-*.js`、`cutter-pack.js`、`films/`、`icons/`、`walk.*` 是 `scripts/lesson3-art/` 生成的，不要手改；`cutter-pack.LICENSE.txt` 要跟着素材包一起分发。
 - 8 本样书的字节数和 SHA-256 写在 `tests/picturebook-samples.test.mjs` 里，替换样书要同步更新。
 
+## 工作树
+
+为做某个功能新开的工作树，改动一合并进目标分支，当轮就删掉工作树和它的任务分支，不用再问，也不等推送。
+
+- 删之前核对两件事：`git -C <工作树> status --short` 没有输出；`git branch --merged <目标分支>` 里有这个任务分支。压缩合并或 cherry-pick 的查不到，用 `git cherry <目标分支> <任务分支>` 或比对 diff 确认内容都进去了。
+- 用 `git worktree remove <路径>` 和 `git branch -d <分支>`，不加 `--force`，不直接删文件夹。确认过内容已合入、只是提交号变了的，才用 `-D`。
+- 只删自己这次开的。核对不通过、还要返工，或者别的会话在用，就留着，并告诉用户留了哪个、为什么。
+- 能合并但还没合并的不删；合并本身照旧先问用户。
+
 ## 内容约束
 
 - 学生看得到的文案和报错只用儿童能懂的中文，不出现技术词、英文异常、内部路径或思考过程。
