@@ -1,0 +1,16 @@
+/* At the end of the line that tells the time of a long wait. It takes no height, so nothing makes way for it. */
+.xl-notify { position: relative; z-index: 1; height: 0; }
+.xl-notify > div {
+  position: absolute; right: 0; bottom: 11px; display: flex; align-items: center; padding-left: 40px;
+  color: var(--xl-dim); font-size: 13px; line-height: 16px; white-space: nowrap;
+  /* A line long enough to come here fades out in front of it. */
+  background: linear-gradient(90deg, transparent, var(--xl-bg) 40px);
+  opacity: 0; visibility: hidden; transition: opacity .24s, visibility .24s;
+}
+.xl-notify > [data-shown] { opacity: 1; visibility: visible; }
+/* With a title that changes, the line is the last row of the timeline. */
+.xl-run:has(> .xl-timeline:last-child) + .xl-notify > div { bottom: 13px; }
+.xl-notify span { display: flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 6px; }
+.xl-chat .xl-notify .xl-tool { width: 28px; height: 28px; border-radius: var(--xl-r1); }
+/* Words that only make sense together stay on one line. */
+.xl-whole { display: inline-block; }

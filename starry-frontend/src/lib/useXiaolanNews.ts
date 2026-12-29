@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ChatError, readNews } from './xiaolan';
+import { caller, inSight } from './xiaolanNotify';
 import { newsOf, type News } from './xiaolanTopics';
 
 const atWork = (item: News) => item.state !== 'done' && item.state !== 'unfinished';
@@ -16,20 +17,22 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /**
  * Follows the chats while their window is shut, the most pressing one first. Asks nothing of the gateway
- * before the student has used Xiaolan, and nothing more once no chat is at work.
+ * before the student has used Xiaolan, and nothing more once no chat is at work. An open window tells of its
+ * chats itself. Once nobody can see it, those besides the one `inside` are followed here too.
  */
-export function useXiaolanNews(open: boolean, inside?: News) {
+export function useXiaolanNews(open: boolean, away: boolean, inside?: News) {
   const [news, setNews] = useState<News[]>([]);
   const latest = useRef(inside);
   useLayoutEffect(() => { latest.current = inside; });
+  const follow = !open || away;
   useEffect(() => {
     // What is started in the window may outlive the page.
-    if (open) { remember(true); setNews([]); return; }
-    if (!remembered()) return;
+    if (open) { remember(true); setNews([]); }
+    if (!follow || !remembered()) return;
     const controller = new AbortController();
     const { signal } = controller;
     // Until the gateway answers, what the window knew when it was shut.
-    const left = latest.current && atWork(latest.current) ? latest.current : undefined;
+    const left = !open && latest.current && atWork(latest.current) ? latest.current : undefined;
     let known = left ? [left] : [];
     setNews(known);
     void (async () => {
@@ -41,9 +44,9 @@ export function useXiaolanNews(open: boolean, inside?: News) {
           // A message sent just before the window was shut may not have begun yet.
           if (early-- > 0 && !answer.chats.some(row => row.id === left!.id)) { await pause(500); continue; }
           early = 0;
-          known = newsOf(answer.chats);
+          known = newsOf(answer.chats).filter(item => !open || item.id !== latest.current?.id);
           setNews(known);
-          remember(known.length > 0);
+          if (!open) remember(known.length > 0);
           if (!known.some(atWork)) return;
           seen = answer.seen;
           delay = 1000;
@@ -57,8 +60,34 @@ export function useXiaolanNews(open: boolean, inside?: News) {
       }
     })();
     return () => controller.abort();
-  }, [open]);
+  }, [open, follow]);
   return news;
+}
+
+function watchSight(change: () => void) {
+  document.addEventListener('visibilitychange', change);
+  window.addEventListener('focus', change);
+  window.addEventListener('blur', change);
+  return () => {
+    document.removeEventListener('visibilitychange', change);
+    window.removeEventListener('focus', change);
+    window.removeEventListener('blur', change);
+  };
+}
+export const useAway = () => useSyncExternalStore(watchSight, () => !inSight());
+
+/** Has Windows or macOS call the student back when one of the chats needs a look. */
+export function useCalls(chats: News[], away: boolean, go: (id: string) => void) {
+  const latest = useRef(go);
+  useLayoutEffect(() => { latest.current = go; });
+  const [calls] = useState(() => caller(id => latest.current(id)));
+  useEffect(() => { calls.hear(chats); });
+  useEffect(() => { if (!away) calls.clear(); }, [calls, away]);
+  useEffect(() => {
+    // Nobody would answer a click on them any more.
+    window.addEventListener('pagehide', calls.clear);
+    return () => window.removeEventListener('pagehide', calls.clear);
+  }, [calls]);
 }
 
 const words = { answer: '小蓝在等你回答', approval: '小蓝在等你确认', running: '小蓝正在做', done: '做好了', unfinished: '没做完' };

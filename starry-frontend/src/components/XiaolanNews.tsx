@@ -1,7 +1,7 @@
 import { useEffect, useReducer, useState } from 'react';
 import { Icon } from '../assets/icons';
 import { isHtml, isPicture } from '../lib/xiaolanFiles';
-import type { News } from '../lib/xiaolanTopics';
+import { headline, type News } from '../lib/xiaolanTopics';
 import type { FileCover } from './XiaolanCover';
 
 /** The time until then, brought up to date every second. */
@@ -32,8 +32,6 @@ export function TimeRing({ until }: { until: number }) {
 
 /** The work a finished chat is known by. */
 export const workOf = ({ media }: News) => media.filter(isHtml).at(-1) || media.filter(isPicture).at(-1) || media.at(-1);
-export const headline = (item: News) => ({ answer: '小蓝在等你回答', approval: '小蓝在等你确认', running: '小蓝接着做，好了叫你',
-  done: item.media.length ? '做好了' : '小蓝回复了', unfinished: '没做完' })[item.state];
 
 /** How long a call stays beside the ball, which keeps the mark. A question stays until it is answered. */
 const stay: Partial<Record<News['state'], number>> = { running: 4000, done: 15000, unfinished: 15000 };

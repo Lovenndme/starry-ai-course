@@ -1,9 +1,9 @@
 import { use, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { foxUrl } from '../assets/icons';
-import { newsKey, useTabTitle, useXiaolanNews } from '../lib/useXiaolanNews';
+import { newsKey, useAway, useCalls, useTabTitle, useXiaolanNews } from '../lib/useXiaolanNews';
 import { enter, leave, marked } from '../lib/xiaolanStep';
-import type { News } from '../lib/xiaolanTopics';
-import { headline, TimeRing, workOf, XiaolanNews } from './XiaolanNews';
+import { headline, type News } from '../lib/xiaolanTopics';
+import { TimeRing, workOf, XiaolanNews } from './XiaolanNews';
 import '../styles/xiaolan-entry.css';
 
 const positionKey = 'starry.xiaolan.position.v1';
@@ -55,7 +55,11 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
   const [open, setOpen] = useState<{ id?: string; still?: boolean } | undefined>(() => marked() && { still: !!page });
   const opening = !!open && !page;
   const [inside, setInside] = useState<News>();
-  const news = useXiaolanNews(!!open, inside);
+  const away = useAway();
+  const heard = useXiaolanNews(!!open, away, inside);
+  const change = useRef<(id: string) => void>(null);
+  useCalls(open && inside ? [inside, ...heard] : heard, away, id => open ? change.current?.(id) : openChat(id));
+  const news = open ? [] : heard;
   const item: News | undefined = news[0];
   const hidden = useTabTitle(open ? inside : item);
   const wanted = news.filter(chat => chat.state !== 'running').length;
@@ -166,6 +170,6 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
         <span className="xl-said" role="status">{item && headline(item) + '：' + item.title}</span>
       </div>
     </div>
-    {open && page && <page.default first={open.id} still={open.still} tell={setInside} onClose={closeChat} />}
+    {open && page && <page.default first={open.id} still={open.still} tell={setInside} change={change} onClose={closeChat} />}
   </>;
 }

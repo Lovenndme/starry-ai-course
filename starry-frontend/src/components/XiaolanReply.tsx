@@ -44,6 +44,7 @@ const marks = {
   retry: <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>,
   stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>,
   quote: <path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>,
+  bell: <><path d="M4 17s2-1.8 2-7a6 6 0 0 1 12 0c0 5.2 2 7 2 7Z"/><path d="M10 20.5a2.3 2.3 0 0 0 4 0"/></>,
   halt: <><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></>,
 };
 

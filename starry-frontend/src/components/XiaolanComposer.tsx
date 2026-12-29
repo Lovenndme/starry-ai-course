@@ -5,11 +5,13 @@ import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
 import { blank, join, type Draft } from '../lib/xiaolanPending';
 import { longest, roomFor, splitQuote } from '../lib/xiaolanQuote';
+import { canCall, isCalling } from '../lib/xiaolanNotify';
 import { ChatIcon } from './XiaolanReply';
 import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './XiaolanControls';
 import { PendingImages } from './XiaolanImagePreview';
 import { XiaolanMenu } from './XiaolanMenu';
 import { Quoting } from './XiaolanQuote';
+import { switchCalls } from './XiaolanNotify';
 import { XiaolanStar } from './XiaolanStar';
 import { Morph } from './XiaolanTransitions';
 
@@ -39,6 +41,7 @@ const commands = [
   { id: 'files', label: '对话文件', icon: 'files' },
   { id: 'search', label: '搜索对话', icon: 'search' },
   { id: 'new', label: '新对话', icon: 'new' },
+  { id: 'notify', label: '做好了叫我', icon: 'bell' },
 ] as const;
 
 const ideas = [[
@@ -117,6 +120,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     if ((c.id === 'model' || c.id === 'effort') && (!models.length || !chat?.profile)) return false;
     if (c.id === 'effort' && !models.some(m => m.model === chat?.profile?.model &&
       (m.provider || 'openai') === (chat?.profile?.provider || 'openai') && m.efforts.length)) return false;
+    if (c.id === 'notify' && !canCall()) return false;
     // Keep the previous /profile command as an alias without adding a third selector.
     return c.id.startsWith(keyword) || (c.id === 'model' && keyword.startsWith('pr') && 'profile'.startsWith(keyword));
   }) : [];
@@ -222,6 +226,8 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     update({ draft: draft.slice(0, start) + draft.slice(caret) });
     requestAnimationFrame(() => field.current?.setSelectionRange(start, start));
   }
+  const nameOf = (c: (typeof commands)[number]) =>
+    c.id === 'plan' && plan ? '退出计划模式' : c.id === 'notify' && isCalling() ? '不用叫我了' : c.label;
   function command(id: (typeof commands)[number]['id']) {
     setMenu(undefined);
     setDismissed(true);
@@ -231,6 +237,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     else if (id === 'files') inspect();
     else if (id === 'attach') open();
     else if (id === 'plan') focus();
+    else if (id === 'notify') void switchCalls();
     else setMenu(id);
   }
   function combined(text: string) {
@@ -336,9 +343,9 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
               <span>{file.title}</span><small>{fileSize(file.size)}</small>
             </button>;
           })}
-          {matches.map((c, i) => <button type="button" id={listId + i} key={c.id} role="option" aria-label={c.label + ' /' + c.id} aria-selected={i === chosen} tabIndex={-1}
+          {matches.map((c, i) => <button type="button" id={listId + i} key={c.id} role="option" aria-label={nameOf(c) + ' /' + c.id} aria-selected={i === chosen} tabIndex={-1}
             onPointerDown={e => e.preventDefault()} onPointerMove={() => setCursor(i)} onClick={() => command(c.id)}>
-            <ChatIcon name={c.icon}/>{c.id === 'plan' && plan ? '退出计划模式' : c.label}<code>/{c.id}</code>
+            <ChatIcon name={c.icon}/>{nameOf(c)}<code>/{c.id}</code>
           </button>)}
         </XiaolanMenu>}
         <div className="xl-controls">

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Toaster, toast } from 'sonner';
 import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
@@ -9,6 +9,7 @@ import { XiaolanSharing } from '../components/XiaolanSharing';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
 import { picking, Said, XiaolanQuote } from '../components/XiaolanQuote';
+import { CallOffer } from '../components/XiaolanNotify';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
@@ -20,7 +21,7 @@ import { blank, join, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
-import type { News } from '../lib/xiaolanTopics';
+import { openState, type News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
 import '../styles/xiaolan-quote.css';
@@ -58,10 +59,11 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
 export { FileCover } from '../components/XiaolanCover';
 const saidIn = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)];
 
-export default function XiaolanHomeChat({ onClose, first, still, tell }: {
+export default function XiaolanHomeChat({ onClose, first, still, tell, change }: {
   onClose: () => void; /** The chat to open, otherwise the last one. */ first?: string;
   /** It was open before a refresh, so nothing in it enters again. */ still?: boolean;
   /** Hears how the chat on screen is doing. */ tell: (chat?: News) => void;
+  /** Brings another chat on screen. */ change: Ref<(id: string) => void>;
 }) {
   const api = useXiaolan(first);
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
@@ -93,9 +95,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   const messages = useMemo(() => withLive(chat.messages, chat.live), [chat.messages, chat.live]);
   const welcome = !messages.length && chat.pending !== 'unknown';
   const tail = messages.at(-1);
-  const state = approval ? approval.questions?.length ? 'answer' : 'approval'
-    : tail?.status === 'running' ? 'running' : tail?.status === 'completed' ? 'done' : tail?.status && 'unfinished';
-  useEffect(() => tell(state && { id: sessionId, title: chat.title, state, media: [] }), [tell, sessionId, chat.title, state]);
+  const state = openState(chat, tail?.status);
+  useEffect(() => tell(state && { id: sessionId, title: chat.title, state, media: state === 'done' ? tail!.media : [] }), [tell, sessionId, chat.title, state]);
   // A work delivered once needs no number.
   const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
@@ -260,6 +261,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     // On a touch screen this would bring up the keyboard.
     if (matchMedia('(pointer: fine)').matches) focus();
   }
+  useImperativeHandle(change, () => id => { if (id !== sessionId || extensions) changeChat(id); });
   async function submitEdit(item: HistoryItem, title?: string) {
     if (title !== undefined) {
       const ok = await api.organize(item.id, { title });
@@ -449,6 +451,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
                   <ExecutionDetails message={m} onPreview={setInspector} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
                     status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
+                  {m === tail && <CallOffer since={m.status === 'running' ? m.startedAt : undefined}/>}
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={setInspector}/>}
                   {m.proposal && <section className="xl-proposal" aria-label="计划">
                     <header><ChatIcon name="plan"/>计划<CopyButton value={m.proposal} label="复制计划"/></header>

@@ -1,4 +1,4 @@
-import type { Chat, HistoryItem, Media } from './xiaolan';
+import type { Chat, HistoryItem, Media, Message } from './xiaolan';
 
 /** The list by day, going by the student's own clock. Pinned chats stay on top whatever their age. */
 export function topicDays(rows: HistoryItem[], now = Date.now()): [string, HistoryItem[]][] {
@@ -28,6 +28,16 @@ export interface News {
   until?: number;
   media: Media[];
 }
+
+/** How the chat on screen is doing. Whoever stopped it knows, so that is nothing to speak of. */
+export function openState(chat: Chat, status: Message['status']): News['state'] | undefined {
+  const asked = chat.approvals?.[0];
+  if (asked) return asked.questions?.length ? 'answer' : 'approval';
+  return status === 'completed' ? 'done' : status === 'failed' ? 'unfinished' : status === 'running' ? 'running' : undefined;
+}
+
+export const headline = (item: News) => ({ answer: '小蓝在等你回答', approval: '小蓝在等你确认', running: '小蓝接着做，好了叫你',
+  done: item.media.length ? '做好了' : '小蓝回复了', unfinished: '没做完' })[item.state];
 
 const order = ['answer', 'approval', 'done', 'unfinished', 'running'];
 /** The most pressing one first. A finished work goes before one still being made: it is what the student waits for. */
