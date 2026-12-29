@@ -6,6 +6,7 @@ import { canInspect, canRender, compareText, fileSize, firstOf, groupFiles, isHt
 import { FileCover } from './XiaolanCover';
 import { LivePage } from './XiaolanLivePage';
 import { XiaolanMenu } from './XiaolanMenu';
+import type { Pointing } from './XiaolanPoint';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
 import { OlderVersion, VersionMenu } from './XiaolanVersions';
 
@@ -18,6 +19,8 @@ interface InspectorProps {
   reuse: (file: Media) => void;
   /** Makes an older version the newest again. Answers with it if the panel is to go on showing it. */
   restore?: (file: Media) => Promise<Media | undefined>;
+  /** Says something right at the work, and takes back what came of it. */
+  talk?: Pick<Pointing, 'say' | 'idle'> & { ready: boolean; status: string; undo: (to: Media) => void };
   /** Opened outside its chat. Instead of what else is in there, the ways back to it. */
   home?: { disabled: boolean; visit: () => void; goOn: () => void };
 }
@@ -143,8 +146,8 @@ function TableView({ text, delimiter }: { text: string; delimiter: string }) {
   </div>;
 }
 
-function Viewer({ file, previous, tab, files, select }: {
-  file: Media; previous?: Media; tab: Tab; files: Media[]; select: InspectorProps['select'];
+function Viewer({ file, previous, tab, files, select, pointing }: {
+  file: Media; previous?: Media; tab: Tab; files: Media[]; select: InspectorProps['select']; pointing?: Pointing;
 }) {
   const [error, setError] = useState('');
   const [source, setSource] = useState<{ text: string; before?: string }>();
@@ -192,7 +195,7 @@ function Viewer({ file, previous, tab, files, select }: {
   </div>;
   // Only gateway-produced HTML is executable. Never place arbitrary file
   // contents in srcDoc or use a same-origin frame, including for uploaded HTML.
-  if (html) return <LivePage file={file}/>;
+  if (html) return <LivePage file={file} pointing={pointing}/>;
   if (original || blob) {
     const src = blob || mediaUrl(file);
     const mime = original ? file.mime : types[ext];
@@ -211,12 +214,13 @@ function Viewer({ file, previous, tab, files, select }: {
   return <TextView {...source}/>;
 }
 
-export function XiaolanInspector({ messages, selection, select, close, reuse, restore, home }: InspectorProps) {
+export function XiaolanInspector({ messages, selection, select, close, reuse, restore, talk, home }: InspectorProps) {
   const [expanded, setExpanded] = useState(false);
   // In percent of the window. Until the student drags the edge, the style sheet decides.
   const [width, setWidth] = useState<number>();
   const [view, setView] = useState<{ name: string; tab: Tab }>();
   const [refresh, setRefresh] = useState(0);
+  const [pointing, setPointing] = useState(false);
   const pane = useRef<HTMLElement>(null);
   const groups = useMemo(() => groupFiles(messages), [messages]);
   const picked = selection === 'list' ? undefined : selection;
@@ -246,7 +250,12 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
     const { right, width } = pane.current!.closest('dialog')!.getBoundingClientRect();
     return 100 * (right - left) / width;
   };
-  useLayoutEffect(() => { pane.current!.focus({ preventScroll: true }); }, [work]);
+  /** Makes room for the chat, where this covers it. */
+  const uncover = close || (expanded ? () => setExpanded(false) : undefined);
+  const isLatest = !!file && file.name === latest?.name, pointed = pointing && isLatest && tab === 'preview';
+  /** The reply that brought this version. What was said before it led to it. */
+  const reply = messages.findIndex(m => m.role === 'assistant' && m.media.some(f => f.name === file?.name));
+  useLayoutEffect(() => { setPointing(false); pane.current!.focus({ preventScroll: true }); }, [work]);
   return <aside className={'xlf-pane' + (expanded && file ? ' is-wide' : '')} aria-label={home ? '作品' : '对话文件'} tabIndex={-1}
     style={width ? { '--xlf-width': width + 'cqw' } as CSSProperties : undefined} ref={pane}>
     <div className="xlf-handle" role="separator" tabIndex={0} aria-label="拖动调整预览宽度" aria-orientation="vertical"
@@ -284,6 +293,9 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
         </div>
       </>}
       <div className="xlf-tools">
+        {talk && file && isHtml(file) && <button type="button" className="xl-point-toggle" aria-pressed={pointed} disabled={!isLatest || !talk.ready}
+          data-xl-tip={pointed ? undefined : '点画面上的东西，告诉小蓝怎么改'} onClick={() => { if (!pointed) setView({ name: file.name, tab: 'preview' }); setPointing(!pointed); }}>
+          <ChatIcon name="point"/>指着改</button>}
         {close && add && <button className="xl-tool" type="button" aria-label={add.label} data-xl-tip={add.label} onClick={add.run}><ChatIcon name="plus"/></button>}
         {file && <Download file={file}/>}
         {close ? <button type="button" className="xl-tool" onClick={close} aria-label="关闭文件面板" data-xl-tip="关闭文件面板"><Icon name="close"/></button>
@@ -293,7 +305,9 @@ export function XiaolanInspector({ messages, selection, select, close, reuse, re
     {file ? <div className="xlf-body">
       {/* One for all versions, so the next takes the place of the last without a blank in between. */}
       <Viewer key={work + tab + refresh} file={firstOf(allVersions, file)} previous={tab === 'diff' ? previous : undefined}
-        files={groups.flat().reverse()} tab={tab} select={select}/>
+        files={groups.flat().reverse()} tab={tab} select={select}
+        pointing={talk && latest && { file, on: pointing && tab === 'preview', leave: () => setPointing(false), say: talk.say, idle: talk.idle, latest, follow: () => show(latest), asked: messages[reply - 1]?.text,
+          undo: talk.idle && isLatest && !file.live && previous && !previous.draft ? () => talk.undo(previous) : undefined, chat: uncover && { status: talk.status, show: uncover } }}/>
       {latest && <OlderVersion versions={allVersions} file={file} latest={latest} show={item => { show(item); pane.current!.focus({ preventScroll: true }); }}
         restore={home ? null : restore && (async () => { const item = await restore(file); if (item) show(item); })}/>}
     </div> : <FileList groups={groups} select={select} reuse={attach}/>}

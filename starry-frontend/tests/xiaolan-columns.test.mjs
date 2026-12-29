@@ -47,18 +47,17 @@ test('手机上一次只看一样', () => {
   assert.deepEqual(at(390, { drawer: true }), { overlay: true, sidebar: true, covered: true });
 });
 
-test('三栏的门槛按内容定：对话里的文件卡片放得完整，作品最宽，按钮排得成一行', () => {
+test('三栏的门槛按内容定：对话里的文件卡片放得完整，作品最宽，名字再长也不挤掉按钮', () => {
   const card = number(css, /\.xl-file \{[^}]*?width: min\(100%, (\d+)px\)/) + number(css, /\.xl-content, \.xl-footer \{ width: min\(calc\(100cqw - (\d+)px\)/);
-  const row = number(files, /@container xl-files \(width >= (\d+)px\)/);
   for (let width = 900; width <= 2600; width += 4) {
     if (columnsIn(width) < 3) continue;
     const { side, chat, work } = three(width);
     assert.ok(chat >= card, `窗口宽 ${width} 时对话只剩 ${Math.round(chat)}，放一张文件卡片连两边的空要 ${card}`);
-    assert.ok(work >= row, `窗口宽 ${width} 时作品只有 ${Math.round(work)}，按钮要 ${row} 才排得成一行，会多出一排`);
     assert.ok(work > chat && work > side, `窗口宽 ${width} 时，作品要拿到最多的地方`);
   }
   const { chat, work } = three(1604);
   assert.ok(work >= 800 && chat >= 500, `用户的窗口宽 1604：作品 ${Math.round(work)}，对话 ${Math.round(chat)}`);
+  assert.match(files, /@container xl-files \(width >= 700px\) \{[^@]*?\.xlf-head \{ flex-shrink: 1; \}/, '排成一行时，让位的只能是文件名。都不让，右边的按钮就被切掉');
 });
 
 test('全屏和关闭小蓝固定在窗口的右上角，按钮只有一排，× 只有一个', () => {

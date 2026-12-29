@@ -4,6 +4,7 @@ import type { useXiaolan } from '../lib/useXiaolan';
 import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
 import { blank, join, type Draft } from '../lib/xiaolanPending';
+import { plainPoints } from '../lib/xiaolanPoint';
 import { longest, roomFor, splitQuote } from '../lib/xiaolanQuote';
 import { canCall, isCalling } from '../lib/xiaolanNotify';
 import { ChatIcon } from './XiaolanReply';
@@ -68,6 +69,7 @@ type ComposerProps = {
   newChat: () => void; search: () => void; inspect: () => void; focus: () => void; open: () => void;
 };
 
+const wordsOf = (text: string) => splitQuote(plainPoints(text)).draft;
 function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (id: string, text?: string) => void }) {
   const entries = api.chat?.queue;
   if (!entries?.length) return null;
@@ -76,7 +78,7 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
       {!api.busy && <button type="button" className="xl-action" disabled={pending} onClick={api.resumeQueue}>继续队列</button>}
     </div>
     {entries.map((item, index) => <div key={item.id}>
-      <span data-xl-tip={splitQuote(item.text).draft}>{splitQuote(item.text).draft}</span>
+      <span data-xl-tip={wordsOf(item.text)}>{wordsOf(item.text)}</span>
       <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移回输入框" aria-label={'编辑第 ' + (index + 1) + ' 条排队消息'}
         onClick={() => change(item.id, item.text)}><ChatIcon name="edit"/></button>
       <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移除" aria-label={'移除第 ' + (index + 1) + ' 条排队消息'}
@@ -243,7 +245,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     else setMenu(id);
   }
   function combined(text: string) {
-    const { draft: words, quote: about } = join(value, { ...blank, ...splitQuote(text) });
+    const { draft: words, quote: about } = join(value, { ...blank, ...splitQuote(plainPoints(text)) });
     if (words.length <= roomFor(about)) return { draft: words, quote: about };
     setError('合并后的消息超过 8000 字，请先精简输入框的内容。');
   }

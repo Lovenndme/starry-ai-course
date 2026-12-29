@@ -6,7 +6,7 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { imageSize } from 'image-size';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
-import { coverPage, keepPage } from './cover.mjs';
+import { coverPage, keepPage, pointPage } from './cover.mjs';
 import { isOpening, pageTitle, workTitle } from './titles.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
@@ -94,7 +94,7 @@ export function presentFile(res, media, query) {
   }
   else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
     encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
-  return page && (cover ? coverPage : query.has('keep') && keepPage);
+  return page && (cover ? coverPage : query.has('keep') ? keepPage : query.has('point') && pointPage);
 }
 
 // One local gateway process owns this directory.

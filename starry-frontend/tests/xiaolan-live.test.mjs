@@ -163,7 +163,7 @@ test('正在做的网页和做好的用同一套隔离，图片打开也不运�
   const [picture, page] = d.live.list().sort((a, b) => a.title.length - b.title.length);
   const isolated = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; " +
     "media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'";
-  for (const query of ['', 'cover', 'keep']) {
+  for (const query of ['', 'cover', 'keep', 'point']) {
     const { headers, body } = fetchCopy(d.live, page.url, query);
     assert.deepEqual([headers['content-type'], headers['content-security-policy'], headers['content-length']],
       ['text/html; charset=utf-8', isolated, Buffer.byteLength(body)], query);
@@ -277,10 +277,10 @@ test('边做边看，从第一眼到交付', { concurrency: true }, async t => {
       assert.deepEqual([final.name, final.relativePath, final.live, await text(await a.get(final.url, '?download'))], [first.name, 'outputs/首页.html', undefined, html('三')],
         '名字和正在做的时候一样，界面才知道是同一件；内容是最后写好的');
       assert.equal(new Set(media.map(file => file.name)).size, 3);
-      for (const query of ['', '?cover', '?keep']) {
+      for (const query of ['', '?cover', '?keep', '?point']) {
         const res = await a.get(final.url, query);
         assert.match(res.headers.get('content-security-policy'), /^sandbox allow-scripts; default-src 'none'/);
-        assert.equal((await text(res)).includes('starry:place'), query === '?keep');
+        assert.equal((await text(res)).includes('starry:place'), ['?keep', '?point'].includes(query), '直接打开和下载的是原样的作品');
       }
       assert.equal((await a.get(page.url)).status, 404, '交付以后，中途的样子就没有了');
       assert.equal(JSON.stringify(await a.open({ sessionId: a.sessionId })).includes('/live/'), false, '也没有存下来');

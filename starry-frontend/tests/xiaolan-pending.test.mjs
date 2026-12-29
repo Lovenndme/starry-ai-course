@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addSent, blank, composerDraft, dropSent, moveDraft, saveDraft, settle, standIn } from '../src/lib/xiaolanPending.ts';
+import { addSent, arrived, blank, composerDraft, dropSent, moveDraft, saveDraft, settle, standIn } from '../src/lib/xiaolanPending.ts';
 
 const said = (id, text) => ({ id, role: 'user', text, media: [] });
 const reply = (id, more = {}) => ({ id, role: 'assistant', text: '好', media: [], status: 'completed', ...more });
@@ -131,4 +131,11 @@ test('草稿清空了就不占地方', () => {
   saveDraft(drafts, 'star', { draft: '字' });
   saveDraft(drafts, 'star', { draft: '' });
   assert.equal(drafts.size, 0);
+});
+
+test('指着作品说的话，网关收下了才算发出去，没收下要还回来', () => {
+  const sent = addSent(star, 'p9', '在作品上说的', []);
+  assert.equal(arrived(sent, 'p9'), undefined, '只是先显示出来，还不知道');
+  assert.equal(arrived(dropSent(sent), 'p9'), false);
+  assert.equal(arrived({ ...star, messages: [...star.messages, said('p9', '在作品上说的')] }, 'p9'), true);
 });

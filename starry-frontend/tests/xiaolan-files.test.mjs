@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { groupFiles, tablePreview, compareText, canRender, canInspect, isHtml, isPicture, versionName, withLive } from '../src/lib/xiaolanFiles.ts';
-import { coverPage, keepPage } from '../scripts/xiaolan/cover.mjs';
+import { coverPage, keepPage, pointPage } from '../scripts/xiaolan/cover.mjs';
 
 test('文件版本按相对路径归组，重用不会产生新版本，同名输入不合并', () => {
   const file = { name:'one', title:'首页.html', relativePath:'outputs/首页.html', kind:'file' };
@@ -50,27 +50,42 @@ test('正在做的作品站在最后一条回复里，交付以后由同名的�
   assert.deepEqual(withLive([], making), []);
 });
 
-test('还在做的网页换新的一张时，说得出滚到了哪里，也不抢键盘', () => {
-  const [, script] = /^<!doctype html><script>([^]*)<\/script><p>$/.exec(keepPage('<!doctype html><p>'));
-  const on = {}, sent = [], moved = [], focused = [];
-  class HTMLElement { focus() { focused.push('元素'); } }
-  const page = { parent: { postMessage: data => sent.push(data) }, HTMLElement, SVGElement: class { focus() {} }, navigator: { userActivation: {} },
-    scrollX: 0, scrollY: 640, scrollTo: at => moved.push(at), focus: () => focused.push('窗口'), addEventListener: (name, fn) => { on[name] = fn; } };
-  page.window = page;
-  vm.runInNewContext(script, page);
+test('网页换新的一张时，说得出滚到了哪里、动到了哪里，还在做的不抢键盘', () => {
+  const load = prepare => {
+    const [, script] = /^<!doctype html><script>([^]*)<\/script><p>$/.exec(prepare('<!doctype html><p>'));
+    const heard = { scroll: [], message: [] }, sent = [], moved = [], focused = [];
+    class HTMLElement { focus() { focused.push('元素'); } }
+    const swing = { currentTime: 4200 }, fade = { currentTime: 900 }, drawing = { now: 4.2, getCurrentTime() { return this.now; }, setCurrentTime(t) { this.now = t; } };
+    const page = { parent: { postMessage: data => sent.push(JSON.parse(JSON.stringify(data))) }, HTMLElement, SVGElement: class { focus() {} }, navigator: { userActivation: {}, vendor: '' },
+      scrollX: 0, scrollY: 640, scrollTo: at => moved.push(JSON.parse(JSON.stringify(at))), focus: () => focused.push('窗口'), addEventListener: (name, fn) => { heard[name].push(fn); },
+      requestAnimationFrame() {}, setTimeout() {}, setInterval() {}, performance: { now: () => 0 }, Date: { now: () => 5000 },
+      document: { createElement: () => ({}), querySelectorAll: () => [drawing], getAnimations: () => [swing, fade, { currentTime: {}, 名字: '跟着滚动走的' }] } };
+    page.window = page;
+    vm.runInNewContext(script, page);
+    const on = Object.fromEntries(Object.entries(heard).map(([name, fns]) => [name, event => fns.forEach(fn => fn(event))]));
+    return { page, on, sent, moved, focused, swing, fade, drawing, HTMLElement };
+  };
+  const { page, on, sent, moved, focused, swing, fade, drawing, HTMLElement } = load(keepPage);
   on.scroll();
-  assert.deepEqual(JSON.parse(JSON.stringify(sent)), [{ type:'starry:place', x:0, y:640 }]);
+  assert.deepEqual(sent, [{ type:'starry:place', x:0, y:640 }]);
   let hidden = 0;
   const say = (data, source) => on.message({ data, source, stopImmediatePropagation() { hidden++; } });
   say(sent[0], {}); say({ type:'别的' }, page.parent); say(undefined, page.parent);
   assert.deepEqual([moved, hidden], [[], 0], '别的页面说了不算，不是给它的话原样放过');
   say(sent[0], page.parent);
-  assert.deepEqual([JSON.parse(JSON.stringify(moved)), hidden], [[{ left:0, top:640, behavior:'instant' }], 1]);
+  assert.deepEqual([moved, hidden, swing.currentTime], [[{ left:0, top:640, behavior:'instant' }], 1, 4200]);
+  say({ type:'starry:place' }, page.parent);
+  assert.deepEqual(sent.at(-1), { type:'starry:place', x:0, y:640, at:[4200, 4.2, 5000] }, '没说放到哪里就是在问');
+  say({ type:'starry:place', x:0, y:0, at:[9000, 9, 4500] }, page.parent);
+  assert.deepEqual([swing.currentTime, fade.currentTime, drawing.now], [9500, 9500, 9.5], '新的一张从旧的那一刻接着动，不从头来，话在路上走的半秒也算');
   new HTMLElement().focus(); page.focus();
   assert.deepEqual(focused, [], '学生还在输入框里打字');
   page.navigator.userActivation.hasBeenActive = true;
   new HTMLElement().focus(); page.focus();
   assert.deepEqual(focused, ['元素','窗口'], '点过它以后，里面的输入框照常能用');
+  const finished = load(pointPage);
+  finished.page.focus();
+  assert.deepEqual(finished.focused, ['窗口'], '做好的作品照旧能自己接过键盘，游戏一打开就能玩');
 });
 
 test('网页封面走一会儿就停住，鼠标移上来从原处接着动', () => {

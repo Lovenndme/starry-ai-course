@@ -59,9 +59,9 @@ class Wall extends Component<{ on: string; query: string; scrolled: () => void; 
     this.settle();
     for (const move of this.moves) move.cancel();
     const from = before.places, to = this.places();
-    // What was pressed, or else the first card in view, stays at its height.
-    const anchor = open || before.open || [...from].find(([item, { y, height }]) => to.has(item) && y + height > 0)?.[0];
-    const top = list.scrollTop, was = from.get(anchor!), now = to.get(anchor!);
+    // What was pressed, or else the first card in view, stays at its height. At the very top it makes way for what is new.
+    const top = list.scrollTop, anchor = open || before.open || (top ? [...from].find(([item, { y, height }]) => to.has(item) && y + height > 0)?.[0] : undefined);
+    const was = from.get(anchor!), now = to.get(anchor!);
     if (previous.query !== this.props.query) list.scrollTop = 0;
     else if (was && now) list.scrollTop += now.y - Math.max(8, Math.min(was.y, list.clientHeight - anchor!.offsetHeight - 8));
     if (still()) return;
