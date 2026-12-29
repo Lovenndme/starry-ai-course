@@ -6,11 +6,13 @@ import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { imageSize } from 'image-size';
 import { loadImage, createCanvas } from '@napi-rs/canvas';
-import { coverPage } from './cover.mjs';
+import { coverPage, keepPage, pointPage } from './cover.mjs';
+import { isOpening, pageTitle, workTitle } from './titles.mjs';
 
 export const id = () => randomBytes(20).toString('hex');
 export const validId = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
-const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif' };
+const pictures = { svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif',
+  mp4: 'video/mp4' };
 const mediaName = /^[a-f0-9]{40}\.(?:jpg|png|webp|mp4|gif|file)$/;
 export class Problem extends Error {
   constructor(status, message) { super(message); this.status = status; }
@@ -75,6 +77,26 @@ function decode(row) {
     queue: JSON.parse(row.queue), native: JSON.parse(row.native) };
 }
 
+/** Sets the headers for a file that Xiaolan or the student made. If it goes out as a page, returns what to do to it first. */
+export function presentFile(res, media, query) {
+  const download = query.has('download'), cover = query.has('cover');
+  // Never execute generated HTML with the origin or cookies of the site.
+  const page = !download && media.kind === 'file' && !media.draft && /\.html?$/i.test(media.title);
+  res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
+    "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
+  if (page) res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  else if (picture) {
+    // Shown through <img> or <video>, where nothing runs. Nothing may run when it is opened directly either.
+    res.setHeader('Content-Type', picture);
+    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
+  }
+  else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
+    encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
+  return page && (cover ? coverPage : query.has('keep') ? keepPage : query.has('point') && pointPage);
+}
+
 // One local gateway process owns this directory.
 // Media is streamed from files outside the Vite web root, including byte ranges for video.
 export class Chats {
@@ -95,12 +117,14 @@ export class Chats {
       profile: 'TEXT', queue: "TEXT NOT NULL DEFAULT '[]'", native: "TEXT NOT NULL DEFAULT '{}'",
       // How the last reply ended, if nobody had the chat open.
       unread: "TEXT NOT NULL DEFAULT ''",
+      // The words it opened with, once the title is something else. From then on only a person renames it.
+      opening: 'TEXT',
     })) {
       if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
     }
-    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread,opening) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
       'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
-      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread WHERE owner=excluded.owner');
+      'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread,opening=excluded.opening WHERE owner=excluded.owner');
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
       const chat = decode(row);
       const last = chat.messages.at(-1);
@@ -114,23 +138,88 @@ export class Chats {
   list(owner, query = '') {
     // Only inspect message bodies for a user-initiated search. Never send the
     // transcript or serialized media metadata to the sidebar.
-    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
+    const filter = query ? " AND (instr(lower(title),lower(?))>0 OR instr(lower(opening),lower(?))>0 OR EXISTS (SELECT 1 FROM json_each(messages) m " +
       "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
     return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND messages<>'[]'" +
-      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(5).fill(query) : []));
+      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(6).fill(query) : []));
+  }
+
+  /** What the launcher speaks of while no window is open: chats at work, and works nobody has seen yet. */
+  news(owner) {
+    return this.db.prepare("SELECT id,title,running,unread,CASE unread WHEN 'completed' THEN json_extract(messages,'$[#-1].media') END AS media " +
+      "FROM chats WHERE owner=? AND archived=0 AND (running=1 OR unread<>'') ORDER BY updated DESC LIMIT 20").all(owner)
+      .map(row => ({ ...row, media: JSON.parse(row.media || '[]') }));
+  }
+
+  /** Everything Xiaolan finished for this person, the latest first. The same file delivered again in one chat is a version of one work,
+   *  as in groupFiles on the page. Goes by what the chats have on record and opens none of the files. */
+  works(owner) {
+    const works = [];
+    for (const { id, title, updated, messages } of this.db.prepare('SELECT id,title,updated,messages FROM chats WHERE owner=?').iterate(owner)) {
+      const own = new Map(), seen = new Set();
+      try {
+        for (const { role, media, startedAt, durationMs } of JSON.parse(messages)) {
+          if (role !== 'assistant') continue;
+          for (const file of media || []) {
+            if (!['name', 'title', 'url', 'mime'].every(key => typeof file?.[key] === 'string') || file.draft || seen.has(file.name)) continue;
+            seen.add(file.name);
+            const key = file.kind === 'file' && file.relativePath ? 'out:' + file.relativePath : file.name;
+            const versions = [...own.get(key)?.versions || [], file];
+            own.delete(key);
+            // 「index」 and 「小蓝绘画」 say nothing. The chat has a better name.
+            own.set(key, { chat: id, title, name: workTitle(file.title.replace(/\.\w+$/, '')) || title, versions,
+              // Older replies do not say when they were made.
+              updated: Number.isFinite(startedAt) ? startedAt + (Number(durationMs) || 0) : updated });
+          }
+        }
+      } catch { /* A chat that cannot be read must not take the others along. */ }
+      works.push(...[...own.values()].reverse());
+    }
+    return works.sort((a, b) => b.updated - a.updated);
   }
 
   bindings(owner) {
-    return this.db.prepare("SELECT id, native, archived, permission, title FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
+    return this.db.prepare("SELECT id, native, archived, permission, title, opening FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
       .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));
   }
 
   refreshTitle(owner, row, name) {
-    if (!name || row.title === name) return;
-    this.db.prepare('UPDATE chats SET title=? WHERE owner=? AND id=? AND title=? AND running=0')
+    if (!name || (row.title === name && row.opening != null)) return;
+    this.db.prepare('UPDATE chats SET title=?,opening=COALESCE(opening,title) WHERE owner=? AND id=? AND title=? AND running=0')
       .run(name.slice(0, 80), owner, row.id, row.title);
+  }
+
+  /** Once in its life a chat is called after the first work in it that has a name. Never against a name somebody chose. */
+  async nameAfterWork(chat, text = chat.messages[0].text) {
+    const { id, owner, title, messages } = chat;
+    if (chat.opening != null || text == null || !isOpening(title, text, messages[0].media)) return;
+    const name = await this.workName(chat);
+    // Somebody may have named it while the page was being read.
+    if (!name || chat.opening != null) return;
+    this.db.prepare('UPDATE chats SET title=?,opening=? WHERE owner=? AND id=? AND opening IS NULL').run(name, title, owner, id);
+    Object.assign(chat, { title: name, opening: title });
+  }
+
+  async workName({ id, messages }) {
+    const page = file => Number(file.kind === 'file' && /\.html?$/i.test(file.title));
+    for (const { role, media } of messages) {
+      if (role !== 'assistant') continue;
+      for (const file of media.filter(item => !item.draft).sort((a, b) => page(b) - page(a))) {
+        const html = page(file) ? await this.load(id, file).then(({ bytes }) => bytes.toString(), () => '') : '';
+        const name = workTitle(pageTitle(html)) || workTitle(file.title.replace(/\.\w+$/, ''));
+        if (name) return name;
+      }
+    }
+  }
+
+  /** Chats from before works gave them names. Their place in the list stays the same. */
+  async nameOlder(owner, openings) {
+    for (const row of this.db.prepare("SELECT * FROM chats WHERE owner=? AND opening IS NULL AND running=0 AND messages<>'[]'").all(owner)) {
+      const chat = decode(row);
+      await this.nameAfterWork(chat, chat.messages[0].text ?? openings.get(chat.id));
+    }
   }
 
   async organize(chat, change, sync) {
@@ -149,7 +238,9 @@ export class Chats {
       value = Number(value);
     }
     if (sync && key !== 'pinned') await sync(key, value);
-    this.db.prepare('UPDATE chats SET ' + key + '=? WHERE owner=? AND id=?').run(value, chat.owner, chat.id);
+    this.db.prepare('UPDATE chats SET ' + (key === 'title' ? 'opening=COALESCE(opening,title),' : '') + key + '=? WHERE owner=? AND id=?')
+      .run(value, chat.owner, chat.id);
+    if (key === 'title') chat.opening ??= chat.title;
     chat[key] = value;
   }
 
@@ -174,7 +265,23 @@ export class Chats {
     chat.updated = Date.now();
     chat.running = Number(chat.messages.at(-1)?.status === 'running');
     this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
-      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '');
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
+  }
+
+  /** A put() together with a step outside the database, or neither. The step answers with the way back from it.
+   *  Being synchronous, nothing else gets in between. */
+  putAlong(chat, step) {
+    let back;
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.put(chat);
+      back = step();
+      this.db.exec('COMMIT');
+    } catch (error) {
+      try { this.db.exec('ROLLBACK'); } catch { /* On a full disk SQLite has done so itself. */ }
+      back?.();
+      throw error;
+    }
   }
 
   /** Not a put(): reading a chat must not move it to the top of the history. */
@@ -213,7 +320,7 @@ export class Chats {
     return path.join(this.root, sessionId, name);
   }
 
-  async save(sessionId, bytes, kind, title, dimensions = { width: 960, height: 540 }) {
+  async save(sessionId, bytes, kind, title, dimensions = { width: 960, height: 540 }, known) {
     if (!Buffer.isBuffer(bytes) || !bytes.length || bytes.length > 24 * 1024 * 1024) throw Error('media_size');
     const video = kind === 'video';
     if (video && bytes.toString('ascii', 4, 8) !== 'ftyp') throw Error('encoding');
@@ -221,7 +328,7 @@ export class Chats {
     const { mime, ext, width, height } = document ? { mime: 'application/octet-stream', ext: 'file' }
       : video ? { mime: 'video/mp4', ext: 'mp4', ...dimensions }
       : kind === 'gif' ? { mime: 'image/gif', ext: 'gif', ...imageSize(bytes) } : identify(bytes);
-    const name = id() + '.' + ext;
+    const name = known || id() + '.' + ext;
     const filename = this.file(sessionId, name);
     mkdirSync(path.dirname(filename), { recursive: true, mode: 0o700 });
     await writeFile(filename, bytes, { mode: 0o600, flag: 'wx' });
@@ -237,7 +344,7 @@ export class Chats {
     await rm(this.file(sessionId, file.name), { force: true });
   }
 
-  async serve(req, res, owner, sessionId, name, download, cover) {
+  async serve(req, res, owner, sessionId, name, query) {
     const file = this.file(sessionId, name);
     const chat = this.get(owner, sessionId);
     const media = chat.messages.flatMap(m => m.media).find(item => item.name === name);
@@ -247,26 +354,13 @@ export class Chats {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Content-Type', media.mime);
     if (media.kind === 'file' || media.kind === 'attachment') {
-      // Never execute generated HTML with the origin or cookies of the site.
-      const preview = !download && media.kind === 'file' && !media.draft && /\.html?$/i.test(media.title);
-      res.setHeader('Content-Security-Policy', "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; " +
-        "style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:; base-uri 'none'; form-action 'none'");
-      res.setHeader('Referrer-Policy', 'no-referrer');
-      const picture = cover && !media.draft && pictures[/\.(\w+)$/.exec(media.title)?.[1].toLowerCase()];
-      if (preview) res.setHeader('Content-Type', 'text/html; charset=utf-8');
-      else if (picture) {
-        // Shown through <img>, where nothing runs. Nothing may run when it is opened directly either.
-        res.setHeader('Content-Type', picture);
-        res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:");
-      }
-      else res.setHeader('Content-Disposition', "attachment; filename=\"xiaolan-file\"; filename*=UTF-8''" +
-        encodeURIComponent(media.title).replace(/['()*]/g, c => '%' + c.charCodeAt(0).toString(16)));
-      if (preview && cover) {
-        const page = Buffer.from(coverPage(await readFile(file, 'utf8')));
+      const prepare = presentFile(res, media, query);
+      if (prepare) {
+        const page = Buffer.from(prepare(await readFile(file, 'utf8')));
         res.setHeader('Content-Length', page.length);
         return res.end(req.method === 'HEAD' ? undefined : page);
       }
-    } else if (download) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
+    } else if (query.has('download')) res.setHeader('Content-Disposition', 'attachment; filename="xiaolan-' + name + '"');
     if (req.headers.range) {
       const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
       if (range && range[1]) {

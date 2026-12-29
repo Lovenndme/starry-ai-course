@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { lstat, mkdir, open, opendir, readdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { lstatSync, renameSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 // Chat file transfers are narrower than Codex's filesystem permissions. Never
@@ -213,32 +214,67 @@ export async function linkedDrafts(text, source, load) {
   return verified;
 }
 
-export async function trackWorkspace(root, shared = false) {
+// The file that was listed, and nothing that has taken its place since.
+async function readListed(file, info) {
+  if (path.relative(file, await realpath(file))) return;
+  const handle = await open(file, 'r');
+  try {
+    const st = await handle.stat();
+    if (!st.isFile() || st.nlink !== 1 || st.dev !== info.dev || st.ino !== info.ino || st.size !== info.size) return;
+    const data = Buffer.alloc(st.size);
+    const { bytesRead } = await handle.read(data, 0, st.size, 0);
+    if (bytesRead === st.size) return data;
+  } finally { await handle.close(); }
+}
+
+// An older version goes back to the place it was delivered from. It is written out beside the file first, so what
+// stands there is replaced in one step or not at all. Nothing but a plain file of the gateway's own two folders is.
+export async function stageFile(cwd, relativePath, bytes, shared = false) {
+  const folders = relativePath.split('/'), name = folders.pop();
+  if (!validName(name) || ((shared || folders.length) && folders.join('/') !== 'outputs')) throw Error('workspace');
+  const dir = await ensureFolder(cwd, ...folders);
+  const target = path.join(dir, name), [staged, before] = [1, 2].map(() => path.join(dir, '.' + randomBytes(10).toString('hex')));
+  const info = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  // Where case does not matter, the file may be spelled differently by now.
+  const current = info?.isFile() && await readListed(await realpath(target), info);
+  if (info && !current) throw Error('workspace');
+  const clear = () => Promise.all([staged, before].map(file => rm(file, { force: true })));
+  try {
+    for (const [file, data] of [[staged, bytes], [before, current]]) if (data) await writeFile(file, data, { flag: 'wx', mode: 0o600 });
+  } catch (error) { await clear(); throw error; }
+  /** Answers with the way back. */
+  const place = () => {
+    const now = lstatSync(target, { throwIfNoEntry: false });
+    // An editor saved it once more in the meantime. Nobody has kept that yet.
+    if (now?.mtimeMs !== info?.mtimeMs || now?.size !== info?.size) throw Error('changed');
+    renameSync(staged, target);
+    return () => current ? renameSync(before, target) : rmSync(target, { force: true });
+  };
+  return { current, place, clear };
+}
+
+export async function trackWorkspace(root, shared = false, plan = false) {
+  // A new chat needs a valid cwd even when it starts read-only. Do not
+  // create outputs/ or publish unrelated edits made while drafting a plan.
+  if (plan) {
+    await ensureFolder(root);
+    return;
+  }
   await ensureFolder(root, 'outputs');
   const cwd = await realpath(root);
   const before = await inventory(cwd, shared);
-  return async (save, signal, linked) => {
+  const same = (key, info) => JSON.stringify(before.get(key)) === JSON.stringify(info);
+  async function collect(save, signal, linked) {
     const after = await inventory(cwd, shared);
     let count = 0, total = 0, omitted = 0;
     for (const [key, info] of after) {
       const relativePath = key.split(path.sep).join('/');
-      const unchanged = JSON.stringify(before.get(key)) === JSON.stringify(info);
+      const unchanged = same(key, info);
       const original = unchanged && linked?.get(relativePath);
       if (unchanged && !original) continue;
       signal.throwIfAborted();
       if (count >= 12 || total + info.size > maxTransfer) { omitted++; continue; }
-      const file = path.join(cwd, key);
-      const bytes = await (async () => {
-        if (path.relative(file, await realpath(file))) return;
-        const handle = await open(file, 'r');
-        try {
-          const st = await handle.stat();
-          if (!st.isFile() || st.nlink !== 1 || st.dev !== info.dev || st.ino !== info.ino || st.size !== info.size) return;
-          const data = Buffer.alloc(st.size);
-          const { bytesRead } = await handle.read(data, 0, st.size, 0);
-          if (bytesRead === st.size) return data;
-        } finally { await handle.close(); }
-      })().catch(() => null);
+      const bytes = await readListed(path.join(cwd, key), info).catch(() => null);
       if (!bytes) { omitted++; continue; }
       if (original) {
         const draft = await original().catch(() => null);
@@ -249,5 +285,10 @@ export async function trackWorkspace(root, shared = false) {
       total += bytes.length;
     }
     return omitted;
-  };
+  }
+  // For a look while the turn is still running: by the same rules, and never outside outputs/.
+  return Object.assign(collect, {
+    changed: async () => new Map([...await inventory(cwd, true)].filter(([key, info]) => !same(key, info))),
+    read: (key, info) => readListed(path.join(cwd, key), info),
+  });
 }

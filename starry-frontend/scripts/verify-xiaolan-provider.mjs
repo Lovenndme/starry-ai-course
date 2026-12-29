@@ -22,6 +22,24 @@ const stamp = 'starry-' + randomBytes(12).toString('hex');
 const skillMarker = 'SKILL-' + randomBytes(12).toString('hex');
 const firstPrompt = '$starry-card 请画一张测试插画';
 const requests = [];
+// Use the same two tasks through both model protocols. A real App Server
+// must publish the native snapshots and normalize in_progress to inProgress.
+const plans = [0, 1, 2].map(done => ['读取输入', '核对结果'].map((step, i) =>
+  ({ step, status: i < done ? 'completed' : i === done ? 'in_progress' : 'pending' })));
+const expectedSteps = plans.map(plan => plan.map(({ step, status }) =>
+  ({ step, status: status === 'in_progress' ? 'inProgress' : status })));
+const update = index => 'await tools.update_plan(' + JSON.stringify({ plan: plans[index] }) + ');';
+const deepseekModel = 'deepseek-v4.1-flash-1214';
+function visibleTools(request) {
+  return [...(request.tools || []), ...request.input.flatMap(item => item.type === 'additional_tools' ? item.tools : [])]
+    .flatMap(t => t.type === 'namespace' ? t.tools : [t]);
+}
+// The same native command must be able to read in both modes, but create a
+// file only on the second turn. Both paths belong to this disposable workspace.
+const probeCommand = `node -e "const fs=require('fs'); console.log(fs.readFileSync('probe.txt','utf8')); try { fs.writeFileSync('probe-result.txt','OK',{flag:'wx'}); console.log('WRITE_OK') } catch(e) { console.log('WRITE_'+e.code) }"`;
+// One probe per model response. Each new request must include the previous
+// tool result even when both the command and the failure are identical.
+const probes = [];
 const guide = (await readFile(new URL('./xiaolan/AGENTS.md', import.meta.url), 'utf8')).trim();
 const server = createServer(async (req, res) => {
   if (req.url !== '/v1/responses' || req.method !== 'POST' || req.headers.authorization !== 'Bearer ' + key) {
@@ -37,12 +55,20 @@ const server = createServer(async (req, res) => {
     id: 'resp_' + index, object: 'response', model: body.model, created_at: Math.floor(Date.now() / 1000),
     status: 'in_progress', output: [],
   };
-  const text = '本机测试' + index;
+  const probe = probes.shift();
+  const text = probe?.message ?? '本机测试' + index;
   const part = { type: 'output_text', text, annotations: [] };
-  const call = index === 1;
+  const direct = !!probe?.args;
+  const call = index === 1 || !!probe?.input || direct;
   // The installed CLI exposes the dynamic tools via Code Mode. Execute a
   // native command and render a PNG inside the same tool call.
-  const item = call ? {
+  const item = direct ? {
+    id: 'fc_' + index, call_id: 'fn_' + index, type: 'function_call', name: probe.name,
+    arguments: JSON.stringify(probe.args), status: 'completed',
+  } : probe?.input ? {
+    id: 'ctc_' + probe.name, call_id: 'call_' + probe.name, type: 'custom_tool_call', name: 'exec', namespace: 'functions',
+    input: probe.input, status: 'completed',
+  } : call ? {
     id: 'ctc_test', call_id: 'call_art', type: 'custom_tool_call', name: 'exec', namespace: 'functions',
     input: '// @exec: {"yield_time_ms": 25000}\n' +
       'const probe=ALL_TOOLS.find(t=>t.name.includes("starry_probe")&&t.name.endsWith("stamp"));' +
@@ -81,10 +107,14 @@ const server = createServer(async (req, res) => {
     output.push(summary);
   }
   send('response.output_item.added', {
-    output_index: output.length, item: { ...item, status: 'in_progress', ...(call ? { input: '' } : { content: [] }) },
+    output_index: output.length, item: { ...item, status: 'in_progress',
+      ...(direct ? { arguments: '' } : call ? { input: '' } : { content: [] }) },
   });
   const target = { output_index: output.length, item_id: item.id };
-  if (call) {
+  if (direct) {
+    send('response.function_call_arguments.delta', { ...target, delta: item.arguments });
+    send('response.function_call_arguments.done', { ...target, arguments: item.arguments });
+  } else if (call) {
     send('response.custom_tool_call_input.delta', { ...target, delta: item.input });
     send('response.custom_tool_call_input.done', { ...target, input: item.input });
   } else {
@@ -100,12 +130,14 @@ const server = createServer(async (req, res) => {
 
 class LoopbackClient extends CodexClient {
   async connect() {
-    const launch = await launchOptions(this.options);
-    const base = 'model_providers.starry_openai.base_url=';
+    // One process serves every permission here, so it needs the PATH of a sandboxed one.
+    const launch = await launchOptions({ ...this.options, permission: 'ask' });
+    const deepseek = this.options.mode === 'deepseek';
+    const base = 'model_providers.' + (deepseek ? 'starry_deepseek' : 'starry_openai') + '.base_url=';
     const i = launch.args.findIndex(a => a.startsWith(base));
     assert.equal(launch.args[i], base + '"https://api.openai.com/v1"');
     assert.equal(launch.env.CODEX_HOME, path.join(this.options.dir, 'codex-home'));
-    assert.equal(launch.env.OPENAI_API_KEY, key);
+    assert.equal(deepseek ? launch.env.STARRY_API_KEY : launch.env.OPENAI_API_KEY, key);
     launch.args[i] = base + '"http://127.0.0.1:' + server.address().port + '/v1"';
     launch.env.HOME = launch.env.USERPROFILE = path.join(this.options.dir, 'profile');
     for (const name of Object.keys(launch.env)) if (/proxy$/i.test(name)) delete launch.env[name];
@@ -169,10 +201,10 @@ try {
     const developerText = request.input.filter(v => v.role === 'developer')
       .flatMap(m => m.content || []).map(v => v.text || '').join('\n');
     assert.ok(developerText.includes(guide), 'Homepage guide missing from Codex developer instructions');
-    const tools = [...(request.tools || []), ...request.input.flatMap(item => item.type === 'additional_tools' ? item.tools : [])]
-      .flatMap(t => t.type === 'namespace' ? t.tools : [t]);
+    const tools = visibleTools(request);
     const exec = tools.find(t => t.name === 'exec');
     assert.ok(exec, 'Codex Code Mode unavailable');
+    if (request === requests[0]) assert.ok(exec.description.includes('tools: { update_plan('));
     for (const name of ['exec_command', 'apply_patch', 'draw_image', 'animate_image', 'render_art']) {
       assert.ok(exec.description.includes('tools: { ' + name + '('), 'tool missing in Code Mode: ' + name);
     }
@@ -193,12 +225,59 @@ try {
   assert.equal(files[0].kind, 'vector');
   assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
   await verifyGateway();
-  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+  await verifyDeepseek();
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · GPT 与 DeepSeek 原生 update_plan、计划可读、写入被拒、实施后写入成功、同一命令连续五次同错后仍能修复并交付、DeepSeek 报错后明确进度的接续、流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
 } finally {
   agent.close();
   server.closeAllConnections();
   server.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 220 });
+}
+
+async function verifyDeepseek() {
+  const config = { ...cfg, mode: 'deepseek', model: deepseekModel };
+  const agent = new HomeAgent(config, new LoopbackClient(config));
+  const start = requests.length;
+  const seen = [];
+  try {
+    probes.push(...plans.map(plan => ({ name: 'update_plan', args: { plan } })));
+    await agent.run({
+      id: id(), cwd: workspace, signal: AbortSignal.timeout(35000),
+      profile: { provider: 'deepseek', model: deepseekModel, effort: 'max' },
+      messages: [{ id: id(), role: 'user', text: '验证执行进度', media: [] }],
+      emit(type, value) { if (type === 'steps') seen.push(value); },
+    });
+    assert.equal(requests.length - start, plans.length + 1);
+    assert.ok(visibleTools(requests[start]).some(t => t.type === 'function' && t.name === 'update_plan'),
+      'DeepSeek did not receive the native function');
+    assert.deepEqual(seen, expectedSteps);
+
+    // A compatible upstream can end a native turn on an explicit progress
+    // message after a nonzero exit. Continue the thread, never replay the tool.
+    const before = requests.length;
+    const question = '检查失败后汇报进度再给结论';
+    const turns = [], commands = [], answer = [];
+    probes.push({ name: 'exec_command', args: { cmd: 'node -e "console.log(12345);process.exitCode=1"', login: false } },
+      { message: '【进度：检查未通过】\n接下来核对具体原因。' }, { message: '退出码为 1，检查未通过。' });
+    await agent.run({
+      id: id(), cwd: workspace, signal: AbortSignal.timeout(35000),
+      profile: { provider: 'deepseek', model: deepseekModel, effort: 'max' },
+      messages: [{ id: id(), role: 'user', text: question, media: [] }],
+      onNativeTurn(provider, turn, parent) { turns.push({ turn, parent }); },
+      emit(type, value) {
+        if (type === 'progress' && value.command && !value.running) commands.push(value.exitCode);
+        if (type === 'delta') answer.push(value);
+      },
+    });
+    assert.equal(requests.length - before, 3);
+    assert.equal(turns.length, 2);
+    assert.equal(turns[1].parent, turns[0].turn);
+    assert.deepEqual(commands, [1]);
+    assert.equal(answer.join(''), '退出码为 1，检查未通过。');
+    const continued = requests.at(-1).input;
+    assert.equal(continued.filter(row => row.role === 'user' && row.content?.some(c => c.text === question)).length, 1);
+    assert.equal(continued.filter(row => row.type === 'function_call_output' && JSON.stringify(row.output).includes('12345')).length, 1);
+  } finally { agent.close(); }
 }
 
 // Use a second, owner-bound thread. The first thread in the same native home
@@ -231,6 +310,8 @@ async function verifyGateway() {
     if (route !== 'turns') return JSON.parse(value);
     const headings = [...value.matchAll(/^event: liveTitle\ndata: (.+)$/gm)].map(match => JSON.parse(match[1]));
     assert.deepEqual(headings, ['Preparing layout', '核对星图', '']);
+    const steps = [...value.matchAll(/^event: steps\ndata: (.+)$/gm)].map(match => JSON.parse(match[1]));
+    assert.deepEqual(steps, body.text === 'implementing' ? expectedSteps : []);
     assert.ok(!value.includes('fixture-body-only'));
     const snapshot = JSON.parse(value.split('event: done\ndata: ').at(-1));
     assert.ok(!JSON.stringify(snapshot).includes('核对星图'));
@@ -280,6 +361,57 @@ async function verifyGateway() {
     assert.equal(next.messages.at(-1).runtime.sandbox, 'workspaceWrite');
     assert.equal(backend.live.get(sessionId).threadId, threadId);
     assert.equal((await post('sessions', { sessionId })).messages.length, 6);
+    const source = 'READ_' + id();
+    await writeFile(path.join(workspace, 'probe.txt'), source, { flag: 'wx' });
+    const target = path.join(workspace, 'probe-result.txt');
+    for (const plan of [true, false]) {
+      const probe = plan ? 'planning' : 'implementing';
+      probes.push({ name: probe, input:
+        'text("PLAN_TOOL_"+typeof tools.update_plan);' + (plan ? '' : update(0)) +
+        'const out=(await tools.exec_command({cmd:' + JSON.stringify(probeCommand) + ',login:false})).output;text(out);' +
+        (plan ? '' : update(1) + 'if(out.includes("WRITE_OK"))' + update(2)),
+      });
+      const result = await post('turns', { sessionId, requestId: id(), permission: 'ask', plan, text: probe });
+      assert.equal(result.permission, 'ask');
+      assert.equal(result.messages.at(-1).runtime.sandbox, plan ? 'readOnly' : 'workspaceWrite');
+      assert.equal(backend.live.get(sessionId).threadId, threadId);
+      const receipt = requests.at(-1).input.find(v => v.type === 'custom_tool_call_output' && v.call_id === 'call_' + probe);
+      const output = JSON.stringify(receipt?.output || '');
+      // A resumed thread can retain old declarations in additional_tools.
+      // Check the exposed tools in the *current* Code Mode execution.
+      assert.ok(output.includes(plan ? 'PLAN_TOOL_undefined' : 'PLAN_TOOL_function'));
+      assert.ok(output.includes(source), 'Native sandbox could not read the input in ' + probe + ': ' + output.slice(0, 450));
+      if (plan) {
+        assert.match(output, /WRITE_(?:EACCES|EPERM|EROFS)/);
+        await assert.rejects(readFile(target), { code: 'ENOENT' });
+      } else {
+        assert.match(output, /WRITE_OK/);
+        assert.equal(await readFile(target, 'utf8'), 'OK');
+        assert.deepEqual(result.messages.at(-1).steps, expectedSteps.at(-1));
+        assert.deepEqual((await post('sessions', { sessionId })).messages.at(-1).steps, expectedSteps.at(-1));
+      }
+    }
+    await writeFile(path.join(workspace, 'retry-check.cjs'), "console.error('CHECK_FAILED');process.exitCode=1;\n", { flag: 'wx' });
+    const retry = 'text((await tools.exec_command({cmd:"node retry-check.cjs",login:false})).output);';
+    const patch = ['*** Begin Patch', '*** Update File: retry-check.cjs', '@@',
+      "-console.error('CHECK_FAILED');process.exitCode=1;", "+console.log('RETEST_OK');", '*** End Patch'].join('\n');
+    for (let i = 1; i <= 5; i++) probes.push({ name: 'retry_' + i, input: retry });
+    probes.push({ name: 'repair', input: 'text(await tools.apply_patch(' + JSON.stringify(patch) + '));' + retry });
+    const begin = requests.length;
+    const retried = await post('turns', { sessionId, requestId: id(), permission: 'ask', text: 'retesting' });
+    const reply = retried.messages.at(-1);
+    const checks = reply.progress.filter(row => row.command?.includes('node retry-check.cjs'));
+    assert.deepEqual(checks.map(row => row.exitCode), [1, 1, 1, 1, 1, 0]);
+    assert.equal(new Set(checks.map(row => row.command)).size, 1);
+    assert.equal(requests.length - begin, 7);
+    for (let i = 1; i <= 6; i++) {
+      const callId = i === 6 ? 'call_repair' : 'call_retry_' + i;
+      const receipt = requests[begin + i].input.find(v => v.type === 'custom_tool_call_output' && v.call_id === callId);
+      assert.ok(JSON.stringify(receipt?.output || '').includes(i === 6 ? 'RETEST_OK' : 'CHECK_FAILED'), callId);
+    }
+    assert.equal(reply.progress.filter(row => row.detail === 'retry-check.cjs' && !row.failed).length, 1);
+    assert.equal(backend.live.get(sessionId).threadId, threadId);
+    assert.equal((await post('sessions', { sessionId })).messages.at(-1).status, 'completed');
     await post('remove', { sessionId });
     assert.deepEqual(await backend.client.savedThreads([threadId], false), []);
     assert.equal((await backend.client.savedThreads([native.openai.id], false)).length, 1);

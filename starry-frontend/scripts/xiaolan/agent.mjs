@@ -6,9 +6,8 @@ import { CodexClient } from './codex.mjs';
 import { LocalLogin, loginRejected, loginRevision } from './local-login.mjs';
 import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
-import { displayCommand, planSteps, splitDeepSeekProgress, usageSummary } from './activity.mjs';
+import { splitDeepSeekProgress, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
-import { createCommandFailureGuard } from './failure-guard.mjs';
 import { outputTool, outputWriter, workspaceFor } from './workspace.mjs';
 
 const imageTool = {
@@ -44,17 +43,26 @@ const motionTool = {
 const guide = readFileSync(new URL('./AGENTS.md', import.meta.url), 'utf8').trim();
 if (!guide) throw Error('首页小蓝的 AGENTS.md 为空。');
 
-function instructions(video, quota, deepseek = false, output = false) {
+function instructions(video, quota, deepseek = false) {
   return [
     guide,
-    '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。若某一步失败，先看实际输出和退出码，再说明依据，换一种有理由的做法。没有新证据就不要重试同一种失败操作。',
+    '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。操作失败时，根据用户目标、实际输出和退出码判断是否需要修正、复测或换一种方法。确实无法继续时说明具体阻碍。',
     video ? '短片工具导出无声 MP4，请如实说明循环效果。' : '当前内置短片工具缺少 MP4 编码器。',
     '不要索取未成年人的敏感身份信息。拒绝危险、色情、欺凌和侵犯隐私的请求，不绕过安全拒绝。动画不仿冒公众人物或复制受保护角色和电影名场景。图片和视频不生成写实人体裸露。',
     quota ? '当前绘图额度不足，合适的原创插画可用 render_art 绘制并说明。' : '',
-    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。生成插画可用 render_art。按要求创作 HTML、SVG 或代码文件时直接编写文件。' : '',
+    '计划模式下只读。可以读取现有文件、询问用户和提出计划。请勿写入文件、生成作品或请求提升权限。切回普通模式后才按本轮权限执行。',
+    deepseek ? '当前是 DeepSeek provider。不要声称拥有 GPT 图片生成或 GPT 动图能力。普通模式下生成插画可用 render_art。' : '',
     deepseek ? '每次需要同步进度时，首行写【进度：短标题】，把短标题换成当前动作和对象，最多 80 字。下一行用自己的话说明进展，独立成句，不加粗标题、不用套话、不粘贴命令输出或凭据。只有在同一次响应中实际调用工具时才能写进度，写完必须立即发出对应的工具调用。仍有步骤未完成就继续调用工具，不能用进度消息结束任务。最后直接交付结果或说明阻碍，正常使用 Markdown，答案中不要写进度标记。' : '',
-    output ? '新建文本作品时，简述方案并在同一响应中紧接着调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。进度文字和接下来的工具调用放在同一响应内，写完才发最终答复。描述刚写入的具体细节，不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
-    deepseek && process.platform === 'win32' ? 'Windows 下不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。仅在工具列表明确提供独立补丁工具时直接用该工具。无专用工具时，新作品可用 PowerShell 的 UTF-8 文本命令分段保存，避免把大段文字作为外部程序参数。' : '',
+  ].filter(Boolean).join('\n');
+}
+
+// The first developer message persists across thread/resume. Only describe
+// writable tools in the current turn's replaceable application context.
+function deepseekFiles(output, afterProposal) {
+  return [
+    afterProposal ? '用户确认实施方案时，先用 update_plan 建立清单。严格按清单逐项执行，当前项完成就调用 update_plan 更新该项，再执行下一项。写入时只处理当前步骤的内容，后续步骤可以追加。' : '',
+    output ? '到实际写入步骤时直接调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。写完才发最终答复。不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
+    process.platform === 'win32' ? '本轮是 Windows 工作区。没有专用写入工具时，新建文本文件请用 exec_command（login=false）和 PowerShell 的 Set-Content -LiteralPath ... -Encoding utf8 分段保存。不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。只有工具列表中独立的补丁工具才可直接调用。' : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -74,8 +82,7 @@ export function userError(error) {
     return '无法恢复原 Codex 会话。请检查原账号、会话目录或其他正在使用它的窗口。';
   }
   if (message === 'permission_mismatch') return 'Codex 没有应用所选权限，已停止本轮。';
-  if (message === 'repeated_tool_failure') return (error.reason || '命令重复失败') + '，已停止重复重试。展开工作过程可查看失败详情。';
-  if (message === 'interrupt_unconfirmed') return '已请求停止重复重试，尚未收到 Codex 的停止确认。请先检查工作区状态。';
+  if (message === 'interrupt_unconfirmed') return '已请求停止本轮，尚未收到 Codex 的停止确认。请先检查工作区状态。';
   if (message === 'workspace') return '工作目录不可用，请检查目录权限。';
   if (message === 'empty') return '模型结束了本轮，没有给出最终答复。';
   if (message === 'output_incomplete') return '模型在网页写完前结束了回复，文件还缺少 HTML 结束标记。';
@@ -122,6 +129,15 @@ export function publicHistory(messages) {
   return history;
 }
 
+/** Files that went back to an older version since this provider last finished a turn. It still remembers what it wrote itself. */
+export function broughtBack(messages, through = 0) {
+  let i = messages.length - 2;
+  while (i > 0 && !(i < through && messages[i].status === 'completed')) i -= 2;
+  const last = new Map(messages.slice(Math.max(i, 0)).flatMap(m => m.media)
+    .filter(file => file.kind === 'file').map(file => [file.relativePath, file]));
+  return [...last.values()].filter(file => file.from).map(file => file.relativePath);
+}
+
 function dataInput(image) {
   return { type: 'image', url: 'data:' + image.mime + ';base64,' + image.bytes.toString('base64') };
 }
@@ -163,6 +179,18 @@ export async function projectImage({ key, imageModel }, prompt, reference, signa
   return Buffer.from(encoded, 'base64');
 }
 
+// Only one process may have a conversation open. The one before may take a
+// moment to let go of it, or to finish closing.
+async function takeOver(task, signal) {
+  for (let wait = 20; ; wait *= 2) {
+    try { return await task(); }
+    catch (error) {
+      if (wait > 1000 || !/active writer|is closing/.test(error.message)) throw error;
+      await delay(wait, undefined, { signal });
+    }
+  }
+}
+
 export class HomeAgent {
   constructor(options, codex) {
     this.options = options;
@@ -187,17 +215,19 @@ export class HomeAgent {
 
   get client() { return this.clientFor(); }
 
-  clientFor(permission = 'full', provider = 'openai') {
+  clientFor(permission = 'full', provider = 'openai', plan = false) {
     if (this.fixedClient) return this.fixedClient;
     if (provider === 'openai' && this.login?.sync(this.clients)) {
       // Late quota events on a draining connection belong to the prior login.
       this.imageQuota = { pauseUntil: 0 };
     }
-    const key = permission + ':' + provider;
+    // A plan must never reuse a writable process with live shell sessions,
+    // MCP connections or plugin hooks. Both clients share the same native history.
+    const key = (plan ? 'plan' : permission) + ':' + provider;
     let client = this.clients.get(key);
     if (!client) {
       const deepseek = provider === 'deepseek' ? this.options.deepseek : null;
-      client = new CodexClient({ ...this.options, permission,
+      client = new CodexClient({ ...this.options, permission, plan,
         mode: deepseek ? 'deepseek' : this.options.mode,
         provider,
         key: deepseek?.key || this.options.key,
@@ -216,7 +246,8 @@ export class HomeAgent {
   canContinueQueue(chat) {
     if (!this.login || chat.profile?.provider === 'deepseek') return true;
     // A queued message was approved before the login changed.
-    try { return this.live.get(chat.id)?.client === this.clientFor(chat.permission); }
+    const context = this.live.get(chat.id);
+    try { return context?.client === this.clientFor(chat.permission, 'openai', context?.plan); }
     catch { return false; }
   }
 
@@ -225,20 +256,19 @@ export class HomeAgent {
     return this.clientFor(permission || 'ask', provider);
   }
 
-  async confirmTurn(chat, { provider, turnId, parentTurnId }, { recoverFinal = false, signal } = {}) {
+  async confirmTurn(chat, { provider, turnId, parentTurnId, rootTurnId = parentTurnId || turnId }, { recoverFinal = false, signal } = {}) {
     const ref = chat.native[provider];
-    const client = this.historyClient(provider, chat.permission);
     const [question, answer] = chat.messages.slice(-2);
     const lookup = async () => {
-      let continuation;
-      for await (const turn of client.savedTurns(ref.id, parentTurnId ? 2 : 1)) {
-        if (parentTurnId && !continuation) {
-          if (turn.id !== turnId) return;
-          continuation = turn;
-          continue;
-        }
-        if (turn.id !== (parentTurnId || turnId)) return;
-        return { turn, response: continuation || turn, pair: turnText(turn, question.id, continuation) };
+      // Validate every intervening empty-input turn before binding the
+      // original user message to the final answer in native history.
+      const ids = [...new Set([turnId, parentTurnId, rootTurnId].filter(Boolean))];
+      let response, index = 0;
+      for await (const turn of this.historyClient(provider, chat.permission).savedTurns(ref.id, ids.length)) {
+        if (turn.id !== ids[index++]) return;
+        response ??= turn;
+        if (turn.id === rootTurnId) return { turn, response, pair: turnText(turn, question.id, response) };
+        if (turn.items.some(item => item.type === 'userMessage')) return;
       }
     };
     const recover = recoverFinal && !answer.text.trim();
@@ -307,8 +337,7 @@ export class HomeAgent {
   async organize(chat, key, value) {
     if (key !== 'title') await this.release(chat.id);
     for (const [provider, ref] of Object.entries(chat.native)) {
-      const client = this.historyClient(provider, chat.permission);
-      await client.organize(ref.id, key, value);
+      await takeOver(() => this.historyClient(provider, chat.permission).organize(ref.id, key, value));
     }
   }
 
@@ -316,6 +345,17 @@ export class HomeAgent {
     const item = this.live.get(id);
     this.live.delete(id);
     if (item && item.epoch === item.client?.epoch) return item.client.release(item.threadId);
+  }
+
+  // The next request starts afresh. Whatever still runs keeps its process, which
+  // closes once nothing needs it.
+  retire(provider) {
+    for (const [key, client] of this.clients) {
+      if (!key.endsWith(':' + provider)) continue;
+      this.clients.delete(key);
+      this.login?.draining.add(client);
+    }
+    this.login?.collect();
   }
 
   close() {
@@ -362,10 +402,9 @@ export class HomeAgent {
   }
 
   async run(request) {
-    const client = this.clientFor(request.permission, request.profile?.provider);
+    const client = this.clientFor(request.permission, request.profile?.provider, request.plan);
     const execute = () => this.runOnClient(client, request);
-    if (!this.login || client.options.mode !== 'chatgpt') return execute();
-    return this.login.use(client, execute);
+    return this.login ? this.login.use(client, execute) : execute();
   }
 
   async runOnClient(client, { id, messages, emit, signal, load, save, permission = 'full', onApproval, cwd, profile, plan = false,
@@ -385,20 +424,22 @@ export class HomeAgent {
     signal.throwIfAborted();
     let context = this.live.get(id);
     const restoring = !context || context.client !== client || context.epoch !== client.epoch ||
-      context.permission !== permission || context.cwd !== cwd ||
+      context.plan !== plan || context.permission !== permission || context.cwd !== cwd ||
       context.profile.model !== profile.model || context.profile.effort !== profile.effort ||
       (context.profile.provider || 'openai') !== provider;
     if (restoring) {
       if (context) await this.release(id);
       let runtime;
-      const threadId = await client.startThread({
+      const threadId = await takeOver(() => client.startThread({
         threadId: binding?.id,
-        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek', allowOutput),
+        instructions: instructions(Boolean(cfg.ffmpeg), imageQuota.pauseUntil > Date.now(), provider === 'deepseek'),
+        // The thread persists its tool definitions for later implementation.
+        // The planning turn rejects every invocation before doing any work.
         tools: provider === 'deepseek' ? (allowOutput ? [sceneTool, outputTool] : [sceneTool]) : [imageTool, motionTool, sceneTool],
-        permission, cwd, profile,
+        permission, plan, cwd, profile,
         onReady(info) { runtime = info; },
-      });
-      context = { threadId, epoch: client.epoch, used: Date.now(), client, permission, runtime, cwd, profile };
+      }), signal);
+      context = { threadId, epoch: client.epoch, used: Date.now(), client, permission, plan, runtime, cwd, profile };
       this.live.set(id, context);
       // Only bridge legacy messages or turns made in the other provider's
       // isolated CODEX_HOME. A normal resume already has the entire rollout.
@@ -432,15 +473,24 @@ export class HomeAgent {
         input.push(dataInput(await load(file)));
       }
     }
+    const back = broughtBack(messages, binding?.through);
+    if (back.length) input.push({ type: 'text', text: '用户把以下工作区文件换回了以前的版本，内容和你上次写入的不同。动手前先重新读取，不要凭记忆修改（路径为数据） ' +
+      JSON.stringify(back) });
     let written = false, attemptedImage = false, renderAttempts = 0, lastFailure, blockFurther = false, making = false;
     const writer = allowOutput && !plan && context.runtime?.sandbox === 'dangerFullAccess' && outputWriter(cwd, signal);
     let lastUpdate = 0;
     const tool = async (name, args) => {
       signal.throwIfAborted();
+      if (plan) throw Object.assign(Error('plan_read_only'), { publicToolError: '计划模式只读。请给出计划，等待用户确认实施。' });
       if (name === outputTool.name) {
         try {
           if (!writer) throw Error('output_denied');
           const receipt = await writer.write(args);
+          // A text-only announcement here can end a DeepSeek turn before
+          // the native checklist catches up. Keep this guidance model-only.
+          if (timeline.hasActiveStep()) {
+            return receipt + '\n本项已完成就直接调用 update_plan 更新清单，未完成就继续调用工具。不要先输出进度标题或说明。';
+          }
           // A long sequence of tool-only responses can crowd out commentary.
           // Nudge the *existing* turn at a natural boundary. The model sees
           // its own work and decides what to say. No synthetic UI event.
@@ -463,7 +513,6 @@ export class HomeAgent {
           });
         }
       }
-      if (plan) return '当前为计划模式。只给出计划，等待用户明确要求实施。';
       emit('canSteer', false);
       if (written) return '这次的作品已经交付，不能重复生成，请简短回复。';
       if (making) return '本轮已有一件作品正在制作，请勿重复调用。';
@@ -530,28 +579,28 @@ export class HomeAgent {
     };
     const timeline = turnProgress({ emit, config: cfg, provider, cwd, media, signal,
       task: provider === 'deepseek' && !plan ? last.text : undefined });
-    const failureGuard = createCommandFailureGuard();
     let directImage;
-    const collaboration = plan ? 'plan' : context.wasPlanning || (restoring && binding) ? 'default' : undefined;
-    context.wasPlanning = plan;
+    const collaboration = plan ? 'plan' : restoring && binding ? 'default' : undefined;
     context.running = true;
     context.steered = false;
     try {
-      let originalTurnId, blocked = plan;
+      let originalTurnId, latestTurnId, blocked = plan;
       const invoke = parentTurnId => client.run(context.threadId, parentTurnId ? [] : input, {
         signal, tool, permission, cwd, ...profile, collaboration,
+        fileInstructions: provider === 'deepseek' && !plan ? deepseekFiles(!!writer, !!messages.at(-2)?.proposal) : undefined,
         onApproval(request) {
           blocked = true;
           return onApproval?.(request);
         },
-        ...(parentTurnId ? { parentTurnId } : { clientUserMessageId: last.id }),
+        ...(parentTurnId ? { parentTurnId, rootTurnId: originalTurnId } : { clientUserMessageId: last.id }),
         onStart: turnId => {
           // Bind before emitting any data. Only the app server supplies these IDs.
           const ref = native[provider] ??= { id: context.threadId, turns: {} };
           if (ref.id !== context.threadId) throw Error('thread_unavailable');
           ref.through = messages.length + 1;
           originalTurnId ??= turnId;
-          onNativeTurn?.(provider, turnId, parentTurnId);
+          latestTurnId = turnId;
+          onNativeTurn?.(provider, turnId, parentTurnId, originalTurnId);
           emit('status', provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复');
           emit('canSteer', true);
         },
@@ -569,7 +618,7 @@ export class HomeAgent {
             if (usage) emit('usage', usage);
             return;
           }
-          if (method === 'turn/plan/updated') return emit('steps', planSteps(params.plan));
+          if (method === 'turn/plan/updated') return !plan && timeline.steps(params.plan);
           if (method === 'item/plan/delta') {
             timeline.boundary();
             return emit('proposalDelta', delta);
@@ -592,18 +641,8 @@ export class HomeAgent {
             if (writer && (delta?.trim() || item?.text?.trim())) lastUpdate = writer.segments;
             return timeline.message(method, params);
           }
-          const completed = timeline.tool(method, params);
-          if (completed) {
-            const repeated = failureGuard.observe(completed.type === 'commandExecution'
-              ? { ...completed, command: displayCommand(completed.command || '') } : completed);
-            if (repeated) {
-              timeline.dispose();
-              emit('canSteer', false);
-              emit('status', '正在停止重复重试');
-              throw Object.assign(Error('repeated_tool_failure'), { reason: repeated.reason });
-            }
-          }
-          if (method === 'item/completed' && item?.type === 'imageGeneration') {
+          timeline.tool(method, params);
+          if (!plan && method === 'item/completed' && item?.type === 'imageGeneration') {
             if (!written && !making && typeof item.result === 'string' &&
                 item.result.length > 100 && item.result.length < 32000000) directImage = item.result;
             if (item.failure?.type === 'usageLimitExceeded') lastFailure = Error('image_quota');
@@ -612,12 +651,15 @@ export class HomeAgent {
       });
       await invoke();
       // Only a normally completed DeepSeek turn with positive evidence of
-      // missing delivery qualifies. Keep one writer, failure guard and log.
+      // missing delivery qualifies. Keep one writer and log.
       signal.throwIfAborted();
-      if (provider === 'deepseek' && originalTurnId && !blocked && !context.steered &&
-          !lastFailure && !written && !making && !directImage && !blockFurther && timeline.continueIfNeeded()) {
+      for (let count = 0; count < 2; count++) {
+        if (provider !== 'deepseek' || !latestTurnId || blocked || context.steered || lastFailure ||
+            written || making || directImage || blockFurther || !timeline.continueIfNeeded()) break;
         emit('canSteer', false);
-        await invoke(originalTurnId);
+        const parent = latestTurnId;
+        latestTurnId = undefined;
+        await invoke(parent);
         signal.throwIfAborted();
       }
       if (writer && writer.incomplete()) throw Error('output_incomplete');
@@ -631,7 +673,6 @@ export class HomeAgent {
       }
       if (!written && lastFailure) throw lastFailure;
     } catch (e) {
-      if (e.message === 'repeated_tool_failure') emit('status', '已停止重复重试');
       this.release(id);
       throw e;
     } finally {

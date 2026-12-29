@@ -1,8 +1,12 @@
 .xlf-pane {
+  /* What a sidebar and a chat of about 500px leave, and never less than 46%. No matter whether the
+     sidebar is there: opening it moves the chat, and the work stays still. */
+  --xlf-width: max(46cqw, 85cqw - 280px - var(--xl-side));
   position: relative;
   min-width: 0;
   min-height: 0;
-  flex: 0 0 var(--xlf-width);
+  flex: 0 1 var(--xlf-width);
+  outline: none;
   display: flex;
   flex-direction: column;
   border-left: 1px solid var(--xl-line);
@@ -14,7 +18,7 @@
 /* It slides at its final width, so the page being previewed is laid out once. */
 .is-leaving > .xlf-pane { margin-right: calc(-1 * var(--xlf-width)); }
 @starting-style { .xlf-pane { margin-right: calc(-1 * var(--xlf-width)); } }
-.xlf-pane.is-wide { position: absolute; inset: 0; z-index: 12; border: 0; margin-right: 0; }
+.xlf-pane.is-wide { position: absolute; inset: 0; z-index: 2; border: 0; margin-right: 0; }
 .is-leaving > .xlf-pane.is-wide { margin-right: 0; opacity: 0; }
 .xl-chat:has(> .xl-linger:not(.is-leaving) > .xlf-pane.is-wide) > .xl-main { visibility: hidden; }
 .xlf-pane .xl-tool, .xlf-pane .xl-action { flex: none; text-decoration: none; }
@@ -38,14 +42,20 @@
 }
 .xlf-handle:is(:hover,:focus-visible,:active)::after { opacity: .55; }
 .xlf-pane.is-wide .xlf-handle { display: none; }
-.xlf-head, .xlf-tabs, .xlf-row, .xlf-open, .xlf-text-actions {
+/* Name and buttons, then how to look at the file and which version of it. */
+.xlf-bar { display: grid; grid: 53px auto / auto minmax(0, 1fr) auto; flex: none; border-bottom: 1px solid var(--xl-line); }
+.xlf-head, .xlf-versions, .xlf-tabs, .xlf-tools, .xlf-row, .xlf-open, .xlf-text-actions {
   min-width: 0;
   display: flex;
   align-items: center;
   flex-shrink: 0;
   gap: 2px;
 }
-.xlf-head { padding: 8px 12px; min-height: 54px; border-bottom: 1px solid var(--xl-line); }
+.xlf-head { grid-column: span 2; padding-left: 12px; }
+.xlf-tools { grid-area: 1 / 3; padding: 0 12px 0 2px; }
+.xlf-tabs, .xlf-versions { grid-row: 2; height: 45px; border-top: 1px solid var(--xl-line); }
+.xlf-tabs { padding-left: 12px; }
+.xlf-versions { grid-column: 2 / -1; justify-content: flex-end; padding: 0 12px 0 2px; }
 .xlf-head h3, .xlf-open strong, .xlf-open small {
   display: block;
   white-space: nowrap;
@@ -76,13 +86,7 @@
 .xlf-open small { font-size: 12px; color: var(--xl-quiet); margin-top: 2px; }
 .xlf-open:disabled { opacity: 1; cursor: default; }
 .xlf-open .xl-cover { --xl-cover: 64; }
-.xlf-tabs {
-  padding: 6px 12px;
-  border-bottom: 1px solid var(--xl-line);
-  min-height: 44px;
-}
-.xlf-tabs > span { flex: 1; }
-.xlf-tabs > button:not(.xl-tool), .xlf-tabs select {
+.xlf-bar button:not(.xl-tool, .xl-menu *) {
   font: inherit;
   color: var(--xl-dim);
   font-size: 13px;
@@ -94,16 +98,14 @@
   white-space: nowrap;
   line-height: 1.4;
 }
-.xlf-tabs > button:hover, .xlf-tabs select:hover { background-color: var(--xl-hover); color: var(--xl-ink); }
+.xlf-bar button:not(.xl-tool, .xl-menu *):hover { background-color: var(--xl-hover); color: var(--xl-ink); }
 .xlf-tabs > button[aria-pressed=true] { background: var(--xl-active); color: var(--xl-ink); }
-/* The same arrow as on the model menu, in place of the system's. */
-.xlf-tabs select {
-  appearance: none; min-width: 0; width: max-content; max-width: 140px; padding-right: 24px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238f8f8f' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E") right 6px center no-repeat;
-}
-.xlf-tabs > button.xlf-latest { color: var(--xl-ink); }
 .xlf-body, .xlf-text { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
 .xlf-body iframe { display: block; width: 100%; height: 100%; flex: 1; min-height: 0; border: 0; background: white; }
+/* The next version, or the next copy while it is being made, lies on top, unseen until it is drawn. */
+.xlf-live { position: relative; flex: 1; min-height: 0; }
+.xlf-live > iframe { position: absolute; inset: 0; transition: opacity .2s; }
+.xlf-live > [inert] { opacity: 0; }
 .xlf-visual {
   display: grid;
   flex: 1;
@@ -182,15 +184,29 @@
 .xlf-table table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
 .xlf-table :is(th,td) { white-space: pre-wrap; min-width: 72px; max-width: 320px; padding: 8px 12px; overflow-wrap: anywhere; text-align: left; border-bottom: 1px solid var(--xl-line); }
 .xlf-table th { position: sticky; top: -16px; background: var(--xl-soft); font-weight: 400; color: var(--xl-dim); }
+/* Beside the chat the bar runs up to the window's own buttons. From 700px it is one row, and the name still has room. */
+@container xl-chat (width > 900px) {
+  .xlf-tools { padding-right: var(--xl-corner); }
+  .xlf-tools:not(:empty)::after { content: ""; width: 1px; height: 16px; margin: 0 6px; background: var(--xl-line); }
+  @container xl-files (width >= 700px) {
+    .xlf-bar { display: flex; height: 54px; }
+    /* A long name gives way. The buttons never do. */
+    .xlf-head { flex-shrink: 1; }
+    .xlf-head h3 { flex: 0 1 auto; }
+    .xlf-tabs, .xlf-versions { height: auto; padding: 0; border: 0; }
+    .xlf-tabs { margin-left: auto; padding-left: 8px; }
+  }
+}
 @container xl-chat (max-width: 900px) {
   .xl-linger > .xlf-pane { position: absolute; inset: 0; z-index: 12; border: 0; margin-right: 0; }
   .is-leaving > .xlf-pane { transform: translateX(100%); }
   @starting-style { .xlf-pane { transform: translateX(100%); } }
-  .xlf-pane .xlf-expand, .xlf-handle { display: none; }
+  .xlf-handle { display: none; }
 }
 @container xl-files (max-width: 385px) {
-  .xlf-head, .xlf-tabs { padding-inline: 6px; gap: 1px; }
-  .xlf-tabs > button:not(.xl-tool) { padding-inline: 6px; }
+  .xlf-head, .xlf-tabs, .xlf-versions, .xlf-tools { gap: 1px; }
+  .xlf-head, .xlf-tabs { padding-left: 6px; }
+  .xlf-versions, .xlf-tools { padding: 0 6px 0 1px; }
+  .xlf-tabs > button { padding-inline: 6px; }
   .xlf-list { padding-inline: 6px; }
-  .xlf-tabs > .xlf-latest { display: none; }
 }

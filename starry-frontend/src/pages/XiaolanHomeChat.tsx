@@ -1,25 +1,46 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, useState, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { Toaster, toast } from 'sonner';
 import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
-import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/XiaolanSidebar';
+import { ExecutionButton, XiaolanExecution } from '../components/XiaolanExecution';
+import { executionView, type ExecutionChoice } from '../lib/xiaolanExecution';
+import { TopicActions, TopicDialog, XiaolanSidebar, type Page } from '../components/XiaolanSidebar';
+import { XiaolanSharing } from '../components/XiaolanSharing';
+import { XiaolanWorks } from '../components/XiaolanWorks';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
+import { picking, Said, XiaolanQuote } from '../components/XiaolanQuote';
+import { CallOffer } from '../components/XiaolanNotify';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
-import { Glide, Linger, Waiting } from '../components/XiaolanTransitions';
-import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } from '../lib/xiaolan';
-import { groupFiles, versionName } from '../lib/xiaolanFiles';
-import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
-import { useXiaolan } from '../lib/useXiaolan';
+import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
+import { mediaUrl, type HistoryItem, type Media, type Message, type Upload, type Work } from '../lib/xiaolan';
+import { arrange, columnsIn } from '../lib/xiaolanColumns';
+import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
+import { commandKey, shortcut } from '../lib/xiaolanKeys';
+import { arrived, blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { plainPoints } from '../lib/xiaolanPoint';
+import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
+import { keepFull, marked } from '../lib/xiaolanStep';
+import { drafts, useXiaolan } from '../lib/useXiaolan';
+import { openState, type News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
+import '../styles/xiaolan-point.css';
+import '../styles/xiaolan-quote.css';
+import '../styles/xiaolan-versions.css';
 
 function reuse(file: Media): Upload {
   return { name: file.title, dataUrl: mediaUrl(file), mediaName: file.name, size: file.size,
     document: file.kind === 'attachment' || file.kind === 'file' };
+}
+
+/** Why these cannot join what is in the composer already. */
+function tooMuch(there: Upload[], incoming: (File | Media)[]) {
+  if (there.length + incoming.length > 6) return '一次最多添加 6 个附件。';
+  if ([...there, ...incoming].reduce((sum, file) => sum + (file.size || 0), 0) > uploadLimit) return '附件总大小不能超过 8 MB。';
 }
 
 function Artwork({ file, version, preview, edit }: { file: Media; version?: string; preview: () => void; edit: () => void }) {
@@ -28,7 +49,10 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
   const src = mediaUrl(file);
   const video = file.kind === 'video';
   const upload = file.kind === 'upload';
-  if (file.kind === 'file' || file.kind === 'attachment') return <FileResult file={file} version={version} preview={preview}/>;
+  if (file.kind === 'file' || file.kind === 'attachment') {
+    const card = <FileResult file={file} version={version} preview={preview}/>;
+    return file.at ? <div className="xl-restored"><div>{card}</div></div> : card;
+  }
   return <figure className={'xl-art' + (upload ? ' is-upload' : '')}
     style={video ? { '--xl-ratio': file.width / file.height } as CSSProperties : undefined}>
     {failed
@@ -47,48 +71,75 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
   </figure>;
 }
 
-export type XiaolanDraft = Draft;
-const fullText = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)].join('\n');
+export { FileCover } from '../components/XiaolanCover';
+const saidIn = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)];
 
-export default function XiaolanHomeChat({ onClose, drafts }: {
-  onClose: () => void; drafts: Map<string, XiaolanDraft>;
+export default function XiaolanHomeChat({ onClose, first, still, tell, change }: {
+  onClose: () => void; /** The chat to open, otherwise the last one. */ first?: string;
+  /** It was open before a refresh, so nothing in it enters again. */ still?: boolean;
+  /** Hears how the chat on screen is doing. */ tell: (chat?: News) => void;
+  /** Brings another chat on screen. */ change: Ref<(id: string) => void>;
 }) {
-  const api = useXiaolan(drafts);
+  const api = useXiaolan(first);
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
   const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
-  const [expanded, setExpanded] = useState(false);
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 960);
-  const [sidebar, setSidebar] = useState(() => window.innerWidth >= 960);
-  const desktopSidebar = useRef(sidebar);
+  const [expanded, setExpanded] = useState(() => !!marked()?.full);
+  const [columns, setColumns] = useState(() => columnsIn(window.innerWidth));
+  const [planColumns, setPlanColumns] = useState(() => columnsIn(window.innerWidth, 'plan'));
+  const narrow = columns === 1;
+  // Whether the student keeps the sidebar open. It outlasts a window with no room for it.
+  const [docked, setDocked] = useState(!narrow);
+  const [drawer, setDrawer] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
+  // A page in the chat's place.
+  const [page, setPage] = useState<Page>();
+  // The work that is open there, in one of its versions.
+  const [piece, setPiece] = useState<{ work: Work; file: Media }>();
+  // It came along from there, and stays open while its chat arrives.
+  const brought = useRef(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
-  const restoreSidebar = useRef(false);
+  const [executionChoice, setExecutionChoice] = useState<ExecutionChoice>();
+  const returnToPlan = useRef<HTMLElement | null>(null);
+  const lastWork = useRef<Media | 'list'>('list');
+  if (inspector) lastWork.current = inspector;
   const [reading, setReading] = useState(false);
   const [away, setAway] = useState(false);
   const [, redraw] = useReducer((v: number) => v + 1, 0);
   const field = useRef<HTMLTextAreaElement>(null);
   const scroll = useRef<HTMLDivElement>(null);
   const bottom = useRef(true);
+  const lastTop = useRef(0);
   const readingStep = useRef<Element | null>(null);
+  const place = useRef<{ el: Element; top: number }>(undefined);
   const wasOutside = useRef(false);
-  const { sessionId, messages } = chat;
+  const { sessionId } = chat;
+  const messages = useMemo(() => withLive(chat.messages, chat.live), [chat.messages, chat.live]);
   const welcome = !messages.length && chat.pending !== 'unknown';
   const tail = messages.at(-1);
+  const state = openState(chat, tail?.status);
+  useEffect(() => tell(state && { id: sessionId, title: chat.title, state, media: state === 'done' ? tail!.media : [] }), [tell, sessionId, chat.title, state]);
   // A work delivered once needs no number.
   const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
   const current = history.find(h => h.id === sessionId);
   const wanted = history.some(h => h.id !== sessionId && !h.archived && (h.waiting || h.unread));
-  const draft = drafts.get(sessionId) || blank;
+  const draft = composerDraft(drafts, chat);
   // Let a sent message or a changed setting reach the gateway first.
   const switchingDisabled = reading || chat.pending === 'saving' || (busy && !chat?.requestId);
   const blocked = connecting || lost || !sessionId || !!chat?.archived;
   const disabled = blocked || busy || reading || !!chat?.queue?.length;
-  const overlay = narrow || !!inspector;
+  // The work belongs to the chat. It steps aside with it.
+  const work = page ? piece?.file : inspector;
+  const execution = executionView(messages, narrow, executionChoice);
+  const planPanel = !work && !page ? execution.panel : undefined;
+  const proposal = planPanel && messages[messages.indexOf(planPanel) - 2];
+  const { overlay, sidebar, covered } = arrange({
+    columns: planPanel ? planColumns : columns, work: !!(work || planPanel), docked, drawer,
+  });
   const beside = sidebar && !overlay;
-  const covered = (overlay && sidebar) || (narrow && !!inspector);
-  const canDrop = !reading && !blocked && !edit && !covered && !inspector;
+  const workButton = work ? '收起作品' : narrow ? '对话文件' : '显示作品';
+  const canDrop = !reading && !blocked && !edit && !page && !covered && !inspector;
   const { rootRef: dialog, getRootProps, getInputProps, isDragActive, open } = useDropzone({
     noClick: true, noKeyboard: true, noDragEventsBubbling: true,
     // Keep drag and picker on one path. Only take individual files, never recurse into a dropped folder.
@@ -116,27 +167,30 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   }, [api.error, lost, edit, setError]);
   useEffect(() => () => { toast.dismiss('xiaolan-error'); }, [sessionId]);
 
-  const focus = useCallback(() => requestAnimationFrame(() => field.current?.focus({ preventScroll: true })), []);
-  const hideSidebar = useCallback(() => {
-    // Ctrl+K is a one-time action. Don't replay it when the drawer mounts again.
-    setSidebar(false);
-    setSearchTick(0);
-  }, []);
-  const inspect = useCallback((file: Media | 'list') => {
-    if (!inspector) restoreSidebar.current = sidebar && !narrow;
-    hideSidebar();
-    setInspector(file);
-  }, [inspector, sidebar, narrow, hideSidebar]);
+  const focus = useCallback(() => requestAnimationFrame(() => {
+    // While a question stands in for the composer, the keyboard belongs to it.
+    const form = field.current?.form;
+    (form?.hidden ? form.parentElement!.querySelector<HTMLElement>('.xl-approval') : field.current)?.focus({ preventScroll: true });
+  }), []);
+  // Ctrl+K is a one-time action. Don't replay it when the sidebar mounts again.
+  useLayoutEffect(() => { if (!sidebar) setSearchTick(0); }, [sidebar]);
+  // A drawer left open must not come back the next time room runs out.
+  useLayoutEffect(() => { if (!overlay) setDrawer(false); }, [overlay]);
+  /** What is being read: the thing just pressed, or else the first block that starts on screen. */
+  function hold(node: Element, el?: Element) {
+    const { top } = node.getBoundingClientRect(), y = (el: Element) => el.getBoundingClientRect().top - top;
+    el ??= Array.from(node.querySelectorAll('.xl-content > *, .xl-markdown > *')).find(el => y(el) >= 0);
+    place.current = el && { el, top: y(el) };
+  }
   const jump = useCallback(() => {
     readingStep.current = null;
     bottom.current = true;
     setAway(false);
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    const node = scroll.current;
+    if (!node) return;
+    node.scrollTop = node.scrollHeight;
+    lastTop.current = node.scrollTop;
   }, []);
-  useLayoutEffect(() => {
-    // Shrinking into the drawer should not change the user's desktop preference.
-    if (!narrow || inspector) desktopSidebar.current = sidebar && !inspector;
-  }, [sidebar, narrow, inspector]);
   useLayoutEffect(() => {
     const el = dialog.current as HTMLDialogElement;
     const view = window.visualViewport;
@@ -149,15 +203,13 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
       } else delete el.dataset.keyboard;
     };
     el.showModal();
-    // Switch to the drawer and close the desktop sidebar in the same render.
-    // A transient overlay makes the composer inert and loses keyboard focus.
-    let wasNarrow = false;
+    if (still) for (const entrance of el.getAnimations({ subtree: true }))
+      if (/^xl-(enter|up)$/.test((entrance as CSSAnimation).animationName)) entrance.finish();
+    // Dragging the window should only rerender the transcript at a breakpoint.
     const observer = new ResizeObserver(() => {
-      const compact = el.clientWidth <= 900;
-      if (compact && !wasNarrow) hideSidebar();
-      if (!compact && wasNarrow && desktopSidebar.current) setSidebar(true);
-      wasNarrow = compact;
-      setNarrow(compact);
+      const width = el.clientWidth;
+      setColumns(columnsIn(width));
+      setPlanColumns(columnsIn(width, 'plan'));
     });
     observer.observe(el);
     fit();
@@ -169,12 +221,17 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
       view?.removeEventListener('scroll', fit);
       el.close();
     };
-  }, [dialog, hideSidebar]);
+  }, [dialog]);
   useLayoutEffect(() => {
-    setInspector(undefined);
+    if (!brought.current) { setInspector(undefined); lastWork.current = 'list'; }
+    brought.current = false;
     jump();
     // Before the new composer is painted, so its focus ring never blinks.
-    if (matchMedia('(pointer: fine)').matches) field.current?.focus({ preventScroll: true });
+    if (matchMedia('(pointer: fine)').matches) {
+      field.current?.focus({ preventScroll: true });
+      // Go on writing after the draft, not in front of it.
+      field.current?.setSelectionRange(field.current.value.length, field.current.value.length);
+    }
   }, [visit, jump]);
   useLayoutEffect(() => {
     const step = readingStep.current;
@@ -183,44 +240,120 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
       const node = scroll.current;
       if (node && node.scrollHeight - node.scrollTop - node.clientHeight < 54) bottom.current = true;
     }
-    if (bottom.current) jump();
+    if (bottom.current && !picking(scroll.current)) jump();
   }, [tail, jump, sessionId, expanded]);
   useEffect(() => {
     const node = scroll.current;
     if (!node?.firstElementChild) return;
     const observer = new ResizeObserver(() => {
-      if (bottom.current) jump();
+      // From here on a new work slides in. What was there as the chat opened just stands there.
+      node.dataset.open = '';
+      // Words being picked must not slide away under the pointer.
+      if (bottom.current && !picking(node)) jump();
       else {
+        if (bottom.current) hold(node);
+        // A column that changes its width wraps the text above anew. What is being read stays where it is.
+        const { el, top } = place.current || {};
+        if (el?.isConnected) node.scrollTop += el.getBoundingClientRect().top - node.getBoundingClientRect().top - top!;
+        lastTop.current = node.scrollTop;
         const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 54;
-        if (atEnd && !readingStep.current) bottom.current = true;
+        bottom.current = atEnd && !readingStep.current;
         setAway(!atEnd);
       }
     });
     observer.observe(node);
     observer.observe(node.firstElementChild);
-    return () => observer.disconnect();
+    return () => { observer.disconnect(); delete node.dataset.open; };
   }, [sessionId, !!messages.length, jump]);
 
-  // The launcher keeps drafts in memory across closes, thread changes and page switches.
+  // Drafts outlive closing the window, changing the chat or the page, and a refresh.
   function update(patch: Partial<Draft>) {
+    if (patch.plan !== undefined && !patch.sent) {
+      patch.exitedPlan = !patch.plan && tail?.runtime?.plan ? tail.id : undefined;
+    }
     saveDraft(drafts, sessionId, patch);
     redraw();
   }
-  function closeSidebar() { hideSidebar(); focus(); }
+  const setSidebar = overlay ? setDrawer : setDocked;
+  function openSidebar() { if (narrow) { setInspector(undefined); setPiece(undefined); } setSidebar(true); }
+  function closeSidebar() { setSidebar(false); focus(); }
   function dismissPreview() {
-    if (restoreSidebar.current && !narrow) setSidebar(true);
+    if (page) { setPiece(undefined); return; }
     setInspector(undefined);
     focus();
   }
-  function search() { if (narrow) setInspector(undefined); setSidebar(true); setSearchTick(v => v + 1); }
-  function changeChat(id?: string) {
-    if (switchingDisabled) return;
-    if (overlay) hideSidebar();
+  /** After that the student says what to change. Where the panel covers the chat, it makes room for that. */
+  async function restore(file: Media, id = sessionId) {
+    const item = await api.restore(file.name, id);
+    if (!item) return;
+    jump();
+    if (narrow) { dismissPreview(); return; }
+    focus();
+    return item;
+  }
+  function openExecution(selected: string) {
+    if (!tail) return;
+    returnToPlan.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDrawer(false);
     setInspector(undefined);
+    setExecutionChoice({ turn: tail.id, selected, narrow });
+  }
+  function hideExecution(focusTarget?: HTMLElement) {
+    if (!tail) return;
+    setExecutionChoice({ turn: tail.id, narrow });
+    requestAnimationFrame(() => {
+      const target = focusTarget ?? returnToPlan.current;
+      (target?.isConnected ? target : dialog.current?.querySelector<HTMLElement>('.xl-top .xlp-show'))?.focus({ preventScroll: true });
+      returnToPlan.current = null;
+    });
+  }
+  function readProposal() {
+    if (!proposal) return;
+    const el = document.getElementById('xl-proposal-' + proposal.id);
+    if (!el) return;
+    // The chat is inert until the mobile drawer has been dismissed.
+    if (narrow) hideExecution(el);
+    else el.focus({ preventScroll: true });
+    bottom.current = false;
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+  function search() { openSidebar(); setSearchTick(v => v + 1); }
+  function openPage(next: Page) { setDrawer(false); setPiece(undefined); setPage(next); }
+  function closePage() {
+    setPage(undefined);
+    if (matchMedia('(pointer: fine)').matches) focus();
+  }
+  function changeChat(id?: string, along?: Media) {
+    if (switchingDisabled) return;
+    setDrawer(false);
+    if (along) setInspector(along);
+    // The chat never left. It only comes back into view.
+    if (page && id === sessionId) { closePage(); return; }
+    setPage(undefined);
+    if (!along) { setInspector(undefined); setPiece(undefined); }
+    brought.current = !!along;
     // An empty chat already is a new one.
-    if (id || !welcome || lost) void select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile);
+    const there = id || !welcome || lost ? select(id, !id, id ? undefined : chat?.permission, id ? undefined : chat?.profile) : undefined;
     // On a touch screen this would bring up the keyboard.
     if (matchMedia('(pointer: fine)').matches) focus();
+    return there;
+  }
+  useImperativeHandle(change, () => id => { if (id !== sessionId || page) changeChat(id); });
+  /** To the chat a work was made in. With `change` the work goes into the composer there, or an older version of it becomes the newest again.
+   *  It stays open, unless it would cover the chat. */
+  async function goHome({ work: { chat: id, versions }, file }: NonNullable<typeof piece>, change?: boolean) {
+    const older = change && file.name !== versions.at(-1)!.name;
+    const { uploads } = drafts.get(id) || blank;
+    const added = change && !older && !uploads.some(item => item.mediaName === file.name);
+    const problem = added && tooMuch(uploads, [file]);
+    if (added && !problem) saveDraft(drafts, id, { uploads: [...uploads, reuse(file)] });
+    const there = changeChat(id, narrow ? undefined : file);
+    if (problem) setError(problem);
+    if (change) focus();
+    if (!older) return;
+    await there;
+    const item = await restore(file, id);
+    if (item) setInspector(item);
   }
   async function submitEdit(item: HistoryItem, title?: string) {
     if (title !== undefined) {
@@ -238,11 +371,8 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   async function add(files: FileList | File[] | Media) {
     if (!sessionId || reading || blocked) return;
     const incoming = files instanceof FileList ? Array.from(files) : Array.isArray(files) ? files : [files];
-    if (incoming.length + draft.uploads.length > 6) { setError('一次最多添加 6 个附件。'); return; }
-    const already = draft.uploads.reduce((sum, file) => sum + (file.size || 0), 0);
-    if (incoming.reduce((sum, file) => sum + (file.size || 0), already) > uploadLimit) {
-      setError('附件总大小不能超过 8 MB。'); return;
-    }
+    const problem = tooMuch(draft.uploads, incoming);
+    if (problem) { setError(problem); return; }
     if (incoming.some(file => !(file instanceof File) && draft.uploads.some(f => f.mediaName === file.name))) {
       setError('这份附件已在输入框里。'); return;
     }
@@ -260,12 +390,16 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   }
   function submit(enqueue = false) {
     if (blocked || reading || !sessionId || steering || stopping) return;
-    const { draft: text, uploads, plan } = draft;
+    const { draft: text, uploads, plan, quote } = draft;
     if (!text.trim() && !uploads.length) return;
+    const over = text.trim().length - roomFor(quote);
+    if (over > 0) { setError('这条消息多了 ' + over + ' 字，请删短一点再发。'); return; }
+    const message = withQuote({ quote, draft: text.trim() });
     const accepted = () => {
       const latest = drafts.get(sessionId);
       if (latest) update({
         ...(latest.draft === text ? { draft: '' } : {}),
+        ...(latest.quote === quote ? { quote: undefined } : {}),
         ...(latest.uploads === uploads ? { uploads: [] } : {}),
       });
       if (!enqueue) jump();
@@ -273,32 +407,61 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     };
     if (busy) {
       if (!text.trim() || uploads.length || !chat?.requestId) return;
-      if (enqueue) void api.queue(text, accepted);
-      else if (chat.canSteer && !approval) void steer(text, accepted);
+      if (enqueue) void api.queue(message, accepted);
+      else if (chat.canSteer && !approval) void steer(message, accepted);
     } else if (!enqueue && !chat?.queue?.length) {
-      const id = send(text, uploads, plan);
+      const id = send(message, uploads, plan);
       if (!id) return;
-      update({ draft: '', uploads: [], sent: { id, draft: text, uploads, plan } });
+      update({ draft: '', quote: undefined, uploads: [], sent: { id, draft: text, uploads, plan, quote } });
       jump();
       focus();
     }
   }
+  function takeQuote(quote: string) {
+    const over = draft.draft.length - roomFor(quote);
+    if (over > 0) { setError('加上这段引用多了 ' + over + ' 字，请先把输入框里的话删短一点。'); return; }
+    update({ quote });
+    // At once, or a phone keeps its keyboard down.
+    field.current?.focus({ preventScroll: true });
+  }
   function reuseQuestion(question: Message, retry: boolean, plan: boolean) {
-    const text = fullText(question);
-    if (text.length > 8000) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
+    // Sent once more as it was. In the composer only the words can be read.
+    const { draft: text, quote } = join(...saidIn(question).map(said => ({ ...blank, ...splitQuote(retry ? said : plainPoints(said)) })));
+    if (text.length > roomFor(quote)) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
     const uploads = question.media.map(reuse);
     if (retry) {
       if (disabled) return;
       jump();
-      send(text, uploads, plan);
+      send(withQuote({ draft: text, quote }), uploads, draft.plan || plan);
     } else {
-      if (draft.draft || draft.uploads.length) { setError('请先处理输入框里的草稿。'); return; }
-      update({ draft: text, uploads, plan });
+      if (draft.draft || draft.quote || draft.uploads.length) { setError('请先处理输入框里的草稿。'); return; }
+      update({ draft: text, quote, uploads, plan: draft.plan || plan });
       focus();
     }
   }
+  /** What was said at the work, until the gateway has it or turns it down. */
+  const there = useRef<{ id: string; answer: (got: boolean) => void }>(undefined);
+  useLayoutEffect(() => {
+    const got = there.current && arrived(chat, there.current.id);
+    if (got === undefined) return;
+    there.current!.answer(got);
+    there.current = undefined;
+  }, [chat.messages]);
+  /** Said right at the work. What is in the composer stays there. */
+  async function sayThere(text: string) {
+    if (busy) {
+      let accepted = false;
+      await api.queue(text, () => { accepted = true; });
+      return accepted;
+    }
+    const id = send(text, [], draft.plan);
+    if (!id) return false;
+    jump();
+    // Until the gateway has it, the words are kept there and not in the composer, where they would lose their place.
+    return new Promise<boolean>(answer => { there.current = { id, answer }; });
+  }
   function implement() {
-    const id = !disabled && send('请实施上面的计划，完成后交付结果。');
+    const id = !disabled && send('请按计划逐项实施，每完成一步就更新进度，最后交付结果。', [], false);
     if (!id) return;
     update({ plan: false, sent: { ...blank, id, plan: draft.plan } });
     jump();
@@ -307,9 +470,18 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
   function dismiss() {
     if (edit) return;
     if (overlay && sidebar) closeSidebar();
-    else if (inspector) dismissPreview();
+    else if (work) dismissPreview();
+    else if (page) closePage();
+    else if (planPanel) hideExecution();
     else onClose();
   }
+  const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
+    <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip={`显示侧栏 (${shortcut('Ctrl+B', '⌘B')})`}
+      onClick={openSidebar}><ChatIcon name="panel"/></button>
+    <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip={`新对话 (${shortcut('Ctrl+Shift+O', '⇧⌘O')})`}
+      onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
+    {face}
+  </div></div>;
 
   return <dialog {...getRootProps({ role: 'dialog' })} aria-label="小蓝自由对话" className={'xl-chat' + (expanded ? ' is-expanded' : '')}
     onCancel={e => {
@@ -327,41 +499,32 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
     onKeyDown={e => {
       // Don't exit a lesson preview or control the game behind the modal.
       if (e.key === 'Escape' || e.code === 'Space' || e.code === 'ArrowUp') e.stopPropagation();
-      if (edit || e.nativeEvent.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+      if (edit || (planPanel && narrow) || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'b') {
         e.preventDefault();
-        if (sidebar) closeSidebar();
-        else { if (narrow) setInspector(undefined); setSidebar(true); }
+        if (sidebar) closeSidebar(); else openSidebar();
       } else if (key === 'k') { e.preventDefault(); search(); }
       else if (key === 'o' && e.shiftKey) { e.preventDefault(); changeChat(); }
     }}>
     <input {...getInputProps({ 'aria-label': '选择附件', accept: uploadAccept })}/>
     <Linger>{sidebar && <>
       {overlay && <div className="xl-scrim" onClick={closeSidebar}/>}
-      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} searchTick={searchTick}
+      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} page={page} openPage={openPage} searchTick={searchTick}
         overlay={overlay} disabled={switchingDisabled} changeChat={changeChat}/>
     </>}</Linger>
     <Glide welcome={welcome} covered={covered}>
       <header className="xl-top">
-        <div className="xl-top-tools" inert={beside}><div>
-          <button type="button" className="xl-tool" aria-label={wanted ? '历史对话，有新消息' : '历史对话'} data-wanted={wanted} data-xl-tip="显示侧栏 (Ctrl+B)"
-            onClick={() => setSidebar(true)}><ChatIcon name="panel"/></button>
-          <button type="button" className="xl-tool" aria-label="新对话" data-xl-tip="新对话 (Ctrl+Shift+O)"
-            onClick={() => changeChat()} disabled={switchingDisabled}><ChatIcon name="new"/></button>
-          {welcome && <img src={foxFaceUrl} alt=""/>}
-        </div></div>
-        <h2 data-xl-tip={welcome ? undefined : chat?.title}>{!welcome ? chat?.title : beside ? '新对话' : '小蓝'}</h2>
+        {tools(welcome && <img src={foxFaceUrl} alt=""/>)}
+        <h2 data-xl-tip={welcome ? undefined : chat?.title}>
+          <Renamed key={chat.sessionId}>{!welcome ? chat.title : beside ? '新对话' : '小蓝'}</Renamed></h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
-        <div className="xl-fill"/>
-        <button type="button" className="xl-tool" data-xl-tip="对话文件" aria-label="对话文件" aria-pressed={!!inspector}
-          onClick={() => inspector ? dismissPreview() : inspect('list')}><ChatIcon name="files"/></button>
-        <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
-          onClick={() => setExpanded(!expanded)}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
-        <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
+        {execution.current && planPanel !== execution.current && <ExecutionButton reply={execution.current}
+          open={() => openExecution(execution.current!.id)}/>}
       </header>
       {!welcome && <div className="xl-body">
         {!messages.length ? !lost && <div className="xl-content"><Waiting label="正在打开对话" lines={6}/></div> : <div className="xl-scroll" ref={scroll} onClickCapture={event => {
+          if (event.target instanceof Element) hold(event.currentTarget, event.target);
           // Expanding history must not jump past the command the user just opened.
           const trigger = event.target instanceof Element && event.target.closest('.xl-execution button[aria-expanded]');
           if (!trigger) return;
@@ -376,7 +539,11 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
           });
         }} onScroll={event => {
           const node = event.currentTarget;
-          bottom.current = node.scrollHeight - node.scrollTop - node.clientHeight < 54;
+          if (node.scrollTop !== lastTop.current) hold(node);
+          // The box below can grow by more than this between two frames. Only going up leaves the end.
+          const stays = bottom.current && node.scrollTop >= lastTop.current;
+          lastTop.current = node.scrollTop;
+          bottom.current = stays || node.scrollHeight - node.scrollTop - node.clientHeight < 54;
           if (bottom.current) readingStep.current = null;
           setAway(!bottom.current);
         }}>
@@ -384,46 +551,48 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
             {messages.map((m, i) => m.role === 'user'
               ? <article key={m.id} className="xl-user" aria-label="我" inert={m.pending}>
                   {m.media.length > 0 && <div className={'xl-user-files' + (m.media.length > 1 ? ' is-many' : '')}>
-                    {m.media.map((file, k) => <Artwork file={file} key={k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
+                    {m.media.map((file, k) => <Artwork file={file} key={k} preview={() => setInspector(file)} edit={() => void add(file)}/>)}
                   </div>}
-                  {m.text && <p className="xl-plain">{m.text}</p>}
-                  {m.additions?.map(extra => <p key={extra.id} className="xl-plain xl-addition">{extra.text}</p>)}
+                  {m.text && <Said text={m.text}/>}
+                  {m.additions?.map(extra => <Said key={extra.id} text={extra.text} addition/>)}
                   <div className="xl-user-actions">
-                    {m.text && <CopyButton value={fullText(m)} label="复制消息"/>}
+                    {m.text && <CopyButton value={saidIn(m).map(plainPoints).join('\n')} label="复制消息"/>}
                     <button type="button" className="xl-action" disabled={blocked || reading} data-xl-tip="放入输入框修改" aria-label="重用消息"
                       onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit"/></button>
                   </div>
                 </article>
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
               : <article key={'to ' + messages[i - 1]?.id} className="xl-reply" aria-label="小蓝的回复">
-                  <ExecutionDetails message={m} onPreview={inspect} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
+                  <ExecutionDetails message={m} onPreview={setInspector} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
+                    onShowSteps={m !== tail && m.steps?.length ? () => openExecution(m.id) : undefined}
                     status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
-                  {m.text && <XiaolanReply text={m.text} files={m.media} open={inspect}/>}
-                  {m.proposal && <section className="xl-proposal" aria-label="计划">
+                  {m === tail && <CallOffer since={m.status === 'running' ? m.startedAt : undefined}/>}
+                  {m.text && <XiaolanReply text={m.text} files={m.media} open={setInspector}/>}
+                  {m.proposal && <section className="xl-proposal" id={'xl-proposal-' + m.id} tabIndex={-1} aria-label="计划">
                     <header><ChatIcon name="plan"/>计划<CopyButton value={m.proposal} label="复制计划"/></header>
-                    <XiaolanReply text={m.proposal} files={m.media} open={inspect}/>
+                    <XiaolanReply text={m.proposal} files={m.media} open={setInspector}/>
                     {m === tail && m.status === 'completed' && <button className="xl-primary" type="button" disabled={disabled}
                       onClick={implement}>实施这个计划<Icon name="right"/></button>}
                   </section>}
-                  {m.media.map((file, k) => <Artwork file={file} version={versions.get(file.name)} key={file.name + ':' + k} preview={() => inspect(file)} edit={() => void add(file)}/>)}
+                  {m.media.map(file => <Artwork file={file} version={versions.get(file.name)} key={file.name} preview={() => setInspector(file)} edit={() => void add(file)}/>)}
                   {m === tail && m.questions?.map((q, k) => <div key={k} className="xl-question">
-                    <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" disabled={blocked}
+                    <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" className="xl-question-option" disabled={blocked}
                       onClick={() => {
                         const text = [draft.draft, q.options.length && m.questions!.length > 1 ? q.title + ' ' + option : option].filter(Boolean).join('\n');
-                        if (text.length > 8000) setError('消息请控制在 8000 字内。');
+                        if (text.length > roomFor(draft.quote)) setError('消息请控制在 8000 字内。');
                         else { update({ draft: text }); focus(); }
-                      }}>{option}</button>)}
+                      }}><i aria-hidden="true">{j + 1}</i><span>{option}</span></button>)}
                   </div>)}
                   <div className="xl-after">
                     {m.note && <span role="status">{m.note}</span>}
                     {m.text && m.status !== 'running' && <CopyButton value={m.text}/>}
                     {m === tail && (m.status === 'failed' || m.status === 'interrupted') && (m.draftFrom || m.media.some(f => f.draft)) &&
-                      <button type="button" className="xl-action" disabled={disabled} onClick={() => {
+                      <button type="button" className="xl-action" disabled={disabled || draft.plan} onClick={() => {
                         jump();
                         send('请从中断处继续，先读取工作区已有草稿，按原要求完成。请用 Markdown 链接交付已完成的文件。', [], false, m.id);
                       }}><ChatIcon name="retry"/>继续完成</button>}
-                    {(m.status === 'failed' || m.status === 'interrupted') && !m.media.length && !(m === tail && m.draftFrom) &&
+                    {(m.status === 'failed' || m.status === 'interrupted') && m.media.every(f => f.at) && !(m === tail && m.draftFrom) &&
                       <button type="button" className="xl-action" disabled={disabled}
                         onClick={() => reuseQuestion(messages[i - 1], true, !!m.runtime?.plan)}>
                         <ChatIcon name="retry"/>重新发送
@@ -431,14 +600,39 @@ export default function XiaolanHomeChat({ onClose, drafts }: {
                   </div>
                 </article>)}
           </div>
+          <XiaolanQuote scroll={scroll} field={field} take={takeQuote}/>
         </div>}
         {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
-        submit={submit} newChat={() => changeChat()} search={search} inspect={() => inspect('list')} field={field} focus={focus}/>
+        submit={submit} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
+      {page && <section className="xl-page" aria-label={page === 'works' ? '作品' : '扩展'}>
+        <header className="xl-top">
+          {tools()}
+          <button type="button" className="xl-action" data-wanted={!!approval} onClick={closePage}><Icon name="left"/>{approval ? '小蓝在等你' : '回到对话'}</button>
+        </header>
+        {page === 'works' ? <XiaolanWorks open={piece?.work} changes={history.map(row => row.id + row.running + row.title).join()} room={beside + '' + !!work}
+          select={work => setPiece(work && { work, file: work.versions.find(file => file.name === piece?.file.name) || work.versions.at(-1)! })} start={() => changeChat()}/>
+          : <XiaolanSharing sessionId={sessionId}/>}
+      </section>}
     </Glide>
-    <Linger>{inspector && <XiaolanInspector key={visit} messages={messages} selection={inspector} select={setInspector}
-      close={dismissPreview} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
+    <Linger>{planPanel && <XiaolanExecution reply={planPanel} narrow={narrow} history={planPanel !== tail}
+      close={() => hideExecution()} showProposal={proposal?.proposal ? readProposal : undefined}/>}</Linger>
+    <Linger>{work && <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
+      messages={piece && (page || chat.pending === 'unknown') ? [{ id: piece.work.chat, role: 'assistant', text: '', media: piece.work.versions }] : messages}
+      home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
+      close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
+      restore={blocked || busy ? undefined : restore}
+      talk={page ? undefined : { ready: !blocked && !reading && !stopping && !steering, idle: !disabled, status: pendingAction || '小蓝正在改', say: sayThere,
+        undo: to => { void api.restore(to.name).then(item => { if (item) setInspector(item); }); } }}/>}</Linger>
+    {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
+    <div className="xl-corner" inert={covered}>
+      {(!page || work) && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}
+        onClick={() => work ? dismissPreview() : setInspector(narrow ? 'list' : lastWork.current)}><ChatIcon name={narrow ? 'files' : 'panelRight'}/></button>}
+      <button type="button" className="xl-tool xl-expand" aria-label={expanded ? '退出全屏' : '全屏'} data-xl-tip={expanded ? '退出全屏' : '全屏'}
+        onClick={() => { setExpanded(!expanded); keepFull(!expanded); }}><Icon name={expanded ? 'collapse' : 'expand'}/></button>
+      <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
+    </div>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
     <XiaolanResize/>

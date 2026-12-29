@@ -1,0 +1,49 @@
+/* Which version is open, and the menu to pick another. */
+.xl-chat .xlf-version { min-width: 0; gap: 4px; }
+.xl-chat .xlf-version[aria-expanded=true] { color: var(--xl-ink); background: var(--xl-hover); }
+.xl-chat .xlf-version > svg { width: 12px; height: 12px; color: var(--xl-off); }
+/* The chat and the menu tell where it came from, too. The buttons need the room more. */
+.xlf-version-from { display: none; }
+@container xl-files (width >= 780px) { .xlf-version-from { display: inline; margin-left: -4px; } }
+.xl-chat .xlf-version-list { width: 288px; font-variant-numeric: tabular-nums; }
+.xlf-version-list button { gap: 12px; padding: 6px 8px 6px 6px; }
+.xlf-version-list .xl-cover { --xl-cover: 64; }
+.xlf-version-list button > span:not(.xl-cover) { flex: 1; min-width: 0; }
+
+.xlf-tabs > button:disabled:hover { background: none; }
+/* An older version that is the newest again slides into the chat, as a work being made does. */
+.xl-restored { display: grid; grid-template-rows: 1fr; transition: grid-template-rows var(--xl-move), opacity var(--xl-move); }
+.xl-restored > div { min-height: 0; overflow: clip; }
+@starting-style { .xl-scroll[data-open] .xl-restored { grid-template-rows: 0fr; opacity: 0; } }
+
+/* Under an older version. It floats, so the page neither moves nor changes its size. */
+.xlf-body { position: relative; }
+.xlf-older {
+  position: absolute; z-index: 1; bottom: 16px; left: 50%; translate: -50% 0; max-width: calc(100% - 24px); padding: 4px 4px 4px 16px;
+  display: flex; align-items: center; gap: 8px; font-size: 13px; white-space: nowrap; color: var(--xl-dim);
+  background: var(--xl-popover); border: 1px solid var(--xl-line); border-radius: var(--xl-r3); box-shadow: var(--xl-shadow);
+  transition: opacity .2s, translate .2s var(--xl-ease);
+}
+.is-leaving > .xlf-older { opacity: 0; translate: -50% 8px; }
+@starting-style { .can-enter > .xlf-older { opacity: 0; translate: -50% 8px; } }
+.xlf-older > p { min-width: 0; margin: 0 4px 0 0; overflow: hidden; text-overflow: ellipsis; }
+.xl-chat .xlf-older > button { height: 32px; padding: 0 12px; font-size: 13px; border-radius: var(--xl-r2); }
+.xlf-body:has(> .xl-linger:not(.is-leaving) > .xlf-older) > .xlf-text > pre { padding-bottom: 72px; }
+.xlf-body:has(> .xl-linger:not(.is-leaving) > .xlf-older) > :is(.xlf-table, .xlf-markdown) { padding-bottom: 72px; }
+@container xl-files (max-width: 440px) {
+  .xlf-older > p > span { display: none; }
+}
+@container xl-chat (max-width: 640px) {
+  /* No room to float: it stands below the page, which gives way. The page on show keeps its size until the next is in its place. */
+  .xlf-body { --xlf-foot: calc(48px + max(8px, env(safe-area-inset-bottom))); }
+  .xlf-older {
+    box-sizing: border-box; inset: auto 0 0; width: 100%; max-width: none; height: var(--xlf-foot); translate: none; padding: 7px 12px max(8px, env(safe-area-inset-bottom)) 16px;
+    border-width: 1px 0 0; border-radius: 0; background: var(--xl-bg); box-shadow: none;
+  }
+  .is-leaving > .xlf-older { translate: 0 8px; }
+  @starting-style { .can-enter > .xlf-older { translate: 0 8px; } }
+  .xlf-older > p { margin-right: auto; }
+  .xl-chat .xlf-older > button { height: 40px; }
+  .xlf-live > iframe { transition: opacity .2s, height 0s .5s; }
+  .xlf-body:has(> .xl-linger:not(.is-leaving) > .xlf-older) > .xlf-live > iframe { height: calc(100% - var(--xlf-foot)); }
+}

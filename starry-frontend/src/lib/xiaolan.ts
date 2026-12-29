@@ -2,6 +2,11 @@ export interface Media {
   kind: 'upload' | 'image' | 'vector' | 'video' | 'gif' | 'file' | 'attachment';
   size?: number;
   draft?: boolean;
+  /** Still being made. Only the gateway's memory has it, and `url` is empty until there is something to see. */
+  live?: boolean;
+  /** Made the newest again: the name of the older version it is a copy of, and when. */
+  from?: string;
+  at?: number;
   relativePath?: string;
   name: string;
   url: string;
@@ -14,7 +19,7 @@ export interface Media {
 export type Profile = { model: string; effort: string; provider?: 'openai' | 'deepseek' };
 export type ModelChoice = { model: string; efforts: string[]; provider?: 'openai' | 'deepseek' };
 export type Change = { title?: string; pinned?: boolean; archived?: boolean };
-export type Queued = { id: string; text: string };
+export type Queued = { id: string; text: string; plan?: boolean };
 export type Progress = string | { kind: 'update'; id?: string; text: string; updatedAt?: number } |
   { kind: 'tool'; id?: string; label: string; detail: string; failed: boolean; duration: number;
     updatedAt?: number; reason?: string; empty?: boolean; part?: number; bytes?: number;
@@ -51,11 +56,14 @@ export interface Chat {
   title: string;
   messages: Message[];
   requestId?: string;
+  activePlan?: boolean;
   canSteer?: boolean;
   status?: string;
   liveTitle?: string;
   permission?: PermissionMode;
   approvals?: Approval[];
+  /** What Xiaolan is making in this turn. */
+  live?: Media[];
   profile?: Profile;
   pinned?: number;
   archived?: number;
@@ -68,7 +76,9 @@ export interface Approval {
   approvalId: string;
   kind: string;
   detail: string;
-  questions?: Array<{ label: string; options?: string[]; required?: boolean; free?: boolean }>;
+  /** Milliseconds until Xiaolan goes on without an answer, when this was sent. */
+  left?: number;
+  questions?: Array<{ label: string; options?: string[]; hints?: string[]; type?: string; required?: boolean; free?: boolean }>;
 }
 
 export type PermissionMode = 'ask' | 'approve' | 'full';
@@ -84,13 +94,29 @@ export interface HistoryItem {
   unread?: '' | 'completed' | 'failed' | 'interrupted';
   /** Held up until the student answers or allows something. */
   waiting?: 'answer' | 'approval';
+  left?: number;
 }
 
 export interface Session extends Chat {
   history: HistoryItem[];
   video: boolean;
   models: ModelChoice[];
+  sharing?: boolean;
 }
+
+/** Something installed in Codex. `note` says that only a part of it reaches DeepSeek, `blocked` that nothing does. */
+export type Extension = { id: string; type: 'skill' | 'plugin' | 'mcp'; label: string; about?: string; icon?: string;
+  note?: string; blocked?: string };
+export type ExtensionCatalog = {
+  warning?: string;
+  selected: { deepseek: string[] };
+  items: Extension[];
+  /** What was asked for just now and could not be turned on. */
+  failed?: { id: string; reason: string }[];
+};
+
+/** Something Xiaolan made: every version of it, the last one last, and the chat it was made in, whose title is `title`. */
+export type Work = { chat: string; title: string; name: string; updated: number; versions: Media[] };
 
 export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
 type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
@@ -108,6 +134,7 @@ export type ChatEvent =
   | { type: 'runtime'; data: NonNullable<Message['runtime']> }
   | { type: 'canSteer'; data: boolean }
   | { type: 'media'; data: Media }
+  | { type: 'live'; data: Media[] }
   | { type: 'approval'; data: Approval };
 
 const configured = import.meta.env.VITE_XIAOLAN_API_URL?.trim().replace(/\/$/, '');
@@ -148,20 +175,34 @@ export async function openSession(sessionId?: string, fresh = false, permission?
   return session;
 }
 
+export const extensionCatalog = async (sessionId: string): Promise<ExtensionCatalog> =>
+  (await post('sharing', { sessionId }, AbortSignal.timeout(15000))).json();
+export const saveExtensions = async (sessionId: string, moved: ReadonlyMap<string, boolean>): Promise<ExtensionCatalog> =>
+  (await post('sharing', { sessionId, moved: Object.fromEntries(moved) }, AbortSignal.timeout(60000))).json();
+
 export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
 export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>
   (await post('organize', { sessionId, change })).json();
 export const findSessions = async (query: string, signal: AbortSignal): Promise<HistoryItem[]> =>
   (await post('history', { query: query.trim().slice(0, 100) }, signal)).json();
+/** Chats at work, and works nobody has seen. Answered at once, or as soon as that is no longer what was `seen`. */
+export const readNews = async (seen: string, signal: AbortSignal): Promise<{ seen: string; chats: (HistoryItem & { media: Media[] })[] }> =>
+  (await post('news', { seen }, AbortSignal.any([signal, AbortSignal.timeout(40000)]))).json();
+export const readWorks = async (): Promise<Work[]> => (await (await post('works', {})).json()).works;
 export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
   (await post('queue', { sessionId, id, requestId, text })).json();
+/** Makes an older version the newest again. Answers with what that added to the last reply, that version last. */
+export const restoreVersion = async (sessionId: string, name: string): Promise<Media[]> =>
+  (await post('restore', { sessionId, name })).json();
 export const interrupt = async (turn: Turn) => { await post('interrupt', { sessionId: turn.sessionId, requestId: turn.requestId }); };
 export const steerTurn = async (turn: Turn, text: string) => { await post('steer', { ...turn, text, id: requestId() }); };
 export const approve = async (sessionId: string, approvalId: string, decision: 'accept' | 'decline', answers?: string[]) =>
   { await post('approve', { sessionId, approvalId, decision, answers }); };
 
 export async function receiveTurn(turn: Turn, watch: boolean, signal: AbortSignal, update: (event: ChatEvent) => void) {
-  const response = await post(watch ? 'watch' : 'turns', turn, AbortSignal.any([signal, AbortSignal.timeout(46 * 60000)]));
+  // A live stream can span long tool runs and queued turns. Only the caller
+  // controls its lifetime. Stopping the task is a separate interrupt request.
+  const response = await post(watch ? 'watch' : 'turns', turn, signal);
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new ChatError('小蓝没有返回对话内容。');
   }

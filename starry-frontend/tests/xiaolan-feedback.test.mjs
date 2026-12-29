@@ -4,10 +4,9 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { publicActivity, toolDetails } from '../scripts/xiaolan/activity.mjs';
+import { commandOutcome, publicActivity, toolDetails } from '../scripts/xiaolan/activity.mjs';
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
-import { commandOutcome, createCommandFailureGuard } from '../scripts/xiaolan/failure-guard.mjs';
 import { outputWriter, trackWorkspace } from '../scripts/xiaolan/workspace.mjs';
 import { localWindowsCli } from '../scripts/xiaolan-codex-server.mjs';
 
@@ -31,25 +30,15 @@ const patch = (body, reason, file = 'bike.html') => shell(
 const endError = "Invalid patch: The last line of the patch must be '*** End Patch'";
 const options = { limit: 12000, clean: x => x, cwd: 'home' };
 
-test('交错的成功探测不能解除同一文件的重复错误，改写补丁也能熔断', () => {
-  const guard = createCommandFailureGuard();
-  assert.equal(guard.observe(patch('one', endError)), undefined);
-  assert.equal(guard.observe(shell('Get-Location')), undefined);
-  assert.equal(guard.observe(shell('Get-Command apply_patch')), undefined);
-  const stop = guard.observe(patch('two', endError));
-  assert.equal(stop.count, 2);
-  assert.match(stop.reason, /结束标记/);
-  guard.reset();
+test('单条命令仍能诊断补丁失败，包括终端错误地返回 0 的情形', () => {
   const legacy = patch('wrong', 'Error: --codex-run-as-apply-patch requires a UTF-8 PATCH argument.');
   legacy.exitCode = 0;
   assert.equal(toolDetails(legacy, options).failed, true);
   assert.match(commandOutcome(legacy).reason, /UTF-8/);
   assert.equal(commandOutcome(shell('Get-Content log.txt', 0, legacy.aggregatedOutput)).failed, false);
-  for (const item of [legacy, patch('long', 'The command line is too long.'), shell('Get-Command bash'),
-    patch('end', endError), patch('test', endError, 'probe.txt'), patch('ok', null, 'probe.txt'),
-    patch('new'), patch('more', endError), patch('more fixed'), ...Array.from({ length: 12 }, (_, n) => patch(String(n)))]) {
-    assert.equal(guard.observe(item), undefined);
-  }
+  assert.match(toolDetails(patch('end', endError), options).reason, /结束标记/);
+  assert.match(toolDetails(patch('long', 'The command line is too long.'), options).reason, /命令行过长/);
+  assert.equal(toolDetails(patch('fixed'), options).failed, false);
 });
 
 test('rg 无匹配和真正执行失败分开处理，保留复合命令、取消和截断的错误', () => {
@@ -63,33 +52,13 @@ test('rg 无匹配和真正执行失败分开处理，保留复合命令、取�
   }
 });
 
-test('同一文件换写法仍找不到时会停止，真正读到或写入后重置计数', () => {
-  const guard = createCommandFailureGuard();
+test('文件错误只在明确的目标上显示文件名，保留失败原因', () => {
   const miss = shell("Get-Content -LiteralPath '.\\outputs\\星图.txt'", 1, 'Cannot find path');
-  const variant = shell('Get-Content outputs/星图.txt -Raw', 1, 'PathNotFound');
-  assert.equal(guard.observe(miss), undefined);
-  assert.equal(guard.observe(shell('Get-Location')), undefined);
-  assert.deepEqual(guard.observe(variant), { reason: '找不到目标文件或目录', count: 2, consecutive: 1 });
-  guard.reset();
-  assert.equal(guard.observe(miss), undefined);
-  assert.equal(guard.observe(shell('Get-Content outputs/星图.txt')), undefined);
-  assert.equal(guard.observe(miss), undefined);
-  assert.equal(guard.observe({ type: 'dynamicToolCall', tool: 'write_output', success: true,
-    arguments: { filename: '星图.txt' } }), undefined);
-  assert.equal(guard.observe(variant), undefined);
-  assert.equal(guard.observe(shell('Get-Content outputs/另一张.txt', 1, 'PathNotFound')), undefined);
   assert.equal(commandOutcome(shell('Get-Content $variable', 1, 'PathNotFound')).file, undefined);
   assert.equal(commandOutcome(shell('Get-Content a.txt | other-command', 1, 'PathNotFound')).file, undefined);
   assert.equal(toolDetails(miss, options).detail, '星图.txt');
-});
-
-test('同一工具连续写入失败才熔断，写入成功会解除旧失败', () => {
-  const guard = createCommandFailureGuard();
-  const write = { type: 'dynamicToolCall', tool: 'write_output', success: false };
-  assert.equal(guard.observe(write), undefined);
-  assert.equal(guard.observe({ ...write, success: true }), undefined);
-  assert.equal(guard.observe(write), undefined);
-  assert.equal(guard.observe(write).reason, '连续写入作品失败');
+  assert.match(toolDetails(miss, options).reason, /找不到目标/);
+  assert.match(toolDetails(shell('Set-Content a.txt', 1, 'Access is denied'), options).reason, /拒绝访问/);
 });
 
 test('旧会话只在展示时过滤网关套话，保留真实进度、命令和错误', () => {
@@ -124,7 +93,7 @@ test('覆盖旧版第一句、报数、失败预告的全部分支，不改写�
   }
 });
 
-test('收到原生停止确认才结束本轮，提前抵达的回执不会停止下一轮', async () => {
+test('事件处理异常时等待原生停止确认，提前抵达的回执不会停止下一轮', async () => {
   const cli = new CodexClient({});
   const actions = [];
   const start = Promise.withResolvers();
@@ -133,28 +102,28 @@ test('收到原生停止确认才结束本轮，提前抵达的回执不会停�
     actions.push([method, params.threadId, params.turnId]);
   };
   const job = cli.run('chat', [], { signal: new AbortController().signal,
-    onEvent() { throw Error('repeated_tool_failure'); } });
+    onEvent() { throw Error('event_handler_failed'); } });
   const event = { method: 'item/completed', params: { threadId: 'chat', turnId: 'first' } };
   cli.receive(event);
   cli.receive(event);
   assert.equal(cli.threads.size, 1);
   assert.deepEqual(actions, [['turn/interrupt', 'chat', 'first']]);
   cli.receive({ method: 'turn/completed', params: { threadId: 'chat', turn: { id: 'first', status: 'interrupted' } } });
-  await assert.rejects(job, /repeated_tool_failure/);
+  await assert.rejects(job, /event_handler_failed/);
   start.resolve({ turn: { id: 'first' } });
   await delay(1);
   assert.equal(actions.length, 1);
   assert.equal(cli.threads.size, 0);
 });
 
-test('停止回执缺失时不得宣称已经熔断', async () => {
+test('停止回执缺失时不得宣称已经停止', async () => {
   const cli = new CodexClient({});
   cli.rpc = async method => {
     if (method === 'turn/start') return { turn: { id: 't' } };
     throw Error('rpc_timeout');
   };
   const job = cli.run('a', [], { signal: new AbortController().signal,
-    onEvent() { throw Error('repeated_tool_failure'); } });
+    onEvent() { throw Error('event_handler_failed'); } });
   cli.receive({ method: 'item/completed', params: { threadId: 'a', turnId: 't' } });
   await assert.rejects(job, /interrupt_unconfirmed/);
 });
@@ -213,6 +182,7 @@ test('长作品只提醒同一轮主模型，原文出现在工具之间，提�
       requests++;
       onStart('turn');
       for (let part = 1; part <= 6; part++) {
+        if (part === 5) onEvent('turn/plan/updated', { plan: [{ step: '补全星图', status: 'inProgress' }] });
         const args = { filename: 'sky.html', part, content: part === 1 ? '<html>' : part === 6 ? '</html>' : '<p>星</p>' };
         const item = { type: 'dynamicToolCall', id: String(part), tool: 'write_output', arguments: args };
         onEvent('item/started', { item });
@@ -232,6 +202,8 @@ test('长作品只提醒同一轮主模型，原文出现在工具之间，提�
   assert.equal(requests, 1);
   assert.deepEqual(receipts.map(s => s.includes('公开进度消息')), [false, false, false, true, false, false]);
   assert.match(receipts[3], /同一响应的工具调用前/);
+  assert.match(receipts[4], /直接调用 update_plan/);
+  assert.doesNotMatch(JSON.stringify(events), /直接调用 update_plan/);
   assert.doesNotMatch(receipts[3], /单独发/);
   assert.doesNotMatch(JSON.stringify(events), /公开进度消息|不要转述回执|下一段编号|已完成 \d+ 项操作/);
   const rows = events.filter(e => e.type === 'progress' && !e.value.running).map(e => e.value);

@@ -4,9 +4,13 @@ import { marked, type Token, type Tokens } from 'marked';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media } from '../lib/xiaolan';
 import { canInspect } from '../lib/xiaolanFiles';
+import { XiaolanTask } from './XiaolanChecklist';
 
 const marks = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,
+  panelRight: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M15 4v16"/></>,
+  foldRight: <path d="M20 4v16M3 12h12m-5-5 5 5-5 5"/>,
+  widen: <path d="M3 12h18M7 8l-4 4 4 4m10-8 4 4-4 4"/>,
   files: <><path d="M7 5a2 2 0 0 1 2-2h5l5 5v9a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2zM14 3v5h5"/><path d="M3 7v11a4 4 0 0 0 4 4h8"/></>,
   plus: <path d="M5 12h14M12 5v14"/>,
   search: <><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></>,
@@ -15,6 +19,7 @@ const marks = {
   more: <path d="M5.25 12h.1M11.95 12h.1M18.65 12h.1" strokeWidth="2"/>,
   pin: <path d="M15 3l6 6-3.5.8-4.2 4.1-.3 4.4-7.4-7.4 4.4-.3L14.2 6zM9.3 14.7 3.5 20.5"/>,
   unpin: <path d="M3 3l18 18M11.8 8.3 14.2 6l.8-3 6 6-3.5.8-2.5 2.5m-2 2-.2 4-7.2-7.4 4.4-.3M9.3 14.7 3.5 20.5"/>,
+  point: <path d="m4.5 4 6 15.5 2.4-6.6 6.6-2.4z"/>,
   edit: <path d="m15 5 4 4M4 20l4.6-1L20.2 7.5a2.6 2.6 0 0 0-3.7-3.7L5 15.4z"/>,
   plan: <><path d="M10 6h10M10 12h10M10 18h10M3 6l1.5 1.4L7 4.7M3 12l1.5 1.4L7 10.7"/><circle cx="5" cy="18" r="1.5"/></>,
   terminal: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3m5 0h4"/></>,
@@ -23,6 +28,8 @@ const marks = {
   queue: <path d="M4 6h13M4 12h9M4 18h6M18 11v9m-4.5-4.5L18 20l4.5-4.5"/>,
   steer: <path d="M5 19v-3a7 7 0 0 1 7-7h7m-5-5 5 5-5 5"/>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>,
+  works: <><path d="M6.5 3.5h11M4.5 7h15"/><rect x="3" y="10.5" width="18" height="10.5" rx="2.5"/></>,
+  blocks: <><rect x="3" y="3.5" width="7.5" height="7.5" rx="2"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="2"/><rect x="13" y="13.5" width="7.5" height="7.5" rx="2"/><path d="m16.75 2.4 4.35 4.35-4.35 4.35-4.35-4.35Z"/></>,
   settings: <path d="M3 7h4m5 0h9M3 17h9m5 0h4M12 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0m5 10a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0"/>,
   warning: <><circle cx="12" cy="12" r="9"/><path d="M12 7v6m0 3v.1"/></>,
   wrap: <path d="M4 6h16M4 11h12a3 3 0 0 1 0 6h-4m2-2-2 2 2 2M4 17h3"/>,
@@ -40,6 +47,9 @@ const marks = {
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
   retry: <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>,
   stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>,
+  quote: <path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>,
+  bell: <><path d="M4 17s2-1.8 2-7a6 6 0 0 1 12 0c0 5.2 2 7 2 7Z"/><path d="M10 20.5a2.3 2.3 0 0 0 4 0"/></>,
+  halt: <><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></>,
 };
 
 // Size and line weight come from xiaolan.css, so an icon looks the same wherever it is used.
@@ -124,7 +134,9 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
   const parts = (t: Token[] | undefined) => t && nodes(t, files, open, depth + 1);
   return tokens.map((t, i) => {
     switch (t.type) {
-      case 'space': case 'def': return null;
+      // Marked also inserts a checkbox inside the first paragraph of a loose
+      // list. The list item owns the only visible marker in both layouts.
+      case 'space': case 'def': case 'checkbox': return null;
       case 'html': {
         // Keep literal tags as text. Standalone style/script blocks and comments
         // are document metadata, including incomplete blocks during streaming.
@@ -144,8 +156,16 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
       case 'del': return <del key={i}>{parts(t.tokens)}</del>;
       case 'list': {
         const List = t.ordered ? 'ol' : 'ul';
-        return <List key={i} start={t.ordered ? Number(t.start) : undefined}>{t.items.map((li: Tokens.ListItem, k: number) =>
-          <li key={k}>{li.task ? li.checked ? '☑ ' : '☐ ' : ''}{parts(li.tokens)}</li>)}</List>;
+        const items: Tokens.ListItem[] = t.items;
+        const checklist = !t.ordered && items.some(li => li.task);
+        return <List key={i} start={t.ordered ? Number(t.start) : undefined} className={checklist ? 'xl-checklist' : undefined}>
+          {items.map((li, k) => {
+            if (!li.task) return <li key={k}>{parts(li.tokens)}</li>;
+            const first = li.tokens[0]?.type === 'checkbox' ? 1 : 0;
+            return <XiaolanTask key={k} status={li.checked ? 'completed' : 'pending'}
+              details={parts(li.tokens.slice(first + 1))}>{parts(li.tokens.slice(first, first + 1))}</XiaolanTask>;
+          })}
+        </List>;
       }
       case 'table': return <div key={i} className="xl-table"><table>
         <thead><tr>{t.header.map((c: Tokens.TableCell, k: number) => <th key={k} scope="col" style={{ textAlign: c.align || undefined }}>{parts(c.tokens)}</th>)}</tr></thead>
@@ -160,7 +180,7 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
         target = target.replaceAll('\\','/').replace(/#L\d+.*$|:\d+(?::\d+)?$/i, '');
         const file = files.find(f => f.kind === 'file' && f.relativePath && (target === f.relativePath || target.endsWith('/' + f.relativePath))) ||
           files.find(f => f.kind === 'file' && f.title === target.split('/').pop());
-        if (!file) return <Fragment key={i}>{parts(t.tokens)}</Fragment>;
+        if (!file || file.live) return <Fragment key={i}>{parts(t.tokens)}</Fragment>;
         const download = /^[\s*_~\x60]*(?:下载|download\b)/i.test(t.text);
         if (canInspect(file) && !download) return <button type="button" key={i} className="xl-file-link" onClick={() => open(file)}>{parts(t.tokens)}</button>;
         return <a key={i} href={mediaUrl(file) + '?download'} download={file.title}>{parts(t.tokens)}</a>;

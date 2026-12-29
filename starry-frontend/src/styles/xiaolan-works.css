@@ -1,0 +1,56 @@
+/* The works on a wall. Every cover has the shape of a window, so a page, a drawing and a film hang in line. */
+.xl-page:has(> .xl-works) { --xl-column: 100cqw; }
+/* The wall passes under the head without a hard edge. */
+.xl-page:has(> .xl-works) > .xl-page-head { position: relative; z-index: 1; align-items: center; padding-bottom: 8px; }
+.xl-page:has(> .xl-works) > .xl-page-head::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; pointer-events: none; background: linear-gradient(var(--xl-bg), transparent); }
+/* Everything starts at the same edge, however wide the page is while a panel slides in or out. */
+.xl-page > .xl-works { padding: 8px 0 0 28px; scrollbar-gutter: stable; overflow-anchor: none; }
+.xl-page > .xl-works > * { width: calc(var(--xl-room, 100cqw) - 56px); margin: 0; }
+.xl-page > .xl-works > :is(.xl-wall, .xl-wait) {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(clamp(165px, 31%, 330px), 1fr)); gap: 32px 24px; padding: 0 0 40px;
+}
+.xl-page > .xl-works > .xl-wait i { height: auto; aspect-ratio: 16/10; margin-bottom: 50px; border-radius: var(--xl-r3); }
+.xl-page .xl-work { display: block; min-width: 0; text-align: left; border-radius: var(--xl-r3); }
+/* Out of sight a card costs nothing, or each cover that comes and goes would mean styling a thousand cards anew.
+   The padding takes the cover's height, so a card is as tall unseen as it is in view. */
+.xl-wall:not(.is-files) .xl-work { position: relative; padding-top: 62.5%; content-visibility: auto; contain-intrinsic-height: 48px; }
+.xl-wall:not(.is-files) .xl-cover { position: absolute; top: 0; left: 0; }
+.xl-work .xl-cover { width: 100%; container-type: inline-size; border-radius: var(--xl-r3); transform-origin: 0 0; transition: border-color .12s; }
+.xl-work .xl-cover > iframe { transform: scale(tan(atan2(100cqw, 1024px))); }
+.xl-work .xl-cover > img { object-position: 50% 30%; }
+.xl-work > span:last-child { display: block; padding: 10px 2px 0; }
+.xl-work strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 20px; font-weight: 400; }
+.xl-work small { display: flex; font-size: 12px; line-height: 18px; color: var(--xl-quiet); white-space: nowrap; }
+.xl-work small > :first-child { overflow: hidden; text-overflow: ellipsis; }
+.xl-work small > * + * { flex: none; }
+.xl-work small > * + *::before { content: "·"; margin: 0 5px; }
+.xl-wall:not(.is-files) .xl-cover::after { content: ""; position: absolute; inset: 0; transition: background-color .12s; }
+@media (hover: hover) {
+  .xl-wall:not(.is-files) .xl-work:hover .xl-cover { border-color: var(--xl-edge); }
+  .xl-wall:not(.is-files) .xl-work:hover .xl-cover::after { background: var(--xl-hover); }
+}
+.xl-wall:not(.is-files) .xl-work:active .xl-cover::after { background: var(--xl-active); }
+/* On top while the others slide past. */
+.xl-work[aria-current] { z-index: 1; }
+/* The ring lies outside the card, where the rule above would cut it off. */
+.xl-wall:not(.is-files) .xl-work:is([aria-current], :focus-visible) { content-visibility: visible; }
+.xl-chat .xl-work:focus-visible { outline: none; }
+.xl-work:is([aria-current], :focus-visible) .xl-cover { outline: 2px solid var(--xl-ink); outline-offset: 2px; }
+.xl-work:focus-visible .xl-cover { outline-color: var(--xl-blue); }
+@container xl-chat (max-width: 640px) {
+  .xl-page > .xl-works { padding-left: 16px; }
+  .xl-page > .xl-works > * { width: calc(var(--xl-room, 100cqw) - 32px); }
+  .xl-page > .xl-works > :is(.xl-wall, .xl-wait) { gap: 20px 14px; }
+}
+
+/* Files without a face of their own, in rows. */
+.xl-page > .xl-works > .is-files { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 0 24px; }
+.xl-page .is-files h3 { position: static; grid-column: 1 / -1; margin: 0; padding: 0; }
+.xl-page .is-files h3::after { display: none; }
+.xl-page .is-files .xl-work { display: flex; justify-content: flex-start; gap: 12px; margin: 0 -12px; padding: 6px 12px; border-radius: var(--xl-r2); }
+.is-files .xl-work > .xl-cover { width: 40px; aspect-ratio: 1; border-radius: var(--xl-r2); }
+.is-files .xl-work > span:last-child { flex: 1; min-width: 0; padding: 0; }
+.is-files .xl-work:hover { background: var(--xl-hover); }
+.is-files .xl-work:active { background: var(--xl-active); }
+.xl-page .xl-works-empty { display: grid; justify-items: center; gap: 16px; padding: 18dvh 0; }
+.xlf-bar .xlf-tabs > .xl-primary { color: var(--xl-bg); background: var(--xl-ink); }

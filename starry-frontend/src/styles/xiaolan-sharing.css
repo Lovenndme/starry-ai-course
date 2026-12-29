@@ -1,0 +1,84 @@
+/* A page in the chat's place. The chat waits underneath as it was, out of sight and out of reach.
+   Whichever goes is gone at once and the other fades in. Together they would be text on text. */
+.xl-page { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.xl-page > * { animation: xl-menu-in .18s ease-out; }
+.xl-page > :not(.xl-top) { animation-name: xl-page-in; }
+@keyframes xl-page-in { from { opacity: 0; transform: translateY(6px); } }
+.xl-main > :is(.xl-body, .xl-footer) { transition: opacity .18s ease-out; }
+.xl-main:has(> .xl-page) > :not(.xl-page) { visibility: hidden; opacity: 0; transition: none; }
+/* The same blue as in the sidebar, for a chat that wants the student. */
+.xl-page > .xl-top > [data-wanted=true] { color: var(--xl-blue); }
+.xl-page-head, .xl-page-list > * { width: min(calc(100cqw - 56px), var(--xl-column)); margin-inline: auto; }
+.xl-page-head { display: flex; align-items: flex-end; gap: 12px 24px; padding: 12px 0 16px; }
+.xl-page-head > div:first-child { flex: 1; min-width: 0; }
+.xl-page h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+.xl-page p { margin-block: 0; color: var(--xl-dim); }
+.xl-page h2 + p { margin-top: 4px; }
+/* A narrow window breaks between the sentences. */
+.xl-page h2 + p > span { display: inline-block; }
+.xl-page .xl-search { width: 220px; }
+.xl-page .xl-search input:focus-visible { outline: none; }
+.xl-page-list { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; scrollbar-gutter: stable both-edges; outline: none; }
+.xl-page-list > section {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); column-gap: 40px; padding-bottom: 24px;
+}
+.xl-page-list > section > :not(.xl-extension) { grid-column: 1 / -1; }
+/* One pixel over the edge: the window seldom starts on a whole one, and a row would show through. */
+.xl-page h3 {
+  position: sticky; z-index: 1; top: -1px; display: flex; align-items: center; gap: 8px; height: 41px; margin: 0 -12px; padding: 1px 12px 0;
+  font-size: 14px; font-weight: 700; background: var(--xl-bg);
+}
+.xl-page h3::after { content: ""; position: absolute; inset: 100% 0 auto; height: 8px; pointer-events: none; background: linear-gradient(var(--xl-bg), transparent); }
+.xl-page h3 small { font-size: 12px; font-weight: 400; color: var(--xl-quiet); font-variant-numeric: tabular-nums; }
+.xl-page h3 .xl-action { margin: 0 -6px 0 auto; font-weight: 400; }
+.xl-page .xl-process { justify-self: start; justify-content: flex-start; color: var(--xl-dim); }
+.xl-page-list > .xl-page-note { display: flex; align-items: center; gap: 8px; padding: 12px 0; }
+.xl-page-list > .xl-wait { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 16px 40px; padding-top: 48px; }
+.xl-page-list > .xl-wait i { height: 34px; border-radius: var(--xl-r2); }
+
+/* The whole row is the switch. */
+.xl-extension { display: flex; align-items: center; gap: 12px; min-width: 0; margin: 0 -12px; padding: 6px 12px; border-radius: var(--xl-r2); transition: background-color .12s; }
+label.xl-extension { cursor: pointer; }
+@media (hover: hover) { label.xl-extension:hover { background: var(--xl-hover); } }
+label.xl-extension:active { background: var(--xl-active); }
+.xl-extension > i {
+  position: relative; display: grid; place-items: center; flex: none; width: 32px; height: 32px; overflow: hidden;
+  border-radius: var(--xl-r2); background: var(--xl-soft); color: var(--xl-dim); transition: opacity .2s, filter .2s;
+}
+/* Logos are made to stand on white. Some would turn white themselves in the dark. */
+.xl-extension > i:has(img) { background: #fff; color-scheme: light; }
+.xl-extension > i:has(img)::after { content: ""; position: absolute; inset: 0; border: 1px solid #0000001a; border-radius: var(--xl-r2); }
+.xl-extension img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.xl-extension > span { flex: 1; min-width: 0; }
+.xl-extension :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.xl-extension b { font-size: 14px; line-height: 20px; font-weight: 400; transition: color .2s; }
+.xl-extension small { font-size: 13px; line-height: 18px; color: var(--xl-quiet); }
+.xl-extension em { margin-left: 8px; font-size: 12px; font-style: normal; color: var(--xl-quiet); }
+.xl-extension:not(:has(:checked)) > i { opacity: .5; filter: grayscale(1); }
+.xl-extension:not(:has(:checked)) b { color: var(--xl-quiet); }
+/* Under the finger the knob takes the size between the two it has. */
+.xl-switch {
+  position: relative; flex: none; appearance: none; width: 28px; height: 16px; border: 1.25px solid var(--xl-edge); border-radius: 99px;
+  cursor: inherit; transition: background-color .18s, border-color .18s;
+}
+.xl-switch::before {
+  content: ""; position: absolute; top: 2.75px; left: 2.75px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--xl-edge); transition: translate .2s var(--xl-ease), scale .2s var(--xl-ease), background-color .18s;
+}
+.xl-switch:checked { border-color: var(--xl-ink); background: var(--xl-ink); }
+.xl-switch:checked::before { translate: 12px; scale: 1.375; background: var(--xl-bg); }
+label:active > .xl-switch::before { scale: 1.2; }
+@container xl-chat (max-width: 640px) {
+  .xl-page-head, .xl-page-list > * { width: calc(100cqw - 32px); }
+  .xl-page-head { flex-wrap: wrap; padding-top: 4px; }
+  .xl-page-head > div:first-child, .xl-page .xl-search { flex: 1 0 100%; }
+}
+@media (pointer: coarse) {
+  .xl-extension { padding-block: 9px; }
+  .xl-page h3 .xl-action, .xl-page .xl-process { min-height: 40px; }
+}
+/* Without colours of its own the switch could not tell on from off. */
+@media (forced-colors: active) {
+  .xl-switch { appearance: auto; width: auto; height: auto; }
+  .xl-switch::before { display: none; }
+}

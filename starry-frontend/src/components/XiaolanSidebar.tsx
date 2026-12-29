@@ -3,11 +3,12 @@ import { Command } from 'cmdk';
 import { toast } from 'sonner';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import type { Chat, HistoryItem } from '../lib/xiaolan';
-import { topicState } from '../lib/xiaolanTopics';
+import { shortcut } from '../lib/xiaolanKeys';
+import { topicDays, topicState } from '../lib/xiaolanTopics';
 import type { useXiaolan } from '../lib/useXiaolan';
 import { ChatIcon } from './XiaolanReply';
 import { XiaolanMenu } from './XiaolanMenu';
-import { Waiting } from './XiaolanTransitions';
+import { Renamed, Waiting } from './XiaolanTransitions';
 
 type Api = ReturnType<typeof useXiaolan>;
 type Edit = { action: 'title' | 'delete'; item: HistoryItem };
@@ -86,34 +87,39 @@ export function TopicDialog({ target, close, submit, error }: {
   </dialog>;
 }
 
-function relativeTime(timestamp: number) {
+/** Under a day only what its heading leaves open. */
+export function topicTime(timestamp: number, day?: string) {
+  const at = new Date(timestamp), date = at.getMonth() + 1 + '/' + at.getDate();
+  if (day === '昨天') return at.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  if (day === '更早') return date;
   const seconds = Math.max(0, (Date.now() - timestamp) / 1000);
   if (seconds < 60) return '刚刚';
   if (seconds < 3600) return Math.floor(seconds / 60) + ' 分钟';
   if (seconds < 86400) return Math.floor(seconds / 3600) + ' 小时';
   if (seconds < 604800) return Math.floor(seconds / 86400) + ' 天';
-  const date = new Date(timestamp);
-  return date.getMonth() + 1 + '/' + date.getDate();
+  return date;
 }
 
 const words = { answer: '等你回答', approval: '等你确认', unfinished: '没做完' };
 
 /** The end of a row. A ring while it works, a dot for a result not seen yet, words when the student is needed. */
-function TopicEnd({ item, chat }: { item: HistoryItem; chat: Chat }) {
+function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: string }) {
   const state = topicState(item, chat);
   // One element for both, so the ring closes into the dot.
   if (state === 'running' || state === 'done') return <i role="status" aria-label={state === 'done' ? '做完了，还没看' : '正在生成'}
     className={'xl-spinner' + (state === 'done' ? ' is-done' : '')}/>;
   if (state) return <small>{words[state]}</small>;
-  return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{relativeTime(item.updated)}</time>;
+  return <time dateTime={new Date(item.updated).toISOString()} data-xl-tip={new Date(item.updated).toLocaleString('zh-CN')}>{topicTime(item.updated, day)}</time>;
 }
 
+/** What can stand in the chat's place. */
+export type Page = 'works' | 'extensions';
 type SidebarProps = {
   api: Api; close: () => void; searchTick: number; changeChat: (id?: string) => void;
-  edit: (edit: Edit) => void; disabled: boolean; overlay: boolean;
+  edit: (edit: Edit) => void; page?: Page; openPage: (page: Page) => void; disabled: boolean; overlay: boolean;
 };
 
-export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchTick, overlay }: SidebarProps) {
+export function XiaolanSidebar({ api, changeChat, close, edit, page, openPage, disabled, searchTick, overlay }: SidebarProps) {
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -125,6 +131,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
   const { history, chat, search } = api;
   const [, tick] = useState(0);
   const normalized = query.trim();
+  // While another page is open, no chat is the one on screen.
+  const here = page ? undefined : chat?.sessionId;
   function beginSearch() {
     setSearching(true);
     requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); });
@@ -163,7 +171,7 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
   const groups: [string, HistoryItem[]][] = normalized
     ? [['搜索结果', rows.filter(h => !h.archived)], ['已归档', rows.filter(h => h.archived)]]
     : archived ? [['已归档', rows.filter(h => h.archived)]]
-    : [['置顶', rows.filter(h => h.pinned && !h.archived)], ['最近对话', rows.filter(h => !h.pinned && !h.archived)]];
+    : topicDays(rows);
   const empty = groups.every(([, items]) => !items.length);
   const unknown = chat.pending === 'unknown' && !history.length;
   const nothing = normalized ? '没有匹配的对话' : unknown ? api.lost ? '暂时读不到历史对话' : '正在读取历史对话…' :
@@ -174,15 +182,17 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
   }}>
     <div className="xl-side-head">
       <img src={foxFaceUrl} alt=""/><strong>小蓝</strong>
-      <button ref={first} type="button" className="xl-tool" data-xl-tip="收起侧栏 (Ctrl+B)" aria-label="收起历史对话" onClick={close}>
+      <button ref={first} type="button" className="xl-tool" data-xl-tip={`收起侧栏 (${shortcut('Ctrl+B', '⌘B')})`} aria-label="收起历史对话" onClick={close}>
         <ChatIcon name="panel"/>
       </button>
     </div>
     <div className="xl-side-nav">
       <button type="button" disabled={disabled} onClick={() => { stopSearch(); setArchived(false); changeChat(); }}>
-        <ChatIcon name="new"/>新对话<kbd>Ctrl ⇧ O</kbd>
+        <ChatIcon name="new"/>新对话<kbd>{shortcut('Ctrl ⇧ O', '⇧⌘O')}</kbd>
       </button>
-      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>Ctrl K</kbd></button>}
+      {!searching && <button ref={searchButton} type="button" onClick={beginSearch}><ChatIcon name="search"/>搜索对话<kbd>{shortcut('Ctrl K', '⌘K')}</kbd></button>}
+      {!searching && <button type="button" disabled={!chat.sessionId} aria-current={page === 'works' ? 'page' : undefined} onClick={() => openPage('works')}>
+        <ChatIcon name="works"/>作品</button>}
     </div>
     {searching ? <Command className="xl-search-command" label="搜索历史对话" shouldFilter={false} loop vimBindings={false}>
       <div className="xl-search">
@@ -202,8 +212,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
           : <Command.Empty>{nothing}</Command.Empty>)}
         {!loading && !empty && groups.map(([title, list]) => list.length > 0 && <Command.Group key={title} heading={title}>
           {list.map(item => <Command.Item key={item.id} value={item.id} keywords={[item.title]} disabled={disabled}
-            className={'xl-command-topic' + (chat?.sessionId === item.id ? ' is-current' : '')}
-            data-xl-tip={item.title} aria-current={chat?.sessionId === item.id} onSelect={() => {
+            className={'xl-command-topic' + (here === item.id ? ' is-current' : '')}
+            data-xl-tip={item.title} aria-current={here === item.id} onSelect={() => {
               stopSearch(); setArchived(Boolean(item.archived)); changeChat(item.id);
             }}>
             <ChatIcon name={item.running ? 'terminal' : 'history'}/>
@@ -214,20 +224,22 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
       </Command.List>
     </Command> : <div className="xl-history">
       {unknown && !api.lost
-        ? <section><h3>最近对话</h3><Waiting label={nothing} lines={7}/></section>
+        ? <section><Waiting label={nothing} lines={8}/></section>
         : empty
         ? <div className="xl-empty-history" role="status">{nothing}</div>
         : groups.map(([title, list]) => list.length > 0 && <section key={title}>
             <h3>{title}</h3>
-            {list.map(item => <div className={'xl-row' + (chat?.sessionId === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
-              <button type="button" className="xl-topic" disabled={disabled} aria-current={chat?.sessionId === item.id}
-                onClick={() => changeChat(item.id)}>{item.title}</button>
-              <TopicEnd item={item} chat={chat}/>
+            {list.map(item => <div className={'xl-row' + (here === item.id ? ' is-current' : '')} key={item.id} data-xl-tip={item.title}>
+              <button type="button" className="xl-topic" disabled={disabled} aria-current={here === item.id}
+                onClick={() => changeChat(item.id)}><Renamed>{item.title}</Renamed></button>
+              <TopicEnd item={item} chat={chat} day={title}/>
               <TopicActions item={item} api={api} edit={edit}/>
             </div>)}
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
+      {api.sharing && <button type="button" disabled={!chat.sessionId} aria-current={page === 'extensions' ? 'page' : undefined} onClick={() => openPage('extensions')}>
+        <ChatIcon name="blocks"/>扩展</button>}
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>
         <ChatIcon name={archived ? 'history' : 'archive'}/>{archived ? '返回最近对话' : '已归档'}
       </button>

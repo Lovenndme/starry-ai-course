@@ -1,0 +1,95 @@
+/* The steps of a task, on a card in the margin of the chat and no taller than they are. A work that is
+   open takes its place. Steps that are done or still to come step back for the one being done. */
+.xl-chat { --xlp-width: clamp(288px, 21cqw, 328px); }
+/* What the card takes from the chat. The text and the composer make room for it, while the title and
+   the scrollbar stay where they are, so it all remains one page. */
+@property --xl-beside { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.xl-main { padding-right: var(--xl-beside); transition: --xl-beside var(--xl-move); }
+.xl-main > :is(.xl-top, .xl-body) { margin-right: calc(-1 * var(--xl-beside)); }
+.xl-scroll { padding-right: var(--xl-beside); }
+.xl-chat .xl-body > .xl-jump { left: calc(50% - var(--xl-beside) / 2); }
+@container xl-chat (width > 900px) {
+  .xl-chat:has(> .xl-linger:not(.is-leaving) > .xlp-panel) > .xl-main { --xl-beside: calc(var(--xlp-width) + 24px); }
+}
+
+.xl-chat .xlp-show { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; animation: xl-menu-in .2s; }
+.xl-chat .xlp-show.is-history { margin: 4px 0 0 -6px; }
+/* How far it is, while the steps themselves are folded away. */
+.xlp-ring { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.xlp-ring circle { stroke: var(--xl-stroke); }
+.xlp-ring circle + circle { stroke: currentColor; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset .32s var(--xl-ease); }
+/* Its round ends would leave a dot. */
+.xlp-ring [stroke-dashoffset="1"] { opacity: 0; }
+
+.xlp-panel {
+  /* Level with the first message. */
+  --xlp-top: 74px;
+  position: absolute;
+  top: var(--xlp-top);
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  width: var(--xlp-width);
+  max-height: calc(100% - var(--xlp-top) - 24px);
+  border: 1px solid var(--xl-line);
+  border-radius: var(--xl-r3);
+  background: var(--xl-bg);
+  overflow: hidden;
+  transition: transform var(--xl-move), opacity var(--xl-move);
+}
+.is-leaving > .xlp-panel { transform: translateX(calc(100% + 24px)); }
+@starting-style { .can-enter > .xlp-panel { transform: translateX(calc(100% + 24px)); } }
+.xlp-panel > header { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; }
+.xlp-panel h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.xlp-panel > header > span { margin-right: auto; color: var(--xl-quiet); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* The hairline under the title fills up, and is only a hairline again once all is done. */
+.xlp-line { flex: none; height: 1px; background: var(--xl-line); }
+.xlp-line i { display: block; height: 100%; background: var(--xl-ink); transform-origin: left; transition: transform .32s var(--xl-ease); }
+.xlp-panel[data-finished=true] .xlp-line i { opacity: 0; transition: transform .32s var(--xl-ease), opacity .4s .6s; }
+
+.xlp-panel > .xl-steps { max-height: none; min-height: 0; margin: 0; padding: 8px 16px; overscroll-behavior: contain; font-size: 14px; line-height: 1.6; color: var(--xl-dim); }
+.xlp-panel .xl-steps > .xl-task { --xl-box: 16px; --xl-task-inset: 6px; text-wrap: pretty; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-label { text-decoration: none; }
+/* Afterwards it is the record of a run, and all of it gets read. */
+.xlp-panel[data-finished=true] .xl-task > .xl-task-label { color: var(--xl-list); }
+/* A step is a ring. While the step is being done an arc runs round it, and then it closes. */
+.xlp-panel .xl-task-mark, .xlp-panel .xl-task-mark::before, .xlp-panel .xl-task-mark::after { border-radius: 50%; }
+.xlp-panel .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-stroke); transition: box-shadow .2s; }
+.xlp-panel .xl-task-mark::before { background: var(--xl-active); }
+.xlp-panel .xl-task-mark::after { content: ''; position: absolute; inset: 0; border: 1.5px solid transparent; border-top-color: currentColor; opacity: 0; transition: opacity .2s; animation: xl-spin .85s linear infinite paused; }
+.xlp-panel .xl-task[data-status=inProgress] > .xl-task-mark::after { opacity: 1; animation-play-state: running; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-mark { box-shadow: none; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-mark svg { stroke: var(--xl-dim); }
+.xlp-panel .xl-task[data-status=stopped] { color: var(--xl-ink); }
+.xlp-panel .xl-task[data-status=failed] { color: var(--xl-danger); }
+.xlp-panel .xl-task[data-status=stopped] > .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-ink); }
+.xlp-panel .xl-task[data-status=failed] > .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-danger); }
+.xlp-panel .xl-task:is([data-status=stopped], [data-status=failed]) > .xl-task-mark svg { stroke-dashoffset: 0; stroke: currentColor; }
+
+.xl-chat .xlp-proposal { flex: none; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--xl-line); border-radius: 0; color: var(--xl-dim); font-size: 13px; }
+.xl-chat .xlp-proposal:not(:disabled):hover { color: var(--xl-ink); background: var(--xl-hover); }
+.xl-chat .xlp-proposal:focus-visible { outline-offset: -2px; }
+.xlp-proposal > svg { width: 12px; height: 12px; }
+.xl-proposal:focus { outline: none; }
+
+/* No margin to lie in. It drops from the button it was folded into, over the chat. */
+@container xl-chat (max-width: 900px) {
+  .xlp-scrim { z-index: 11; }
+  .xlp-panel {
+    --xlp-top: calc(env(safe-area-inset-top) + 58px);
+    z-index: 12;
+    right: 12px;
+    width: min(380px, 100cqw - 24px);
+    background: var(--xl-popover);
+    box-shadow: var(--xl-shadow);
+  }
+  .is-leaving > .xlp-panel { opacity: 0; transform: translateY(-8px); }
+  @starting-style { .can-enter > .xlp-panel { opacity: 0; transform: translateY(-8px); } }
+}
+@media (max-height: 560px) { .xlp-panel { --xlp-top: 50px; } }
+/* Windows contrast themes repaint every line and fill alike. */
+@media (forced-colors: active) {
+  .xlp-line i, .xlp-panel .xl-task-mark::after { forced-color-adjust: none; }
+  .xlp-line i { background: Highlight; }
+  .xlp-panel .xl-task-mark::after { border-top-color: Highlight; }
+}

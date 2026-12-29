@@ -1,7 +1,9 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { use, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from 'react';
 import { foxUrl } from '../assets/icons';
-import type ChatWindow from '../pages/XiaolanHomeChat';
-import type { XiaolanDraft } from '../pages/XiaolanHomeChat';
+import { newsKey, useAway, useCalls, useTabTitle, useXiaolanNews } from '../lib/useXiaolanNews';
+import { enter, leave, marked } from '../lib/xiaolanStep';
+import { headline, type News } from '../lib/xiaolanTopics';
+import { TimeRing, workOf, XiaolanNews } from './XiaolanNews';
 import '../styles/xiaolan-entry.css';
 
 const positionKey = 'starry.xiaolan.position.v1';
@@ -22,8 +24,8 @@ function readPosition(): Position | null {
 // The track already excludes the button diameter and safe edges. Fractions
 // keep a dragged button on screen as CSS resizes the track on rotation.
 function movementFrom(button: HTMLButtonElement) {
-  const track = button.parentElement!;
-  const { offsetLeft, offsetTop } = button;
+  const spot = button.parentElement!, track = spot.parentElement!;
+  const { offsetLeft, offsetTop } = spot;
   const width = Math.max(1, track.clientWidth);
   const height = Math.max(1, track.clientHeight);
   return (dx: number, dy: number): Position => ({
@@ -40,13 +42,46 @@ type Drag = {
   original: Position | null;
   move: ReturnType<typeof movementFrom>;
 };
+type Page = typeof import('../pages/XiaolanHomeChat');
+const fetchPage = () => import('../pages/XiaolanHomeChat');
+/** A refresh finds the window open: it is there in the first picture of the page, which waits for its code, but not for long. */
+const early = marked() && Promise.race([fetchPage().catch(() => undefined), new Promise<undefined>(done => { setTimeout(done, 500); })]);
 
 export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => void }) {
   const [position, setPosition] = useState(readPosition);
   const drag = useRef<Drag | null>(null);
-  const [Chat, setChat] = useState<typeof ChatWindow | null>(null);
-  const [opening, setOpening] = useState(false);
-  const [drafts] = useState(() => new Map<string, XiaolanDraft>());
+  /** The code of the window. Null when it could not be fetched ahead. */
+  const [page, setPage] = useState<Page | null | undefined>(early && use(early));
+  const [open, setOpen] = useState<{ id?: string; still?: boolean } | undefined>(() => marked() && { still: !!page });
+  const opening = !!open && !page;
+  const [inside, setInside] = useState<News>();
+  const away = useAway();
+  const heard = useXiaolanNews(!!open, away, inside);
+  const change = useRef<(id: string) => void>(null);
+  useCalls(open && inside ? [inside, ...heard] : heard, away, id => open ? change.current?.(id) : openChat(id));
+  const news = open ? [] : heard;
+  const item: News | undefined = news[0];
+  const hidden = useTabTitle(open ? inside : item);
+  const wanted = news.filter(chat => chat.state !== 'running').length;
+  const label = opening ? '正在打开…' : item ? headline(item) : '和小蓝聊聊';
+  const x = position?.x ?? 1;
+  const load = () => fetchPage().then(module => { setPage(module); });
+  useEffect(() => {
+    // It has the picture of the work, and will be there when the student clicks.
+    if (item && page === undefined) void load().catch(() => setPage(null));
+  }, [item, page]);
+  useEffect(() => {
+    // Back and Forward, and whatever else changes the address.
+    const follow = () => setOpen(now => marked() && (now || {}));
+    window.addEventListener('popstate', follow);
+    return () => window.removeEventListener('popstate', follow);
+  }, []);
+  useEffect(() => {
+    if (opening) void load().catch(() => {
+      onNotice('小蓝没有加载成功，请检查网络后刷新页面。');
+      closeChat();
+    });
+  }, [opening]);
 
   function save(next: Position | null) {
     setPosition(next);
@@ -75,7 +110,7 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
       drag.current = null;
       if (current.moved) save(current.move(dx, dy));
       // A touch tap just after dragging may not produce a compatibility click.
-      else void openChat();
+      else openChat(wanted ? item?.id : undefined);
     } else if (current.moved) setPosition(current.move(dx, dy));
   }
 
@@ -98,35 +133,43 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
     save(event.key === 'Home' ? null : movementFrom(event.currentTarget)(...delta[event.key]));
   }
 
-  async function openChat() {
-    if (opening || Chat) return;
-    setOpening(true);
-    try {
-      const chat = await import('../pages/XiaolanHomeChat');
-      setChat(() => chat.default);
-    } catch {
-      onNotice('小蓝没有加载成功，请检查网络后刷新页面。');
-    } finally { setOpening(false); }
+  function openChat(id?: string) {
+    if (open) return;
+    setOpen({ id });
+    enter();
+  }
+  function closeChat() {
+    setOpen(undefined);
+    leave();
   }
 
   return <>
     <div className="xl-track">
-      <button type="button" className="xl-launch" aria-haspopup="dialog" aria-expanded={!!Chat}
-        aria-label={opening ? '正在打开…' : '和小蓝聊聊'} aria-busy={opening}
-        aria-description="拖动或用方向键移动，按 Home 键复位"
-        style={position ? { left: position.x * 100 + '%', top: position.y * 100 + '%' } : undefined}
-        data-side={(position?.x ?? 1) < .5 ? 'left' : 'right'}
-        onPointerDown={start} onPointerMove={move} onPointerUp={move}
-        onPointerCancel={cancel} onLostPointerCapture={cancel} onKeyDown={reposition}
-        onClick={event => { if (event.detail === 0) void openChat(); }}>
-        <img src={foxUrl} alt="" draggable={false} />
-        <svg viewBox="0 0 28 28" aria-hidden="true">
-          <path d="M14 2C6 2 1 6.5 1 13c0 3.7 2 6.8 5.3 8.8L5 26l6.6-2.2L14 24c7.5 0 13-4.4 13-11S21.5 2 14 2Z"
-            fill="#287de2" stroke="white" strokeWidth="2" strokeLinejoin="round" />
-          <path d="M8.5 13h.1m5.4 0h.1m5.4 0h.1" stroke="white" strokeWidth="3.2" strokeLinecap="round" />
-        </svg>
-      </button>
+      <div className="xl-spot" data-side={x < .5 ? 'left' : 'right'} style={{ '--room': Math.max(x, 1 - x),
+        ...(position && { left: position.x * 100 + '%', top: position.y * 100 + '%' }) } as CSSProperties}>
+        <button type="button" className="xl-launch" aria-haspopup="dialog" aria-expanded={!!open}
+          aria-label={item && !opening ? '和小蓝聊聊，' + label : label} data-label={label} aria-busy={opening}
+          aria-description="拖动或用方向键移动，按 Home 键复位" data-waiting={item?.state === 'answer' || item?.state === 'approval' || undefined}
+          onPointerDown={start} onPointerMove={move} onPointerUp={move}
+          onPointerCancel={cancel} onLostPointerCapture={cancel} onKeyDown={reposition}
+          onClick={event => { if (event.detail === 0) openChat(wanted ? item?.id : undefined); }}>
+          <img src={foxUrl} alt="" draggable={false} />
+          <svg className="xl-ring" viewBox="0 0 66 66" aria-hidden="true" data-on={news.some(chat => chat.state === 'running') && !item?.until || undefined}>
+            <circle cx="33" cy="33" r="31.5" pathLength="100" />
+          </svg>
+          {item?.until && <TimeRing until={item.until} />}
+          <svg className="xl-badge" viewBox="0 0 28 28" aria-hidden="true">
+            <path d="M14 2C6 2 1 6.5 1 13c0 3.7 2 6.8 5.3 8.8L5 26l6.6-2.2L14 24c7.5 0 13-4.4 13-11S21.5 2 14 2Z"
+              stroke="white" strokeWidth="2" strokeLinejoin="round" />
+            {wanted ? <text x="14" y="18" textAnchor="middle">{wanted}</text>
+              : <path d="M8.5 13h.1m5.4 0h.1m5.4 0h.1" stroke="white" strokeWidth="3.2" strokeLinecap="round" />}
+          </svg>
+        </button>
+        {item && <XiaolanNews key={newsKey(item)} item={item} Cover={page?.FileCover} open={() => openChat(item.id)}
+          ready={!hidden && (page !== undefined || !workOf(item))} />}
+        <span className="xl-said" role="status">{item && headline(item) + '：' + item.title}</span>
+      </div>
     </div>
-    {Chat && <Chat drafts={drafts} onClose={() => setChat(null)} />}
+    {open && page && <page.default first={open.id} still={open.still} tell={setInside} change={change} onClose={closeChat} />}
   </>;
 }

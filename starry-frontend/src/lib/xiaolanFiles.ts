@@ -4,20 +4,22 @@ export const textType = /\.(?:html?|svg|css|[mc]?js|[jt]sx?|py|java|c|cpp|h|go|r
 const visualType = /\.(?:png|webp|jpe?g|gif|mp4|mp3|wav)$/i;
 export const isText = (file: Media) => ['file','attachment'].includes(file.kind) && textType.test(file.title);
 // A draft can be reviewed as inert text. It is never a runnable preview.
-export const canInspect = (file: Media) => isText(file) || (!file.draft &&
-  (file.kind !== 'attachment' && file.kind !== 'file' || visualType.test(file.title)));
+export const canInspect = (file: Media) => file.url !== '' && (isText(file) || (!file.draft &&
+  (file.kind !== 'attachment' && file.kind !== 'file' || visualType.test(file.title))));
 export const isHtml = (file: Media) => file.kind === 'file' && !file.draft && /\.html?$/i.test(file.title);
 /** Shown as an image, wherever it came from. */
 export const isPicture = (file: Media) => !file.draft &&
   (file.mime.startsWith('image/') || /\.(?:svg|png|webp|jpe?g|gif)$/i.test(file.title));
+export const isFilm = (file: Media) => !file.draft && (file.kind === 'video' || /\.mp4$/i.test(file.title));
 export const canRender = (file: Media) => !file.draft && canInspect(file) &&
   (!isText(file) || isHtml(file) || /\.(?:svg|md|csv|tsv)$/i.test(file.title));
 
+/** Its number and unit stay on one line. */
 export function fileSize(bytes?: number) {
   if (!bytes) return '';
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / 1048576).toFixed(1) + ' MB';
+  if (bytes < 1024) return bytes + '\u00a0B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + '\u00a0KB';
+  return (bytes / 1048576).toFixed(1) + '\u00a0MB';
 }
 
 // An upload, two same-named files in different folders and two versions
@@ -39,8 +41,44 @@ export function groupFiles(messages: Message[]) {
   return Array.from(groups.values()).reverse();
 }
 
-export const versionName = (versions: Media[], i: number) =>
-  '版本 ' + (i + 1) + (versions[i].draft ? ' · 草稿' : i === versions.length - 1 ? ' · 最新' : '');
+/** The works still being made stand in the last reply, until each is delivered under the same name. */
+export function withLive(messages: Message[], live: Media[] = []) {
+  const last = messages.at(-1);
+  const making = live.filter(work => !last?.media.some(file => file.name === work.name));
+  return last && making.length ? [...messages.slice(0, -1), { ...last, media: [...last.media, ...making] }] : messages;
+}
+
+/** The last reply gets what making an older version the newest again has added. The gateway may answer with one that is there already. */
+export function withAdded(messages: Message[], added: Media[]) {
+  const last = messages.at(-1)!, fresh = added.filter(file => !messages.some(m => m.media.some(f => f.name === file.name)));
+  return fresh.length ? [...messages.slice(0, -1), { ...last, media: [...last.media, ...fresh] }] : messages;
+}
+
+export function versionParts(versions: Media[], i: number) {
+  const { live, draft, from } = versions[i];
+  const source = from ? versions.findIndex(v => v.name === from) + 1 : 0;
+  return { name: live ? '正在做' : '版本 ' + (i + 1), state: live ? '' : draft ? '草稿' : i === versions.length - 1 ? '最新' : '',
+    source: source ? '来自版本 ' + source : '' };
+}
+export function versionName(versions: Media[], i: number) {
+  const { name, state, source } = versionParts(versions, i);
+  return name + (state && ' · ' + state) + (source && `（${source}）`);
+}
+
+/** The version that has this page already. One that was made the newest again is the older one to the letter. */
+export function firstOf(versions: Media[], file: Media): Media {
+  const source = file.from && versions.find(v => v.name === file.from);
+  return source ? firstOf(versions, source) : file;
+}
+
+/** When a version was made, as far as that is known. */
+export function versionTime(messages: Message[], file: Media, now = new Date()) {
+  const { startedAt, durationMs = 0 } = messages.find(m => m.media.some(f => f.name === file.name)) || {};
+  const at = file.at ?? (startedAt && startedAt + durationMs);
+  if (!at || file.live) return '';
+  const date = new Date(at), clock = date.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  return date.toDateString() === now.toDateString() ? clock : date.getMonth() + 1 + '/' + date.getDate() + ' ' + clock;
+}
 
 export type DiffLine = { type: 'same' | 'add' | 'remove'; text: string; left?: number; right?: number };
 export function compareText(before: string, after: string) {

@@ -4,6 +4,7 @@ import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFil
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
@@ -11,6 +12,7 @@ import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-ser
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
+import { patience } from '../scripts/xiaolan/approvals.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
 
@@ -62,6 +64,21 @@ async function fixture(t, options = {}, nativeClient) {
         emit('delta', '完成。');
         return;
       }
+      if (m.text === 'execution-steps') {
+        const steps = [
+          { step: '检查资料', status: 'completed' },
+          { step: '核对数据', status: 'inProgress' },
+          { step: '交付清单', status: 'pending' },
+        ];
+        emit('steps', steps);
+        emit('steps', structuredClone(steps));
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+        emit('steps', steps.map(({ step }) => ({ step, status: 'completed' })));
+        emit('delta', '已交付。');
+        return;
+      }
       if (m.text === 'timeline') {
         const command = { id: '2', kind: 'tool', label: '执行命令', command: 'Get-Content 星图.csv', running: true };
         emit('previewDelta', '读取');
@@ -77,7 +94,7 @@ async function fixture(t, options = {}, nativeClient) {
         return;
       }
       if (plan) {
-        emit('runtime', { ...profile, plan, sandbox: 'workspaceWrite', reviewer: 'user' });
+        emit('runtime', { ...profile, plan, sandbox: 'readOnly', reviewer: 'user' });
         emit('usage', { used: 420, window: 12000 });
         emit('steps', [{ step: '阅读附件', status: 'completed' }]);
         emit('proposalDelta', '旧版');
@@ -100,7 +117,8 @@ async function fixture(t, options = {}, nativeClient) {
         return;
       }
       if (m.text === 'questions') {
-        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？' }] } });
+        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？',
+          options: [{ label: '湖蓝 (Recommended)', description: '像夏天的海' }, { label: '草绿', description: '' }] }] } });
         first.resolve();
         emit('delta', JSON.stringify(await vote));
         return;
@@ -110,6 +128,11 @@ async function fixture(t, options = {}, nativeClient) {
         await writeFile(path.join(cwd, 'outputs', '成品 1.html'), '<!doctype html><title>成品</title>' + source);
         await writeFile(path.join(cwd, 'HANDOFF.MD'), '工作笔记');
         emit('delta','已写入');
+        return;
+      }
+      if (m.text.startsWith('<title>')) {
+        await writeFile(path.join(cwd, 'outputs', 'index.html'), m.text);
+        emit('delta', '做好了');
         return;
       }
       if (m.text === 'read-back') {
@@ -255,6 +278,87 @@ test('长消息的默认标题取完整首句，不截断表情或影响原文',
   assert.equal(long.title,'🪐'.repeat(31)+'…');
 });
 
+test('做出作品的对话改用作品名，只换一次，自己起的名字永远不动，按原话还能搜到', async t => {
+  const app = await fixture(t), a = app.client();
+  // The title when a turn begins, and when it ends.
+  const make = async (sessionId, text) => {
+    const events = await a.turn({ sessionId, requestId: id(), text });
+    return [events[0].data.title, events.at(-1).data.title];
+  };
+  const rename = (sessionId, title) => a.request('organize', { sessionId, change: { title } });
+  const search = async query => (await (await a.request('history', { query })).json()).map(row => row.title);
+
+  const { sessionId } = await a.open();
+  assert.deepEqual(await make(sessionId, '画一辆摇摇车'), ['画一辆摇摇车', '画一辆摇摇车'], '只聊天时还是第一句话');
+  assert.deepEqual(await make(sessionId, '<title>御驾摇摇 · SVG 动画</title>'), ['画一辆摇摇车', '御驾摇摇'], '和作品一起换');
+  assert.equal((await a.open({ sessionId })).history[0].title, '御驾摇摇');
+  assert.deepEqual(await make(sessionId, '<title>登基大典</title>'), ['御驾摇摇', '御驾摇摇'], '接着改，名字不来回换');
+  await app.restart();
+  assert.equal((await a.open({ sessionId })).title, '御驾摇摇');
+  assert.deepEqual(await search('画一辆'), ['御驾摇摇']);
+  await rename(sessionId, '我的摇摇车');
+  assert.equal((await make(sessionId, '<title>第三版</title>'))[1], '我的摇摇车');
+  for (const query of ['摇摇车', '画一辆', '登基']) assert.deepEqual(await search(query), ['我的摇摇车'], query);
+
+  const mine = (await a.open({ new: true })).sessionId;
+  await make(mine, '你好');
+  await rename(mine, '你');
+  assert.equal((await make(mine, '<title>星图</title>'))[1], '你', '先起了名字再做作品，也不动');
+  const plain = (await a.open({ new: true })).sessionId;
+  assert.equal((await make(plain, '<title>无标题文档</title>'))[1], '<title>无标题文档</title>', '网页和文件名都太笼统，留着原话');
+  assert.equal((await make(plain, '<title>海底餐厅</title>'))[1], '海底餐厅', '后来的作品有了名字再换');
+});
+
+test('以前的对话第一次打开就换成作品名，次序不变，在哪里改过名的都不动', async t => {
+  const threads = [];
+  const client = new CodexClient({});
+  client.ready = async () => {};
+  client.savedThreads = async ids => threads.filter(thread => ids.includes(thread.id));
+  client.matches = async () => false;
+  const app = await fixture(t, {}, client), a = app.client();
+  await a.open();
+  const old = new Chats(app.dir);
+  const { owner } = old.db.prepare('SELECT owner FROM chats').get();
+  const long = '创建一个html文件，内容是SVG绘制一个秦始皇骑摇摇车的2D动画，要求精美';
+  /** A row as an earlier version left it. A native one keeps its words in Codex only. */
+  async function row(title, page, { thread, draft, text = long } = {}) {
+    const chat = old.create(owner), file = await old.save(chat.id, Buffer.from('<title>' + page + '</title>'), 'file', 'index.html');
+    const question = id();
+    Object.assign(chat, { title, messages: [{ id: question, role: 'user', text, media: [] },
+      { id: id(), role: 'assistant', text: '好了', media: [draft ? { ...file, draft } : file], status: 'completed' }] });
+    if (thread) {
+      threads.push({ id: chat.id, name: null, preview: text, ...thread });
+      chat.native = { openai: { id: chat.id, through: 2, turns: { [question]: 'turn' } } };
+    }
+    old.put(chat);
+    await delay(2);
+  }
+  await row([...long].slice(0, 31).join('') + '…', '御驾摇摇');
+  await row([...long].slice(0, 32).join(''), '鹈鹕骑单车', { thread: {} });
+  await row('我的摇摇车', '甲', { thread: { name: '我的摇摇车' } });
+  await row('创建一个html文件', '乙', { thread: { name: '创建一个html文件' } });
+  await row('读不到原话', '丙', { thread: { preview: undefined } });
+  await row('起过的名字', '丁');
+  await row('没写完', '戊', { draft: true, text: '没写完' });
+  const updated = old.list(owner).map(item => item.updated);
+  old.close();
+  await app.restart();
+  const titles = ['没写完', '起过的名字', '读不到原话', '创建一个html文件', '我的摇摇车', '鹈鹕骑单车', '御驾摇摇'];
+  for (const again of [false, true]) {
+    const { history } = await a.open();
+    assert.deepEqual(history.map(item => item.title), titles, again ? '再打开也一样' : '');
+    assert.deepEqual(history.map(item => item.updated), updated);
+  }
+  const search = async query => (await (await a.request('history', { query })).json()).map(item => item.title);
+  assert.deepEqual(await search('秦始皇骑'), ['起过的名字', '鹈鹕骑单车', '御驾摇摇'], '正文只在 Codex 里的，也按原话找得到');
+  threads[0].name = '在 Codex 里改的';
+  assert.equal((await a.open()).history.at(-2).title, '在 Codex 里改的');
+  const later = new Chats(app.dir);
+  later.put(later.get(owner, threads[0].id));
+  later.close();
+  assert.deepEqual(await search('秦始皇骑'), ['在 Codex 里改的', '起过的名字', '御驾摇摇'], '改过名、接着聊过，也还找得到');
+});
+
 test('搜索标题与正文，重命名、置顶、归档、恢复按所有者隔离，重启保留', async t => {
   const app = await fixture(t), a = app.client(), b = app.client();
   const { sessionId } = await a.open();
@@ -306,6 +410,38 @@ test('拒绝未提供的模型与过期权限，独立计划事件可以完成�
   assert.deepEqual((await a.open({sessionId})).messages[1],plan);
 });
 
+test('计划重连和排队保留只读状态，不创建 outputs 或附上其他程序写的文件，实施时保留原权限', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open({ permission: 'approve' });
+  const cwd = path.join(app.dir, 'work', sessionId);
+  const job = { sessionId, requestId: id(), text: 'captions', plan: true };
+  const result = await a.request('turns', job);
+  await app.first;
+  const snapshot = await a.open({ sessionId });
+  assert.equal(snapshot.permission, 'approve');
+  assert.equal(snapshot.activePlan, true);
+  assert.equal(snapshot.live, undefined);
+  assert.deepEqual(await readdir(cwd), []);
+  await writeFile(path.join(cwd, 'elsewhere.txt'), '另一个进程');
+  const next = { sessionId, requestId: job.requestId, id: id(), text: '继续规划', plan: false };
+  assert.equal((await a.request('queue', next)).status, 200);
+  app.resume();
+  const events = parse(await result.text());
+  const opening = events.filter(e => e.event === 'snapshot');
+  assert.deepEqual(opening.map(e => e.data.activePlan), [true, true]);
+  const end = events.at(-1).data;
+  assert.equal(end.messages[3].runtime.sandbox, 'readOnly');
+  assert.equal(end.activePlan, undefined);
+  assert.equal(end.permission, 'approve');
+  assert.deepEqual(end.messages.flatMap(m => m.media), []);
+  assert.deepEqual(await readdir(cwd), ['elsewhere.txt']);
+  await app.restart();
+  const implemented = await a.turn({ sessionId, requestId: id(), text: '<title>实施</title>', plan: false });
+  assert.equal(implemented[0].data.activePlan, false);
+  assert.equal(implemented.at(-1).data.permission, 'approve');
+  assert.equal(implemented.at(-1).data.messages.at(-1).media[0].title, 'index.html');
+});
+
 test('分开切换模型和强度后，保存选择，拒绝过期设置，下一轮使用已确认的组合', async t => {
   const deepseek = { model: 'deepseek-test', efforts: ['low', 'high', 'max'] };
   const app = await fixture(t, { deepseek }), client = app.client();
@@ -323,11 +459,32 @@ test('分开切换模型和强度后，保存选择，拒绝过期设置，下�
   assert.equal((await client.request('turns', { ...msg, profile: choice })).status, 409);
   const end = (await client.turn({ ...msg, profile: high })).at(-1).data;
   assert.deepEqual(end.profile, high);
-  assert.deepEqual(end.messages[1].runtime, { ...high, plan: true, sandbox: 'workspaceWrite', reviewer: 'user' });
+  assert.deepEqual(end.messages[1].runtime, { ...high, plan: true, sandbox: 'readOnly', reviewer: 'user' });
   deepseek.model = 'deepseek-new';
   assert.equal((await client.request('turns', { ...msg, requestId: id(), profile: high })).status, 400);
   assert.equal(app.calls(), 1);
   assert.deepEqual((await client.open({ sessionId, profile: initial })).profile, initial);
+});
+
+test('长任务跨过一小时后仍可接回同一轮并完成，保留实际耗时', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, requestId: id() };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const response = await a.request('turns', { ...job, text: 'wait' });
+  await app.first;
+  const elapsed = 65 * 60_000;
+  t.mock.timers.tick(elapsed);
+  const watch = await a.request('watch', job);
+  app.resume();
+  const end = parse(await response.text()).at(-1).data;
+  const resumed = parse(await watch.text());
+  assert.equal(end.messages[1].status, 'completed');
+  assert.equal(end.messages[1].durationMs, elapsed);
+  assert.equal(end.messages[1].text, '流式回答🌟');
+  assert.equal(resumed[0].data.messages[1].status, 'running');
+  assert.deepEqual(resumed.at(-1).data, end);
+  assert.equal(app.calls(), 1);
 });
 
 test('排队自动串行、取消、去重，切换窗口继续监听，运行中重命名不覆盖结果', async t => {
@@ -495,6 +652,34 @@ test('工具更新、刷新续接和重启后都保留每次调用的唯一位�
   assert.deepEqual((await client.open({ sessionId })).messages.at(-1), result);
 });
 
+test('执行步骤变化立即落盘，重连复用同一轮，重复上报和其他对话不会覆盖进度', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, text: 'execution-steps', requestId: id() };
+  const original = await client.request('turns', job);
+  await app.first;
+  const db = new DatabaseSync(path.join(app.dir, 'chats.db'), { readOnly: true });
+  let persisted;
+  try {
+    persisted = JSON.parse(db.prepare('SELECT messages FROM chats WHERE id=?').get(sessionId).messages).at(-1).steps;
+  } finally { db.close(); }
+  const watch = await client.request('watch', job);
+  const reopened = await client.open({ sessionId });
+  app.resume();
+  const events = parse(await original.text());
+  const reattached = parse(await watch.text());
+  assert.deepEqual(persisted.map(s => s.status), ['completed', 'inProgress', 'pending']);
+  assert.deepEqual(reopened.messages.at(-1).steps, persisted);
+  assert.deepEqual(reattached[0].data.messages.at(-1).steps, persisted);
+  assert.equal(events.filter(e => e.event === 'steps').length, 2);
+  assert.deepEqual(reattached.at(-1).data.messages.at(-1).steps.map(s => s.status), Array(3).fill('completed'));
+  assert.equal(app.calls(), 1);
+  await app.restart();
+  assert.equal((await client.open({ new: true })).messages.length, 0);
+  assert.deepEqual((await client.open({ sessionId })).messages.at(-1).steps, events.at(-1).data.messages.at(-1).steps);
+});
+
 test('停止执行后保留已收到的命令和输出，历史中不会继续显示执行中', async t => {
   const app = await fixture(t);
   const client = app.client();
@@ -587,13 +772,15 @@ test('补充要求仅投递到当轮，去重并保存，不能跨用户、跨�
   assert.deepEqual((await a.open({ sessionId })).messages[0].additions, saved);
 });
 
-test('停止与请求编号绑定，保留已收到的回复，下一条可立即发送', async t => {
+test('长任务仍可按请求编号停止，保留已收到的回复，下一条可立即发送', async t => {
   const app = await fixture(t);
   const a = app.client();
   const { sessionId } = await a.open();
   const job = { sessionId, text: 'wait', requestId: id() };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const response = await a.request('turns', job);
   await app.first;
+  t.mock.timers.tick(2 * 60 * 60_000);
   assert.equal((await (await a.request('interrupt', { ...job, requestId: id() })).json()).stopped, false);
   assert.equal((await (await a.request('interrupt', job)).json()).stopped, true);
   const partial = parse(await response.text()).at(-1).data.messages[1];
@@ -767,6 +954,64 @@ test('没人看着就结束的对话记成没看过，打开才算看过，次�
   await until(hello, ended);
 });
 
+test('窗口关着也问得到谁在做、谁在等、谁做好了，没变化就先不回话', async t => {
+  const app = await fixture(t);
+  const a = app.client(), b = app.client();
+  const news = async (seen, who = a) => (await who.request('news', { seen })).json();
+  const states = ({ chats }) => chats.map(row => [row.id, row.waiting || (row.running ? 'running' : row.unread)]);
+  const { sessionId } = await a.open();
+  const leave = async text => {
+    const job = { sessionId, text, requestId: id() };
+    await (await a.request('turns', job)).body.cancel();
+    return job;
+  };
+  assert.deepEqual((await news()).chats, []);
+
+  await leave('wait');
+  await app.first;
+  const working = await news();
+  assert.deepEqual(states(working), [[sessionId, 'running']]);
+  assert.deepEqual((await news('', b)).chats, [], '别人的对话一个字也不给');
+  const held = news(working.seen);
+  assert.equal(await Promise.race([held, delay(700)]), undefined, '没变化还马上回话，网页就会一刻不停地问');
+  app.resume();
+  let now = await held;
+  assert.deepEqual(states(now), [[sessionId, 'completed']]);
+
+  const job = await leave('questions');
+  while (!now.chats[0]?.waiting) now = await news(now.seen);
+  assert.deepEqual(states(now), [[sessionId, 'answer']]);
+  const { left } = now.chats[0];
+  assert.ok(left > patience - 10000 && left <= patience, '还剩多少时间：' + left);
+  await delay(20);
+  assert.ok((await a.open({ sessionId })).approvals[0].left < left, '晚一点打开窗口，剩下的时间也要跟着少');
+  const answered = news(now.seen);
+  await a.request('interrupt', job);
+  assert.deepEqual((await answered).chats, [], '自己按停的不用再说');
+});
+
+test('悬浮球带着作品，看过的、收起来的、别人的都不提', async t => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'starry-home-test-'));
+  const chats = new Chats(dir);
+  t.after(async () => { chats.close(); await rm(dir, { recursive: true, force: true }); });
+  const end = (owner, title, status) => {
+    const chat = Object.assign(chats.create(owner), { title, unread: status, messages: [
+      { role: 'user', text: '画一张', media: [{ name: '参考.png' }] },
+      { role: 'assistant', text: '好了', status, media: [{ name: title + '.html' }] },
+    ] });
+    chats.put(chat);
+    return chat;
+  };
+  const star = end('a', '星图', 'completed'), rain = end('a', '雨声', 'completed');
+  end('a', '半成品', 'failed');
+  end('b', '别人的', 'completed');
+  const media = () => Object.fromEntries(chats.news('a').map(row => [row.title, row.media.map(file => file.name)]));
+  assert.deepEqual(media(), { 星图: ['星图.html'], 雨声: ['雨声.html'], 半成品: [] }, '没做完的不拿草稿当作品');
+  chats.read(star);
+  await chats.organize(rain, { archived: true });
+  assert.deepEqual(media(), { 半成品: [] });
+});
+
 test('权限保存到会话，自动审查转给用户的请求不能静默放行，刷新、并发批准与拒绝互不覆盖', async t => {
   const app = await fixture(t);
   const a = app.client(), b = app.client();
@@ -807,6 +1052,8 @@ test('待回答问题可继续，空答案拒绝提交，中断时清理尚未�
   await app.first;
   const { approvals } = await a.open({sessionId});
   const body = {sessionId, approvalId:approvals[0].approvalId, decision:'accept'};
+  assert.deepEqual(approvals[0].questions[0].options, ['湖蓝', '草绿']);
+  assert.deepEqual(approvals[0].questions[0].hints, ['推荐 · 像夏天的海', '']);
   assert.equal((await a.request('approve',body)).status,400);
   assert.equal((await a.request('approve',{...body,answers:['青蓝']})).status,200);
   assert.match(parse(await turn.text()).at(-1).data.messages[1].text,/青蓝/);
