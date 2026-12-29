@@ -6,9 +6,8 @@ import { CodexClient } from './codex.mjs';
 import { LocalLogin, loginRejected, loginRevision } from './local-login.mjs';
 import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
-import { displayCommand, planSteps, splitDeepSeekProgress, usageSummary } from './activity.mjs';
+import { splitDeepSeekProgress, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
-import { createCommandFailureGuard } from './failure-guard.mjs';
 import { outputTool, outputWriter, workspaceFor } from './workspace.mjs';
 
 const imageTool = {
@@ -47,7 +46,7 @@ if (!guide) throw Error('首页小蓝的 AGENTS.md 为空。');
 function instructions(video, quota, deepseek = false) {
   return [
     guide,
-    '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。若某一步失败，先看实际输出和退出码，再说明依据，换一种有理由的做法。没有新证据就不要重试同一种失败操作。',
+    '页面会直接展示你在本轮发出的公开进度消息，工具名、次数和耗时已自动显示。连续做了四五步还没有说明时，挑一个能从结果里确认的新发现，用自己的话讲清它对目标有什么影响。重复同一类操作时不逐条播报。操作失败时，根据用户目标、实际输出和退出码判断是否需要修正、复测或换一种方法。确实无法继续时说明具体阻碍。',
     video ? '短片工具导出无声 MP4，请如实说明循环效果。' : '当前内置短片工具缺少 MP4 编码器。',
     '不要索取未成年人的敏感身份信息。拒绝危险、色情、欺凌和侵犯隐私的请求，不绕过安全拒绝。动画不仿冒公众人物或复制受保护角色和电影名场景。图片和视频不生成写实人体裸露。',
     quota ? '当前绘图额度不足，合适的原创插画可用 render_art 绘制并说明。' : '',
@@ -59,9 +58,10 @@ function instructions(video, quota, deepseek = false) {
 
 // The first developer message persists across thread/resume. Only describe
 // writable tools in the current turn's replaceable application context.
-function deepseekFiles(output) {
+function deepseekFiles(output, afterProposal) {
   return [
-    output ? '新建文本作品时，简述方案并在同一响应中紧接着调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。进度文字和接下来的工具调用放在同一响应内，写完才发最终答复。描述刚写入的具体细节，不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
+    afterProposal ? '用户确认实施方案时，先用 update_plan 建立清单。严格按清单逐项执行，当前项完成就调用 update_plan 更新该项，再执行下一项。写入时只处理当前步骤的内容，后续步骤可以追加。' : '',
+    output ? '到实际写入步骤时直接调用 write_output，目录已备好。较长作品先写一小段可用的开头，例如网页标题和布局骨架，控制在 800 字以内。随后按内容分段续写，确认上段成功再继续。写完才发最终答复。不复述回执，不把写入等同于实际运行验证。不要先探测环境或创建临时文件。旧会话未提供此工具时，按实际工具列表工作。' : '',
     process.platform === 'win32' ? '本轮是 Windows 工作区。没有专用写入工具时，新建文本文件请用 exec_command（login=false）和 PowerShell 的 Set-Content -LiteralPath ... -Encoding utf8 分段保存。不可从 PowerShell 调用 apply_patch、补丁脚本或内部可执行文件。只有工具列表中独立的补丁工具才可直接调用。' : '',
   ].filter(Boolean).join('\n');
 }
@@ -82,8 +82,7 @@ export function userError(error) {
     return '无法恢复原 Codex 会话。请检查原账号、会话目录或其他正在使用它的窗口。';
   }
   if (message === 'permission_mismatch') return 'Codex 没有应用所选权限，已停止本轮。';
-  if (message === 'repeated_tool_failure') return (error.reason || '命令重复失败') + '，已停止重复重试。展开工作过程可查看失败详情。';
-  if (message === 'interrupt_unconfirmed') return '已请求停止重复重试，尚未收到 Codex 的停止确认。请先检查工作区状态。';
+  if (message === 'interrupt_unconfirmed') return '已请求停止本轮，尚未收到 Codex 的停止确认。请先检查工作区状态。';
   if (message === 'workspace') return '工作目录不可用，请检查目录权限。';
   if (message === 'empty') return '模型结束了本轮，没有给出最终答复。';
   if (message === 'output_incomplete') return '模型在网页写完前结束了回复，文件还缺少 HTML 结束标记。';
@@ -257,20 +256,19 @@ export class HomeAgent {
     return this.clientFor(permission || 'ask', provider);
   }
 
-  async confirmTurn(chat, { provider, turnId, parentTurnId }, { recoverFinal = false, signal } = {}) {
+  async confirmTurn(chat, { provider, turnId, parentTurnId, rootTurnId = parentTurnId || turnId }, { recoverFinal = false, signal } = {}) {
     const ref = chat.native[provider];
     const [question, answer] = chat.messages.slice(-2);
     const lookup = async () => {
-      let continuation;
-      // The process may have been replaced between two looks.
-      for await (const turn of this.historyClient(provider, chat.permission).savedTurns(ref.id, parentTurnId ? 2 : 1)) {
-        if (parentTurnId && !continuation) {
-          if (turn.id !== turnId) return;
-          continuation = turn;
-          continue;
-        }
-        if (turn.id !== (parentTurnId || turnId)) return;
-        return { turn, response: continuation || turn, pair: turnText(turn, question.id, continuation) };
+      // Validate every intervening empty-input turn before binding the
+      // original user message to the final answer in native history.
+      const ids = [...new Set([turnId, parentTurnId, rootTurnId].filter(Boolean))];
+      let response, index = 0;
+      for await (const turn of this.historyClient(provider, chat.permission).savedTurns(ref.id, ids.length)) {
+        if (turn.id !== ids[index++]) return;
+        response ??= turn;
+        if (turn.id === rootTurnId) return { turn, response, pair: turnText(turn, question.id, response) };
+        if (turn.items.some(item => item.type === 'userMessage')) return;
       }
     };
     const recover = recoverFinal && !answer.text.trim();
@@ -488,6 +486,11 @@ export class HomeAgent {
         try {
           if (!writer) throw Error('output_denied');
           const receipt = await writer.write(args);
+          // A text-only announcement here can end a DeepSeek turn before
+          // the native checklist catches up. Keep this guidance model-only.
+          if (timeline.hasActiveStep()) {
+            return receipt + '\n本项已完成就直接调用 update_plan 更新清单，未完成就继续调用工具。不要先输出进度标题或说明。';
+          }
           // A long sequence of tool-only responses can crowd out commentary.
           // Nudge the *existing* turn at a natural boundary. The model sees
           // its own work and decides what to say. No synthetic UI event.
@@ -576,28 +579,28 @@ export class HomeAgent {
     };
     const timeline = turnProgress({ emit, config: cfg, provider, cwd, media, signal,
       task: provider === 'deepseek' && !plan ? last.text : undefined });
-    const failureGuard = createCommandFailureGuard();
     let directImage;
     const collaboration = plan ? 'plan' : restoring && binding ? 'default' : undefined;
     context.running = true;
     context.steered = false;
     try {
-      let originalTurnId, blocked = plan;
+      let originalTurnId, latestTurnId, blocked = plan;
       const invoke = parentTurnId => client.run(context.threadId, parentTurnId ? [] : input, {
         signal, tool, permission, cwd, ...profile, collaboration,
-        fileInstructions: provider === 'deepseek' && !plan ? deepseekFiles(!!writer) : undefined,
+        fileInstructions: provider === 'deepseek' && !plan ? deepseekFiles(!!writer, !!messages.at(-2)?.proposal) : undefined,
         onApproval(request) {
           blocked = true;
           return onApproval?.(request);
         },
-        ...(parentTurnId ? { parentTurnId } : { clientUserMessageId: last.id }),
+        ...(parentTurnId ? { parentTurnId, rootTurnId: originalTurnId } : { clientUserMessageId: last.id }),
         onStart: turnId => {
           // Bind before emitting any data. Only the app server supplies these IDs.
           const ref = native[provider] ??= { id: context.threadId, turns: {} };
           if (ref.id !== context.threadId) throw Error('thread_unavailable');
           ref.through = messages.length + 1;
           originalTurnId ??= turnId;
-          onNativeTurn?.(provider, turnId, parentTurnId);
+          latestTurnId = turnId;
+          onNativeTurn?.(provider, turnId, parentTurnId, originalTurnId);
           emit('status', provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复');
           emit('canSteer', true);
         },
@@ -615,7 +618,7 @@ export class HomeAgent {
             if (usage) emit('usage', usage);
             return;
           }
-          if (method === 'turn/plan/updated') return emit('steps', planSteps(params.plan));
+          if (method === 'turn/plan/updated') return !plan && timeline.steps(params.plan);
           if (method === 'item/plan/delta') {
             timeline.boundary();
             return emit('proposalDelta', delta);
@@ -638,17 +641,7 @@ export class HomeAgent {
             if (writer && (delta?.trim() || item?.text?.trim())) lastUpdate = writer.segments;
             return timeline.message(method, params);
           }
-          const completed = timeline.tool(method, params);
-          if (completed) {
-            const repeated = failureGuard.observe(completed.type === 'commandExecution'
-              ? { ...completed, command: displayCommand(completed.command || '') } : completed);
-            if (repeated) {
-              timeline.dispose();
-              emit('canSteer', false);
-              emit('status', '正在停止重复重试');
-              throw Object.assign(Error('repeated_tool_failure'), { reason: repeated.reason });
-            }
-          }
+          timeline.tool(method, params);
           if (!plan && method === 'item/completed' && item?.type === 'imageGeneration') {
             if (!written && !making && typeof item.result === 'string' &&
                 item.result.length > 100 && item.result.length < 32000000) directImage = item.result;
@@ -658,12 +651,15 @@ export class HomeAgent {
       });
       await invoke();
       // Only a normally completed DeepSeek turn with positive evidence of
-      // missing delivery qualifies. Keep one writer, failure guard and log.
+      // missing delivery qualifies. Keep one writer and log.
       signal.throwIfAborted();
-      if (provider === 'deepseek' && originalTurnId && !blocked && !context.steered &&
-          !lastFailure && !written && !making && !directImage && !blockFurther && timeline.continueIfNeeded()) {
+      for (let count = 0; count < 2; count++) {
+        if (provider !== 'deepseek' || !latestTurnId || blocked || context.steered || lastFailure ||
+            written || making || directImage || blockFurther || !timeline.continueIfNeeded()) break;
         emit('canSteer', false);
-        await invoke(originalTurnId);
+        const parent = latestTurnId;
+        latestTurnId = undefined;
+        await invoke(parent);
         signal.throwIfAborted();
       }
       if (writer && writer.incomplete()) throw Error('output_incomplete');
@@ -677,7 +673,6 @@ export class HomeAgent {
       }
       if (!written && lastFailure) throw lastFailure;
     } catch (e) {
-      if (e.message === 'repeated_tool_failure') emit('status', '已停止重复重试');
       this.release(id);
       throw e;
     } finally {

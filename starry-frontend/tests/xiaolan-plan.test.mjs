@@ -21,6 +21,9 @@ test('计划进程不加载共享插件、外部工具或授权，并保留普�
     assert.ok(planning.args.includes(setting), setting);
   }
   assert.ok(!planning.args.includes('plugins.foo.enabled=true'));
+  assert.ok(planning.args.includes('tools.update_plan.enabled=false'));
+  assert.ok(!planning.args.includes('tools.update_plan.enabled=true'));
+  assert.ok(normal.args.includes('tools.update_plan.enabled=true'));
   assert.ok(normal.args.includes('plugins.foo.enabled=true'));
   assert.ok(normal.args.includes('sandbox_mode="danger-full-access"'));
   assert.equal(normal.env.CODEX_HOME, planning.env.CODEX_HOME);
@@ -61,7 +64,7 @@ test('两种模型三档权限在同一原生会话切换只读，实施恢复�
       await agent.run({ id: 'conversation', native, messages, cwd, permission, plan, signal: signal(),
         profile: { model, effort: 'max', provider },
         emit(event, data) { if (event === 'runtime') runtime.push(data); } });
-      messages.push({ role: 'assistant', text: '答复', media: [] });
+      messages.push({ role: 'assistant', text: '答复', media: [], ...(plan && { proposal: '准备内容，写入文件' }) });
     }
     assert.deepEqual(starts.map(s => s.method), ['thread/start', 'thread/resume', 'thread/resume']);
     assert.notEqual(starts[0].client, starts[1].client);
@@ -71,6 +74,7 @@ test('两种模型三档权限在同一原生会话切换只读，实施恢复�
     assert.equal(plan.approvalPolicy, 'never');
     assert.equal(plan.approvalsReviewer, 'user');
     assert.equal(plan.config['windows.sandbox'], undefined);
+    assert.equal(plan.config['tools.update_plan.enabled'], false);
     assert.equal(plan.config.mcp_servers.local.enabled, false);
     assert.equal(starts[2].p.config.mcp_servers, undefined);
     assert.deepEqual(turns.map(p => p.threadId), Array(4).fill('original'));
@@ -81,6 +85,10 @@ test('两种模型三档权限在同一原生会话切换只读，实施恢复�
       assert.equal(p.approvalPolicy, 'never');
       assert.equal(p.approvalsReviewer, 'user');
       assert.equal(p.additionalContext?.files, undefined, '只读轮次不能继承写入提示');
+    }
+    if (provider === 'deepseek') {
+      assert.doesNotMatch(turns[0].additionalContext.files?.value || '', /update_plan/);
+      assert.match(turns[3].additionalContext.files.value, /update_plan.*逐项执行/);
     }
     assert.equal(turns[3].sandboxPolicy.type, sandbox);
     assert.equal(turns[3].approvalPolicy, policy);

@@ -1,4 +1,4 @@
-import { describeAction, displayFilter, publicProgressTitle, publicSummaryTitle, publicTitle, splitDeepSeekProgress, toolDetails } from './activity.mjs';
+import { describeAction, displayFilter, planSteps, publicProgressTitle, publicSummaryTitle, publicTitle, splitDeepSeekProgress, toolDetails } from './activity.mjs';
 import { deepSeekTitle } from './deepseek-title.mjs';
 
 // A turn owns one ordered log. App Server IDs are only correlation keys and are
@@ -10,7 +10,8 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
   const waiting = provider === 'deepseek' ? '等待 DeepSeek 回复' : '等待模型回复';
   let serial = 0, remaining = 128 * 1024;
   let lastMessage, disposed = false;
-  let needsAnswer = false, blocked = false;
+  let needsAnswer = false, blocked = false, awaitingProgress = false;
+  let checklist, checkpoint, successfulAction = false;
   const next = () => String(++serial);
   // Keep just one ephemeral heading. Consecutive sections can arrive in the
   // same item, with or without summaryPartAdded for index zero.
@@ -169,7 +170,10 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     // answer. Unmarked prose and ordinary Markdown answers are never replayed.
     if (/[?？]\s*$/u.test(part.body)) blocked = true;
     // Empty trailing frames don't satisfy an earlier successful tool.
-    if (part.text.trim()) needsAnswer = !!(part.tagged || commentary || part.kind === 'update');
+    if (part.text.trim()) {
+      needsAnswer = !!(part.tagged || commentary || part.kind === 'update');
+      if (needsAnswer && part.body.trim()) awaitingProgress = false;
+    }
     if (commentary || part.kind === 'update') {
       if (item.delivery !== 'async' && !item.questions?.length) progressTitle(part);
       update(part);
@@ -179,6 +183,19 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
       }));
       if (questions?.length) emit('questions', questions);
     } else if (!hadPreview && part.body) emit('previewDelta', part.body);
+  }
+  // Native update_plan has no normal tool item. It still closes the preceding
+  // progress message and does not, by itself, deliver a final answer.
+  function steps(plan) {
+    if (disposed || !Array.isArray(plan)) return;
+    const rows = planSteps(plan, clean);
+    // Malformed updates must not erase a previously saved plan.
+    if (plan.length && !rows.length) return;
+    checklist = rows;
+    if (provider !== 'deepseek') clearTitle();
+    commit(false, true);
+    needsAnswer = true;
+    emit('steps', rows);
   }
   function publish(state, running, action = describeAction(state.item)) {
     const extra = toolDetails(state.item, { cwd, media, clean, running, output: state.output, limit: remaining });
@@ -190,8 +207,16 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     }
     emit('progress', entry);
     if (!running && (entry.failed || action.failed || state.item.error)) {
-      blocked = true;
+      // A nonzero exit alone never starts a new turn. A later explicit
+      // progress message may still show that DeepSeek has more work to do.
+      const item = state.item;
+      if (item.type === 'commandExecution' && Number.isInteger(item.exitCode) && item.exitCode > 0 &&
+          (!item.status || item.status === 'failed' || item.status === 'completed') && !item.error && !item.failure) {
+        awaitingProgress = true;
+      } else blocked = true;
       captionRequest?.abort();
+    } else if (!running && state.item.type !== 'contextCompaction') {
+      successfulAction = true;
     }
   }
   function tool(method, { item, itemId, delta, changes, message: status }) {
@@ -227,8 +252,7 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     if (merged.type === 'commandExecution' && !item.command && previous?.item.command) {
       merged.command = previous.item.command;
     }
-    // Completion can omit the command, status or aggregate. Keep all available
-    // evidence for the guard, independently of the smaller public log budget.
+    // A completion may omit fields already sent at start or in output deltas.
     if (!start && !item.status && merged.status === 'inProgress') delete merged.status;
     if (!start && merged.type === 'commandExecution' && !merged.aggregatedOutput && previous?.output) {
       merged.aggregatedOutput = previous.output;
@@ -252,10 +276,7 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     }
     publish(state, start, action);
     if (!previous && merged.type !== 'contextCompaction') fillMissingTitle(action);
-    if (!start) {
-      emit('status', tools.size ? '正在执行工具' : waiting);
-      return merged;
-    }
+    if (!start) emit('status', tools.size ? '正在执行工具' : waiting);
   }
   function dispose() {
     if (disposed) return;
@@ -270,12 +291,24 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     commit(true);
     dispose();
   }
-  return { message, summary, tool, finish, dispose,
+  const hasActiveStep = () => !!checklist?.some(row => row.status === 'inProgress');
+  return { message, summary, steps, tool, finish, dispose, hasActiveStep,
     boundary() { blocked = true; clearTitle(); commit(); },
     continueIfNeeded() {
-      if (provider !== 'deepseek' || disposed || blocked || tools.size || !needsAnswer) return false;
+      if (provider !== 'deepseek' || disposed || blocked || awaitingProgress || tools.size || !needsAnswer) return false;
       if (lastMessage?.kind === 'pending' && !lastMessage.tagged && lastMessage.text.trim()) return false;
-      blocked = true;
+      if (checkpoint) {
+        // At most one additional handoff. Require a successful action and a
+        // new check on the same list, with no previously checked item lost.
+        if (!successfulAction || checklist?.length !== checkpoint.length ||
+            !checkpoint.every((row, i) => row.step === checklist[i].step &&
+              (row.status !== 'completed' || checklist[i].status === 'completed')) ||
+            !checkpoint.some((row, i) => row.status !== 'completed' && checklist[i].status === 'completed')) return false;
+        blocked = true;
+      } else if (hasActiveStep()) {
+        checkpoint = checklist;
+      } else blocked = true;
+      successfulAction = needsAnswer = false;
       commit();
       // Item IDs are scoped to each native turn. Keep the public sequence
       // and heading, but allow the new turn to start numbering items at 1.

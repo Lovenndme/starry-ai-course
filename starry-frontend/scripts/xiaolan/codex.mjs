@@ -27,6 +27,7 @@ const planningAccess = { sandbox: 'read-only', approvalPolicy: 'never', reviewer
 // The native filesystem sandbox does not govern external tools and hooks.
 // Apply these overrides to the planning process and again on thread resume.
 const planningConfig = {
+  'tools.update_plan.enabled': false,
   'features.apps': false, 'features.plugins': false, 'features.hooks': false,
   'features.browser_use': false, 'features.computer_use': false, 'features.image_generation': false,
   'features.multi_agent': false, 'features.multi_agent_v2': false,
@@ -137,7 +138,12 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
   // Only the DeepSeek profile has the shared copies.
   if (plan) {
     for (const [key, value] of Object.entries(planningConfig)) flags.push(key + '=' + JSON.stringify(value));
-  } else if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
+  } else {
+    // This native tool is opt-in independently of collaboration mode. The
+    // CLI exposes it via Code Mode for GPT and as a function for DeepSeek.
+    flags.push('tools.update_plan.enabled=true');
+    if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
+  }
   for (const flag of new Set(flags)) args.push('-c', flag);
   return { args, env, cwd };
 }
@@ -282,7 +288,7 @@ export class CodexClient {
     }
     if (!active) return;
     const turnId = params.turnId || params.turn?.id;
-    if (active.parentTurnId && turnId === active.parentTurnId) return;
+    if (turnId && (turnId === active.parentTurnId || turnId === active.rootTurnId)) return;
     if (active.turnId && turnId && active.turnId !== turnId) return;
     if (method === 'turn/started') active.started(turnId);
     else if (method === 'turn/completed') {
@@ -461,7 +467,7 @@ export class CodexClient {
     if (turnId !== active.turnId) throw Error('too_late');
   }
 
-  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, effort = this.options.reasoning || 'max',
+  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, rootTurnId = parentTurnId, effort = this.options.reasoning || 'max',
     model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd, fileInstructions }) {
     signal.throwIfAborted();
     const plan = collaboration === 'plan';
@@ -483,7 +489,7 @@ export class CodexClient {
       active.finish(signal.reason || Error('interrupted'));
     };
     const active = {
-      signal, plan, tool, onEvent, onApproval, parentTurnId,
+      signal, plan, tool, onEvent, onApproval, parentTurnId, rootTurnId,
       started: id => {
         const first = !active.turnId;
         active.turnId = id;
@@ -524,12 +530,14 @@ export class CodexClient {
     const deepseek = this.options.mode === 'deepseek';
     const additionalContext = deepseek ? {
       ...(!plan && fileInstructions && { files: { kind: 'application', value: fileInstructions } }),
-      progress: { kind: 'application', value: '需要工具时，在首个动作和后续不同阶段的工具调用前，第一行写【进度：动作和对象】，用你自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着发出工具调用，不得停在进度说明。直接回答、提问和最终答复均不加进度标题。' },
-      ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度，原任务尚未交付。沿用已取得的结果和原有约束，禁止重复已执行的操作或重写已完成的内容。缺少步骤时直接调用所需工具，不要再单独预告。任务已完成就立即给出最终答案，无法继续就明确说明阻碍。' } }),
+      ...(!parentTurnId && { progress: { kind: 'application', value:
+        '首次动手或有重要发现时，第一行写【进度：动作和对象】，用自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着实际调用工具。直接回答、提问和最终答复均不加进度标题。' +
+        (plan ? '' : '清单本身就是进度，不要在每个步骤间另发说明。更新步骤时直接调用 update_plan。') } }),
+      ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度。沿用原有约束和已确认的结果，核对还缺什么，不重做已完成的部分。根据实际结果判断是否需要继续、复测或换方法。需要工具就直接调用，不要再单独预告。已完成就给出最终答案，无法继续就说明具体阻碍。' } }),
     } : undefined;
     this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
       ...(deepseek && { additionalContext }),
-      ...(deepseek && parentTurnId && { parentTurnId, rootTurnId: parentTurnId, turnTrigger: 'xiaolan_progress' }),
+      ...(deepseek && parentTurnId && { parentTurnId, rootTurnId, turnTrigger: 'xiaolan_progress' }),
       // Ask every provider for the model's own public progress summaries.
       // The UI still accepts only a bounded, filtered heading.
       summary: 'auto',

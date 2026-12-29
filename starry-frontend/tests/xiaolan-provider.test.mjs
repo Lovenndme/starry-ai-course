@@ -54,6 +54,7 @@ test('本机 ChatGPT provider 使用独立 CODEX_HOME，登录凭据来源仍是
   assert.doesNotMatch(opts.env.CODEX_HOME, /Users[\\/]tester[\\/]\.codex$/);
   assert.match(opts.args.join(' '), /--forced-login-method chatgpt/);
   assert.match(opts.args.join(' '), /features\.default_mode_request_user_input=true/);
+  assert.ok(opts.args.includes('tools.update_plan.enabled=true'));
 });
 
 test('桌面登录仅继承 CA 路径，命令子进程和独立 provider 不继承', async t => {

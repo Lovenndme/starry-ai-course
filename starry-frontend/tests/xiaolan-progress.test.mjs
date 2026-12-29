@@ -6,7 +6,6 @@ import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { displayCommand, publicActivity } from '../scripts/xiaolan/activity.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
-import { createCommandFailureGuard } from '../scripts/xiaolan/failure-guard.mjs';
 
 function fixture(provider = 'deepseek', media = [], options = {}) {
   const events = [];
@@ -17,6 +16,7 @@ function fixture(provider = 'deepseek', media = [], options = {}) {
   client.threads.set('t', { turnId: 'now', onEvent(method, params) {
     if (params.item?.type === 'agentMessage' || method === 'item/agentMessage/delta') log.message(method, params);
     else if (params.item?.type === 'reasoning' || method.startsWith('item/reasoning/summary')) log.summary(method, params);
+    else if (method === 'turn/plan/updated') log.steps(params.plan);
     else log.tool(method, params);
   } });
   const send = (method, params) => client.receive({ method, params: { threadId: 't', turnId: 'now', ...params } });
@@ -25,11 +25,59 @@ function fixture(provider = 'deepseek', media = [], options = {}) {
   const delta = (itemId, delta) => send('item/agentMessage/delta', { itemId, delta });
   const output = (itemId, delta) => send('item/commandExecution/outputDelta', { itemId, delta });
   const rows = () => [...new Map(events.filter(e => e.type === 'progress').map(e => [e.value.id, e.value])).values()];
-  return { start, end, delta, output, send, events, rows, cwd, tool: log.tool, finish: log.finish, dispose: log.dispose };
+  return { start, end, delta, output, send, events, rows, cwd, finish: log.finish, dispose: log.dispose,
+    continueIfNeeded: log.continueIfNeeded };
 }
 
 const shell = id => ({ type: 'commandExecution', id, command: 'Get-Content 星空.csv' });
 const text = (id, phase) => ({ type: 'agentMessage', id, phase });
+
+test('原生执行清单只公开本轮脱敏后的步骤，保留第 32 项之后的未完成任务', () => {
+  for (const provider of ['openai', 'deepseek']) {
+    const f = fixture(provider);
+    const plan = Array.from({ length: 70 }, (_, i) => ({ step: '任务 ' + i, status: 'completed' }));
+    plan[0].step = f.cwd + '/文档\n  fake-credential-for-tests';
+    plan.at(-1).status = 'inProgress';
+    f.send('turn/plan/updated', { turnId: 'old', plan });
+    f.send('turn/plan/updated', { plan, explanation: 'secret' });
+    plan.at(-1).status = 'completed';
+    f.send('turn/plan/updated', { plan });
+    f.finish();
+    f.send('turn/plan/updated', { plan: [] });
+    const snapshots = f.events.filter(e => e.type === 'steps').map(e => e.value);
+    assert.equal(snapshots.length, 2);
+    assert.equal(snapshots[0].length, 70);
+    assert.equal(snapshots[0][0].step, './文档 [已隐藏]');
+    assert.deepEqual(snapshots.map(s => s.at(-1).status), ['inProgress', 'completed']);
+    assert.doesNotMatch(JSON.stringify(snapshots), /secret|fake-credential|测试空间/);
+    assert.equal(f.rows().length, 0);
+  }
+});
+
+test('清单异常或超出上限时不把截断后的片段算作完整进度', () => {
+  const f = fixture();
+  const task = { step: '阅读', status: 'completed' };
+  for (const plan of [[task, { step: ' ', status: 'pending' }], [task, { ...task, status: 'bogus' }],
+    Array(256).fill(task).concat({ step: '交付', status: 'pending' })]) f.send('turn/plan/updated', { plan });
+  assert.deepEqual(f.events.filter(e => e.type === 'steps'), []);
+  f.send('turn/plan/updated', { plan: [task] });
+  f.send('turn/plan/updated', { plan: [{ step: '', status: 'pending' }] });
+  f.send('turn/plan/updated', { plan: [] });
+  assert.deepEqual(f.events.filter(e => e.type === 'steps').map(e => e.value), [[task], []]);
+});
+
+test('DeepSeek 原生执行清单是工具边界，清单和先前进度不冒充最终交付', () => {
+  const f = fixture();
+  f.end({ ...text('progress'), text: '题目已经选好，接下来核对答案。' });
+  f.send('turn/plan/updated', { plan: [{ step: '核对答案', status: 'inProgress' }] });
+  assert.equal(f.rows()[0].text, '题目已经选好，接下来核对答案。');
+  assert.equal(f.continueIfNeeded(), true);
+  assert.equal(f.continueIfNeeded(), false);
+  f.send('turn/plan/updated', { plan: [{ step: '核对答案', status: 'completed' }] });
+  f.end({ ...text('answer'), text: '答案是木星。' });
+  f.finish();
+  assert.deepEqual(f.events.filter(e => e.type === 'delta').map(e => e.value), ['答案是木星。']);
+});
 
 const captionOptions = {
   config: { deepseek: { key: 'fake-credential-for-tests', baseUrl: 'https://example.invalid/v1/', model: 'deepseek-test' } },
@@ -464,58 +512,63 @@ test('旧 DeepSeek 工作过程只清理首行标题，保留原始历史、工�
   assert.equal(publicActivity(gpt), gpt);
 });
 
-test('命令失败熔断，允许一次相同命令修正但阻止无限重试', () => {
-  const guard = createCommandFailureGuard();
-  const failed = command => ({ type: 'commandExecution', command, exitCode: 1 });
-  assert.equal(guard.observe(failed('apply_patch --same')), undefined);
-  assert.deepEqual(guard.observe(failed('apply_patch --same')), { count: 2, consecutive: 2 });
+// Drive the real CodexClient event path: an exception in a progress callback
+// would send turn/interrupt, even if the model had another action ready.
+const failedCommand = (command, aggregatedOutput = 'test failed') =>
+  ({ type: 'commandExecution', command, status: 'failed', exitCode: 1, aggregatedOutput });
+const sameCheck = failedCommand('node check.cjs');
+const failureScenarios = {
+  '原样重复失败': Array(5).fill(sameCheck),
+  '修改后仍报同一错误': Array.from({ length: 5 }, () => [
+    { type: 'fileChange', status: 'completed', changes: [{ path: 'main.js' }] }, sameCheck,
+  ]).flat(),
+  '连续不同命令失败': ['one','two','three','four','five'].map(name => failedCommand(name)),
+  '同一文件换写法仍读不到': [
+    failedCommand('Get-Content outputs/a.txt', 'Cannot find path'),
+    { type: 'commandExecution', command: 'Get-Location', exitCode: 0 },
+    failedCommand('Get-Content -LiteralPath ./outputs/a.txt -Raw', 'PathNotFound'),
+  ],
+  '作品工具重复写入失败': Array(3).fill({ type: 'dynamicToolCall', tool: 'write_output', success: false }),
+};
 
-  const reset = createCommandFailureGuard();
-  assert.equal(reset.observe(failed('one')), undefined);
-  assert.equal(reset.observe({ type: 'commandExecution', command: 'one', exitCode: 0 }), undefined);
-  assert.equal(reset.observe(failed('one')), undefined);
-  assert.equal(reset.observe(failed('two')), undefined);
-  assert.equal(reset.observe(failed('three')), undefined);
-  assert.deepEqual(reset.observe(failed('four')), { count: 1, consecutive: 4 });
-});
-
-test('代理级熔断会停止重复命令，并把停止状态公开给首页小蓝', async () => {
-  const events = [];
-  const item = id => ({ type: 'commandExecution', id, command: 'apply_patch --same', exitCode: 1 });
-  const client = {
-    epoch: 1,
-    async ready() {},
-    async startThread() { return 'thread'; },
-    async run(_threadId, _input, options) {
-      options.onStart?.('turn');
-      for (const id of ['one', 'two']) {
-        options.onEvent('item/started', { item: item(id) });
-        options.onEvent('item/completed', { item: item(id) });
-      }
-    },
-    release() {},
-    close() {},
-  };
-  const agent = new HomeAgent({ mode: 'deepseek', model: 'deepseek-test', reasoning: 'max' }, client);
-  try {
-    await assert.rejects(agent.runOnClient(client, {
-      id: 'chat',
-      messages: [{ role: 'user', text: '测试失败熔断', media: [] }],
-      emit: (type, value) => events.push({ type, value }),
-      signal: new AbortController().signal,
-      load: async () => Buffer.alloc(0),
-      save: async () => {},
-      cwd: path.resolve('测试空间'),
-      profile: { provider: 'deepseek', model: 'deepseek-test', effort: 'max' },
-    }), error => error?.message === 'repeated_tool_failure');
-  } finally {
-    agent.close();
+for (const provider of ['openai', 'deepseek']) {
+  for (const [name, attempts] of Object.entries(failureScenarios)) {
+    if (provider === 'openai' && attempts[0].tool === 'write_output') continue;
+    test(provider + ' ' + name + '，网关保留失败明细，让模型在原轮继续并交付', async t => {
+      const events = [], calls = [];
+      const model = provider === 'openai' ? 'gpt-6.3-astra' : 'deepseek-test';
+      const client = new CodexClient({ mode: provider === 'openai' ? 'api' : provider });
+      const agent = new HomeAgent({ model }, client);
+      t.after(() => agent.close());
+      client.ready = async () => {};
+      client.startThread = async () => 'thread';
+      client.rpc = async method => {
+        calls.push(method);
+        if (method !== 'turn/start') return {};
+        const send = (method, params) => client.receive({ method, params: { threadId: 'thread', turnId: 'turn', ...params } });
+        send('turn/started', { turn: { id: 'turn' } });
+        const items = [...attempts, { type: 'commandExecution', command: 'node alternate.cjs', exitCode: 0 },
+          { type: 'agentMessage', phase: 'final_answer', text: '替代方案检查通过。' }];
+        for (const [i, item] of items.entries()) {
+          send('item/completed', { item: { ...item, id: String(i) } });
+        }
+        send('turn/completed', { turn: { id: 'turn', status: 'completed' } });
+        return { turn: { id: 'turn' } };
+      };
+      await agent.runOnClient(client, {
+        id: 'chat', cwd: path.resolve('测试空间'), profile: { provider, model, effort: 'max' },
+        messages: [{ role: 'user', text: '检查并修复', media: [] }],
+        emit: (type, value) => events.push({ type, value }), signal: AbortSignal.timeout(5000),
+      });
+      assert.deepEqual(calls, ['turn/start']);
+      const rows = events.filter(e => e.type === 'progress').map(e => e.value);
+      assert.equal(rows.filter(row => row.failed).length, attempts.filter(a => a.exitCode === 1 || a.success === false).length);
+      assert.equal(rows.at(-1).command, 'node alternate.cjs');
+      assert.equal(rows.at(-1).failed, false);
+      assert.deepEqual(events.filter(e => e.type === 'delta').map(e => e.value), ['替代方案检查通过。']);
+    });
   }
-  assert.deepEqual(events.filter(e => e.type === 'status').slice(-2).map(e => e.value),
-    ['正在停止重复重试', '已停止重复重试']);
-  assert.equal(events.some(event => event.type === 'progress' && event.value.kind === 'update'), false);
-  assert.equal(events.filter(event => event.type === 'progress' && event.value.failed && !event.value.running).length, 2);
-});
+}
 
 test('无阶段标记和兼容网关误标 final_answer 都按工具分界，不把多次进度写进答案', () => {
   for (const phase of [null, 'final_answer', 'partial_answer']) {
@@ -590,19 +643,18 @@ test('连续执行和失败均不编造第一人称进度，真实说明仍在�
   assert.equal(simple.events.at(-1).value, '你好！');
 });
 
-test('只把首次合并后的原始结果交给熔断，展示脱敏回执和模型原话', () => {
+test('仅合并首次完成回执，保留原始命令和退出码，展示脱敏输出和模型原话', () => {
   const f = fixture();
   const start = { ...shell('native-1'), status: 'inProgress' };
-  assert.equal(f.tool('item/started', { item: start }), undefined);
+  f.start(start);
   f.output(start.id, 'fake-credential-');
   f.output(start.id, 'for-tests\n未找到文件');
-  const end = { item: { type: start.type, id: start.id, command: null, exitCode: 2 } };
-  const result = f.tool('item/completed', end);
-  assert.equal(result.command, start.command);
-  assert.equal(result.aggregatedOutput, 'fake-credential-for-tests\n未找到文件');
-  assert.equal(result.exitCode, 2);
-  assert.notEqual(result.status, 'inProgress');
-  assert.equal(f.tool('item/completed', end), undefined);
+  const end = { type: start.type, id: start.id, command: null, exitCode: 2 };
+  f.end(end);
+  f.end({ ...end, exitCode: 0 });
+  assert.equal(f.rows()[0].command, start.command);
+  assert.equal(f.rows()[0].exitCode, 2);
+  assert.equal(f.rows()[0].running, false);
   f.start(start);
   f.output(start.id, '迟到的输出\n');
   assert.equal(f.rows().length, 1);

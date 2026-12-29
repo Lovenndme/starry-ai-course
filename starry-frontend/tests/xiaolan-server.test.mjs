@@ -4,6 +4,7 @@ import { access, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFil
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { once } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import os from 'node:os';
 import path from 'node:path';
 import { createCanvas } from '@napi-rs/canvas';
@@ -61,6 +62,21 @@ async function fixture(t, options = {}, nativeClient) {
         signal.throwIfAborted();
         emit('liveTitle', '');
         emit('delta', '完成。');
+        return;
+      }
+      if (m.text === 'execution-steps') {
+        const steps = [
+          { step: '检查资料', status: 'completed' },
+          { step: '核对数据', status: 'inProgress' },
+          { step: '交付清单', status: 'pending' },
+        ];
+        emit('steps', steps);
+        emit('steps', structuredClone(steps));
+        first.resolve();
+        await Promise.race([gate.promise, once(signal, 'abort')]);
+        signal.throwIfAborted();
+        emit('steps', steps.map(({ step }) => ({ step, status: 'completed' })));
+        emit('delta', '已交付。');
         return;
       }
       if (m.text === 'timeline') {
@@ -450,6 +466,27 @@ test('分开切换模型和强度后，保存选择，拒绝过期设置，下�
   assert.deepEqual((await client.open({ sessionId, profile: initial })).profile, initial);
 });
 
+test('长任务跨过一小时后仍可接回同一轮并完成，保留实际耗时', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open();
+  const job = { sessionId, requestId: id() };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const response = await a.request('turns', { ...job, text: 'wait' });
+  await app.first;
+  const elapsed = 65 * 60_000;
+  t.mock.timers.tick(elapsed);
+  const watch = await a.request('watch', job);
+  app.resume();
+  const end = parse(await response.text()).at(-1).data;
+  const resumed = parse(await watch.text());
+  assert.equal(end.messages[1].status, 'completed');
+  assert.equal(end.messages[1].durationMs, elapsed);
+  assert.equal(end.messages[1].text, '流式回答🌟');
+  assert.equal(resumed[0].data.messages[1].status, 'running');
+  assert.deepEqual(resumed.at(-1).data, end);
+  assert.equal(app.calls(), 1);
+});
+
 test('排队自动串行、取消、去重，切换窗口继续监听，运行中重命名不覆盖结果', async t => {
   const app = await fixture(t), a = app.client(), b = app.client();
   const { sessionId } = await a.open();
@@ -615,6 +652,34 @@ test('工具更新、刷新续接和重启后都保留每次调用的唯一位�
   assert.deepEqual((await client.open({ sessionId })).messages.at(-1), result);
 });
 
+test('执行步骤变化立即落盘，重连复用同一轮，重复上报和其他对话不会覆盖进度', async t => {
+  const app = await fixture(t);
+  const client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, text: 'execution-steps', requestId: id() };
+  const original = await client.request('turns', job);
+  await app.first;
+  const db = new DatabaseSync(path.join(app.dir, 'chats.db'), { readOnly: true });
+  let persisted;
+  try {
+    persisted = JSON.parse(db.prepare('SELECT messages FROM chats WHERE id=?').get(sessionId).messages).at(-1).steps;
+  } finally { db.close(); }
+  const watch = await client.request('watch', job);
+  const reopened = await client.open({ sessionId });
+  app.resume();
+  const events = parse(await original.text());
+  const reattached = parse(await watch.text());
+  assert.deepEqual(persisted.map(s => s.status), ['completed', 'inProgress', 'pending']);
+  assert.deepEqual(reopened.messages.at(-1).steps, persisted);
+  assert.deepEqual(reattached[0].data.messages.at(-1).steps, persisted);
+  assert.equal(events.filter(e => e.event === 'steps').length, 2);
+  assert.deepEqual(reattached.at(-1).data.messages.at(-1).steps.map(s => s.status), Array(3).fill('completed'));
+  assert.equal(app.calls(), 1);
+  await app.restart();
+  assert.equal((await client.open({ new: true })).messages.length, 0);
+  assert.deepEqual((await client.open({ sessionId })).messages.at(-1).steps, events.at(-1).data.messages.at(-1).steps);
+});
+
 test('停止执行后保留已收到的命令和输出，历史中不会继续显示执行中', async t => {
   const app = await fixture(t);
   const client = app.client();
@@ -707,13 +772,15 @@ test('补充要求仅投递到当轮，去重并保存，不能跨用户、跨�
   assert.deepEqual((await a.open({ sessionId })).messages[0].additions, saved);
 });
 
-test('停止与请求编号绑定，保留已收到的回复，下一条可立即发送', async t => {
+test('长任务仍可按请求编号停止，保留已收到的回复，下一条可立即发送', async t => {
   const app = await fixture(t);
   const a = app.client();
   const { sessionId } = await a.open();
   const job = { sessionId, text: 'wait', requestId: id() };
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
   const response = await a.request('turns', job);
   await app.first;
+  t.mock.timers.tick(2 * 60 * 60_000);
   assert.equal((await (await a.request('interrupt', { ...job, requestId: id() })).json()).stopped, false);
   assert.equal((await (await a.request('interrupt', job)).json()).stopped, true);
   const partial = parse(await response.text()).at(-1).data.messages[1];

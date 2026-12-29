@@ -4,6 +4,8 @@ import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
+import { ExecutionButton, XiaolanExecution } from '../components/XiaolanExecution';
+import { executionView, type ExecutionChoice } from '../lib/xiaolanExecution';
 import { TopicActions, TopicDialog, XiaolanSidebar, type Page } from '../components/XiaolanSidebar';
 import { XiaolanSharing } from '../components/XiaolanSharing';
 import { XiaolanWorks } from '../components/XiaolanWorks';
@@ -80,7 +82,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const { chat, visit, history, busy, connecting, lost, stopping, steering, approval, setError, select, send, steer, remove } = api;
   const pendingAction = stopping ? '正在停止' : approval && (approval.questions?.length ? '等待你回答' : '等待你确认');
   const [expanded, setExpanded] = useState(() => !!marked()?.full);
-  const [columns, setColumns] = useState(() => window.innerWidth < 960 ? 1 : 2);
+  const [columns, setColumns] = useState(() => columnsIn(window.innerWidth));
+  const [planColumns, setPlanColumns] = useState(() => columnsIn(window.innerWidth, 'plan'));
   const narrow = columns === 1;
   // Whether the student keeps the sidebar open. It outlasts a window with no room for it.
   const [docked, setDocked] = useState(!narrow);
@@ -94,6 +97,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   // It came along from there, and stays open while its chat arrives.
   const brought = useRef(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
+  const [executionChoice, setExecutionChoice] = useState<ExecutionChoice>();
+  const returnToPlan = useRef<HTMLElement | null>(null);
   const lastWork = useRef<Media | 'list'>('list');
   if (inspector) lastWork.current = inspector;
   const [reading, setReading] = useState(false);
@@ -124,7 +129,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const disabled = blocked || busy || reading || !!chat?.queue?.length;
   // The work belongs to the chat. It steps aside with it.
   const work = page ? piece?.file : inspector;
-  const { overlay, sidebar, covered } = arrange({ columns, work: !!work, docked, drawer });
+  const execution = executionView(messages, narrow, executionChoice);
+  const planPanel = !work && !page ? execution.panel : undefined;
+  const proposal = planPanel && messages[messages.indexOf(planPanel) - 2];
+  const { overlay, sidebar, covered } = arrange({
+    columns: planPanel ? planColumns : columns, work: !!(work || planPanel), docked, drawer,
+  });
   const beside = sidebar && !overlay;
   const workButton = work ? '收起作品' : narrow ? '对话文件' : '显示作品';
   const canDrop = !reading && !blocked && !edit && !page && !covered && !inspector;
@@ -193,7 +203,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     el.showModal();
     if (still) for (const entrance of el.getAnimations({ subtree: true }))
       if (/^xl-(enter|up)$/.test((entrance as CSSAnimation).animationName)) entrance.finish();
-    const observer = new ResizeObserver(() => setColumns(columnsIn(el.clientWidth)));
+    // Dragging the window should only rerender the transcript at a breakpoint.
+    const observer = new ResizeObserver(() => {
+      const width = el.clientWidth;
+      setColumns(columnsIn(width));
+      setPlanColumns(columnsIn(width, 'plan'));
+    });
     observer.observe(el);
     fit();
     view?.addEventListener('resize', fit);
@@ -273,6 +288,32 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     if (narrow) { dismissPreview(); return; }
     focus();
     return item;
+  }
+  function openExecution(selected: string) {
+    if (!tail) return;
+    returnToPlan.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setDrawer(false);
+    setInspector(undefined);
+    setExecutionChoice({ turn: tail.id, selected, narrow });
+  }
+  function hideExecution(focusTarget?: HTMLElement) {
+    if (!tail) return;
+    setExecutionChoice({ turn: tail.id, narrow });
+    requestAnimationFrame(() => {
+      const target = focusTarget ?? returnToPlan.current;
+      (target?.isConnected ? target : dialog.current?.querySelector<HTMLElement>('.xl-top .xlp-show'))?.focus({ preventScroll: true });
+      returnToPlan.current = null;
+    });
+  }
+  function readProposal() {
+    if (!proposal) return;
+    const el = document.getElementById('xl-proposal-' + proposal.id);
+    if (!el) return;
+    // The chat is inert until the mobile drawer has been dismissed.
+    if (narrow) hideExecution(el);
+    else el.focus({ preventScroll: true });
+    bottom.current = false;
+    el.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   }
   function search() { openSidebar(); setSearchTick(v => v + 1); }
   function openPage(next: Page) { setDrawer(false); setPiece(undefined); setPage(next); }
@@ -396,7 +437,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     }
   }
   function implement() {
-    const id = !disabled && send('请实施上面的计划，完成后交付结果。', [], false);
+    const id = !disabled && send('请按计划逐项实施，每完成一步就更新进度，最后交付结果。', [], false);
     if (!id) return;
     update({ plan: false, sent: { ...blank, id, plan: draft.plan } });
     jump();
@@ -407,6 +448,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     if (overlay && sidebar) closeSidebar();
     else if (work) dismissPreview();
     else if (page) closePage();
+    else if (planPanel) hideExecution();
     else onClose();
   }
   const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
@@ -433,7 +475,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     onKeyDown={e => {
       // Don't exit a lesson preview or control the game behind the modal.
       if (e.key === 'Escape' || e.code === 'Space' || e.code === 'ArrowUp') e.stopPropagation();
-      if (edit || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
+      if (edit || (planPanel && narrow) || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'b') {
         e.preventDefault();
@@ -453,6 +495,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
         <h2 data-xl-tip={welcome ? undefined : chat?.title}>
           <Renamed key={chat.sessionId}>{!welcome ? chat.title : beside ? '新对话' : '小蓝'}</Renamed></h2>
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
+        {execution.current && planPanel !== execution.current && <ExecutionButton reply={execution.current}
+          open={() => openExecution(execution.current!.id)}/>}
       </header>
       {!welcome && <div className="xl-body">
         {!messages.length ? !lost && <div className="xl-content"><Waiting label="正在打开对话" lines={6}/></div> : <div className="xl-scroll" ref={scroll} onClickCapture={event => {
@@ -496,11 +540,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
               : <article key={'to ' + messages[i - 1]?.id} className="xl-reply" aria-label="小蓝的回复">
                   <ExecutionDetails message={m} onPreview={setInspector} liveTitle={m === tail && !pendingAction ? chat?.liveTitle : undefined}
+                    onShowSteps={m !== tail && m.steps?.length ? () => openExecution(m.id) : undefined}
                     status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
                   {m === tail && <CallOffer since={m.status === 'running' ? m.startedAt : undefined}/>}
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={setInspector}/>}
-                  {m.proposal && <section className="xl-proposal" aria-label="计划">
+                  {m.proposal && <section className="xl-proposal" id={'xl-proposal-' + m.id} tabIndex={-1} aria-label="计划">
                     <header><ChatIcon name="plan"/>计划<CopyButton value={m.proposal} label="复制计划"/></header>
                     <XiaolanReply text={m.proposal} files={m.media} open={setInspector}/>
                     {m === tail && m.status === 'completed' && <button className="xl-primary" type="button" disabled={disabled}
@@ -547,11 +592,14 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
           : <XiaolanSharing sessionId={sessionId}/>}
       </section>}
     </Glide>
-    <Linger>{work && <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
+    <Linger>{work ? <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
       messages={piece && (page || chat.pending === 'unknown') ? [{ id: piece.work.chat, role: 'assistant', text: '', media: piece.work.versions }] : messages}
       home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
-      restore={blocked || busy ? undefined : restore}/>}</Linger>
+      restore={blocked || busy ? undefined : restore}/>
+      : planPanel && <XiaolanExecution key={planPanel.id} reply={planPanel} narrow={narrow} history={planPanel !== tail}
+        close={() => hideExecution()}
+        showProposal={proposal?.proposal ? readProposal : undefined}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
       {(!page || work) && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}

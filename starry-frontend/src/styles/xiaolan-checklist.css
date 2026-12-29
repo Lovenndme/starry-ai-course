@@ -67,17 +67,7 @@
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .xl-task-mark::before { transition: transform .25s cubic-bezier(.2, 1.5, .45, 1); }
   .xl-task-mark svg { transition: stroke-dashoffset .18s .05s var(--xl-ease); }
-  /* The rule follows the tick and ends at the final word, even on wrapped lines. */
-  .xl-steps > .xl-task > .xl-task-label {
-    display: inline;
-    box-decoration-break: clone;
-    background: linear-gradient(currentColor, currentColor) left 50% / 0 1px no-repeat;
-    transition: color .22s .08s, background-size .24s .08s var(--xl-ease);
-  }
-  .xl-steps > .xl-task[data-status=completed] > .xl-task-label {
-    text-decoration: none;
-    background-size: 100% 1px;
-  }
+  .xl-steps > .xl-task > .xl-task-label { transition: color .22s .08s; }
 }
 @media (forced-colors: active) {
   .xl-task-mark { outline: 1px solid CanvasText; outline-offset: -1px; }

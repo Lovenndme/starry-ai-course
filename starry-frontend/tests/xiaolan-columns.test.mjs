@@ -11,6 +11,13 @@ const inspector = read('components/XiaolanInspector.tsx');
 const number = (source, pattern) => +source.match(pattern)[1];
 const at = (width, state) => arrange({ columns: columnsIn(width), work: false, docked: true, drawer: false, ...state });
 
+test('执行清单比作品预览更窄，宽度足够时保留左侧历史', () => {
+  assert.deepEqual([899, 900, 901, 1079, 1080, 1339, 1340].map(w => columnsIn(w, 'plan')), [1, 1, 2, 2, 3, 3, 3]);
+  assert.equal(columnsIn(1080), 2);
+  assert.equal(at(1080, { work: true, columns: columnsIn(1080, 'plan') }).sidebar, true);
+  assert.equal(at(900, { work: true, columns: columnsIn(900, 'plan') }).covered, true);
+});
+
 /** 样式里写的宽度，窗口这么宽时是几像素 */
 const px = (value, width, side) => Function('max', 'clamp', 'return ' + value.replaceAll('var(--xl-side)', side)
   .replace(/([\d.]+)cqw/g, (_, n) => n * width / 100).replaceAll('px', ''))(Math.max, (min, n, max) => Math.min(Math.max(min, n), max));

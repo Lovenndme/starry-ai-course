@@ -200,7 +200,9 @@ export const approve = async (sessionId: string, approvalId: string, decision: '
   { await post('approve', { sessionId, approvalId, decision, answers }); };
 
 export async function receiveTurn(turn: Turn, watch: boolean, signal: AbortSignal, update: (event: ChatEvent) => void) {
-  const response = await post(watch ? 'watch' : 'turns', turn, AbortSignal.any([signal, AbortSignal.timeout(46 * 60000)]));
+  // A live stream can span long tool runs and queued turns. Only the caller
+  // controls its lifetime. Stopping the task is a separate interrupt request.
+  const response = await post(watch ? 'watch' : 'turns', turn, signal);
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new ChatError('小蓝没有返回对话内容。');
   }

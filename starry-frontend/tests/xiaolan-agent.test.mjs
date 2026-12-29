@@ -66,6 +66,7 @@ test('工具记录不传原始命令、绝对路径、命令输出和思考内�
   assert.equal(events.progress.duration,52);
   assert.equal(events.usage.used,903);
   assert.deepEqual(events.steps,[{step:'查阅资料',status:'inProgress'}]);
+  assert.equal(f.emitted.filter(([event]) => event === 'steps').length, 2, '只读轮次不展示执行清单');
   assert.equal(events.proposal,'确认后执行');
 });
 

@@ -38,7 +38,7 @@ test('DeepSeek 进度后正常结束，在原线程空输入接续一次，同�
     }
   });
   await f.run();
-  assert.deepEqual(f.tokens, [['deepseek', 'turn1', undefined], ['deepseek', 'turn2', 'turn1']]);
+  assert.deepEqual(f.tokens, [['deepseek', 'turn1', undefined, 'turn1'], ['deepseek', 'turn2', 'turn1', 'turn1']]);
   assert.equal(f.calls[1].thread, f.calls[0].thread);
   assert.equal(f.calls[1].opts.signal, f.calls[0].opts.signal);
   assert.equal(f.calls[1].opts.parentTurnId, 'turn1');
@@ -56,6 +56,95 @@ test('仅有已完成工具或明确进度时最多接续一次，第二次仍�
     await f.run();
     assert.equal(f.calls.length, 2);
     assert.deepEqual(f.values('delta'), []);
+  }
+});
+
+const nonzero = { ...command, status: 'failed', exitCode: 1, aggregatedOutput: 'SAMPLE_MISS' };
+test('DeepSeek 命令非零退出后明确发出下一步进度，仍可在原线程接续，不代替模型重试', async t => {
+  for (const progress of [note, { ...note, phase: 'commentary', text: '接下来换算毫米。' }]) {
+    const f = fixture(t, (opts, n) => {
+      if (n === 2) return finish(opts, { ...note, text: '检查结果不符合条件，已停止。' });
+      finish(opts, nonzero);
+      finish(opts, { ...nonzero, id: 'c2' });
+      finish(opts, progress);
+    });
+    await f.run();
+    assert.equal(f.calls.length, 2);
+    assert.deepEqual(f.calls[1].input, []);
+    assert.equal(f.calls[1].thread, f.calls[0].thread);
+    assert.equal(f.calls[1].opts.parentTurnId, 'turn1');
+    assert.equal(f.calls[1].opts.signal, f.calls[0].opts.signal);
+    assert.deepEqual(f.values('progress').filter(row => row.command).map(row => row.exitCode), [1, 1]);
+    assert.deepEqual(f.values('delta'), ['检查结果不符合条件，已停止。']);
+  }
+});
+
+test('命令失败后只有较早进度、空标题、问题、最终答复或新失败时，不主动接续', async t => {
+  for (const tail of [[], [{ ...note, text: '【进度：换算毫米】' }],
+    [{ ...note, text: '【进度：核对原文】\n需要我继续吗？' }],
+    [{ ...note, text: '当前无法继续。' }], [note, { ...nonzero, id: 'last' }]]) {
+    const f = fixture(t, opts => {
+      finish(opts, { ...note, id: 'before' });
+      finish(opts, nonzero);
+      for (const item of tail) finish(opts, item);
+    });
+    await f.run();
+    assert.equal(f.calls.length, 1);
+  }
+});
+
+test('明确进度不能覆盖拒绝、取消和工具错误，连续进度也不能无限接续', async t => {
+  for (const failure of [{ status: 'declined' }, { status: 'cancelled' }, { status: 'canceled' },
+    { error: 'unavailable' }, { failure: { type: 'usageLimitExceeded' } },
+    { type: 'dynamicToolCall', tool: 'write_output', success: false }, {}]) {
+    const f = fixture(t, opts => {
+      finish(opts, { ...nonzero, ...failure });
+      finish(opts, note);
+    });
+    await f.run();
+    assert.equal(f.calls.length, Object.keys(failure).length ? 1 : 2);
+  }
+});
+
+const planAt = completed => ['读回原文', '整理要点', '写入文件', '读回核对'].map((step, i) => ({
+  step, status: i < completed ? 'completed' : i === completed ? 'inProgress' : 'pending',
+}));
+
+test('DeepSeek 同一清单在接续期间有成功操作和新增完成项时，允许多接一次并维持硬上限', async t => {
+  for (const answer of [true, false]) {
+    const f = fixture(t, (opts, n) => {
+      finish(opts, command);
+      opts.onEvent('turn/plan/updated', { plan: planAt(n) });
+      finish(opts, answer && n === 3 ? { ...note, text: '还有一项未完成。' } : note);
+    });
+    await f.run();
+    assert.equal(f.calls.length, 3);
+    assert.deepEqual(f.calls.slice(1).map(call => call.input), [[], []]);
+    assert.deepEqual(f.tokens.at(-1), ['deepseek', 'turn3', 'turn2', 'turn1']);
+    assert.equal(f.calls[2].opts.signal, f.calls[0].opts.signal);
+    assert.equal(f.calls[2].opts.parentTurnId, 'turn2');
+    assert.equal(f.calls[2].opts.rootTurnId, 'turn1');
+    assert.deepEqual(f.values('delta'), answer ? ['还有一项未完成。'] : []);
+  }
+});
+
+test('重复清单、换任务、未执行、工具失败、提问和用户中止不能借清单再次接续', async t => {
+  for (const mode of ['same', 'renamed', 'reverted', 'noAction', 'failed', 'asked', 'steered', 'aborted']) {
+    const controller = new AbortController();
+    const f = fixture(t, async (opts, n) => {
+      const plan = planAt(n === 2 && mode === 'same' ? 1 : n);
+      if (n === 2 && mode === 'renamed') plan[0].step = '另一个任务';
+      if (n === 2 && mode === 'reverted') plan[0].status = 'pending';
+      if (n === 1 || mode !== 'noAction') finish(opts, { ...command, exitCode: n === 2 && mode === 'failed' ? 1 : 0 });
+      opts.onEvent('turn/plan/updated', { plan });
+      if (n === 2 && mode === 'asked') finish(opts, { ...note, questions: [{ title: '核对哪份？' }] });
+      if (n === 2 && mode === 'steered') await f.agent.steer('web', 'addition', '先暂停');
+      if (n === 2 && mode === 'aborted') controller.abort(Error('interrupted'));
+    });
+    const run = f.run({ signal: controller.signal });
+    if (mode === 'aborted') await assert.rejects(run, /interrupted/);
+    else await run;
+    assert.equal(f.calls.length, 2, mode);
   }
 });
 
@@ -133,21 +222,25 @@ test('接续上下文只发给对应子轮，忽略迟到的父轮通知，后�
     return { turn: { id: 't' + requests.length } };
   };
   const complete = id => client.receive({ method: 'turn/completed', params: { threadId: 'web', turn: { id, status: 'completed' } } });
-  for (const n of [1, 2, 3]) {
-    const follow = n === 2;
+  for (const n of [1, 2, 3, 4]) {
+    const follow = n === 2 || n === 3;
     const job = client.run('web', follow ? [] : [{ type: 'text', text: question.text }], {
-      signal: AbortSignal.timeout(3000), ...(follow ? { parentTurnId: 't1' } : { clientUserMessageId: 'q' + n }),
+      signal: AbortSignal.timeout(3000), ...(follow ? { parentTurnId: 't' + (n - 1), rootTurnId: 't1' } : { clientUserMessageId: 'q' + n }),
     });
     if (follow) {
       complete('t1');
+      if (n === 3) complete('t2');
       assert.ok(client.threads.has('web'));
     }
     complete('t' + n);
     await job;
   }
-  assert.deepEqual(requests[0].additionalContext, requests[2].additionalContext);
-  assert.equal(requests[2].additionalContext.completion, undefined);
-  assert.equal(requests[2].parentTurnId, undefined);
+  assert.deepEqual(requests[0].additionalContext, requests[3].additionalContext);
+  assert.equal(requests[3].additionalContext.completion, undefined);
+  assert.equal(requests[3].parentTurnId, undefined);
+  assert.equal(requests[2].parentTurnId, 't2');
+  assert.equal(requests[2].rootTurnId, 't1');
+  assert.equal(requests[2].additionalContext.progress, undefined);
   const child = requests[1];
   assert.equal(child.additionalContext.completion.kind, 'application');
   assert.equal(child.rootTurnId, 't1');
@@ -182,4 +275,27 @@ test('只用核对过的父轮问题和子轮答复恢复历史，缺失或混�
   await assert.rejects(reload(), /thread_unavailable/);
   turns.shift();
   await assert.rejects(reload(), /thread_unavailable/);
+});
+
+test('清单二次接续必须逐轮匹配，按原始问题与最终答复恢复历史', async t => {
+  const user = { type: 'userMessage', clientId: question.id, content: [{ type: 'text', text: question.text }] };
+  const middle = { id: 'turn2', items: [note] };
+  const turns = [{ id: 'turn3', items: [{ ...note, phase: 'final_answer', text: '已核对。' }] },
+    middle, { id: 'turn1', items: [user, note] }];
+  const agent = new HomeAgent({ deepseek: {} }, { close() {}, async *savedTurns() { yield* turns; } });
+  t.after(() => agent.close());
+  const ref = { id: 'native', turns: {} };
+  const chat = { native: { deepseek: ref }, messages: [{ ...question }, { role: 'assistant', text: '已核对。' }] };
+  const token = { provider: 'deepseek', rootTurnId: 'turn1', parentTurnId: 'turn2', turnId: 'turn3' };
+  await agent.confirmTurn(chat, { ...token, parentTurnId: 'unrelated' });
+  middle.items.push(user);
+  await agent.confirmTurn(chat, token);
+  assert.deepEqual(ref.turns, {});
+  middle.items.pop();
+  assert.equal(await agent.confirmTurn(chat, token), true);
+  assert.deepEqual(ref.turns, { q: 'turn1' });
+  assert.deepEqual(ref.continuations, { q: 'turn3' });
+  for (const message of chat.messages) delete message.text;
+  await agent.hydrate(chat);
+  assert.deepEqual(chat.messages.map(m => m.text), [question.text, '已核对。']);
 });

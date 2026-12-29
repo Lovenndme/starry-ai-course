@@ -7,7 +7,8 @@ import { FileCover } from './XiaolanCover';
 import { XiaolanMenu } from './XiaolanMenu';
 import { TimeLeft } from './XiaolanNews';
 import { XiaolanTimeline } from './XiaolanTimeline';
-import { XiaolanTask } from './XiaolanChecklist';
+import { ExecutionButton } from './XiaolanExecution';
+import { hasExecution } from '../lib/xiaolanExecution';
 import { Morph } from './XiaolanTransitions';
 import { canInspect, fileSize } from '../lib/xiaolanFiles';
 import { shortcut } from '../lib/xiaolanKeys';
@@ -243,10 +244,10 @@ function Timer({ startedAt }: { startedAt: number }) {
   </time> : null;
 }
 
-export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
-  message: Message; status?: string; liveTitle?: string; onPreview?: (file: Media) => void;
+export function ExecutionDetails({ message, status, liveTitle, onPreview, onShowSteps }: {
+  message: Message; status?: string; liveTitle?: string; onPreview?: (file: Media) => void; onShowSteps?: () => void;
 }) {
-  const { runtime, progress = [], durationMs, steps } = message;
+  const { runtime, progress = [], durationMs } = message;
   const running = message.status === 'running';
   // The first final-answer token closes the live view, even if the timer was open.
   // Reopening it while the answer streams must survive subsequent tokens and completion.
@@ -266,14 +267,14 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
     }
     reader.current = null;
   }, [live]);
-  const hasHistory = progress.length > 0 || !!steps?.length;
+  const hasHistory = progress.length > 0 || !!(onShowSteps && hasExecution(message));
   if (!running && !hasHistory && !durationMs && !runtime?.rerouted) return null;
   const time = durationMs ? elapsed(durationMs) : '';
   const toolRunning = live && progress.some(t => typeof t !== 'string' && t.kind === 'tool' && t.running);
   // A stripped progress preview can arrive long before a tool's arguments.
   // Show the model caption under that preview for the whole interval.
   const speaking = !!(message.text || message.proposal || (message.preview && !liveTitle));
-  const specificStatus = live && status && /停止重复重试|审查操作|等待工具执行|等待你回答|等待你确认|额度不足|导出/.test(status);
+  const specificStatus = live && status && /审查操作|等待工具执行|等待你回答|等待你确认|额度不足|导出/.test(status);
   const waiting = live && !speaking && !toolRunning && (!status || /^(?:等待.*回复|正在处理|正在思考)$/.test(status));
   const heading = waiting && (liveTitle || (status === '正在思考' ? status : ''));
   const since = waiting ? progress.reduce((time, row) =>
@@ -286,15 +287,14 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview }: {
   // When a batch is last, the same disclosure shows the changing heading.
   // Keep the timer separate while its toggle is focused or open.
   const inGroup = !!((waiting || (toolRunning && !speaking && !specificStatus)) && liveTitle &&
-    !message.preview && !open && !focused && !steps?.length &&
+    !message.preview && !open && !focused &&
     last && typeof last !== 'string' && last.kind === 'tool');
   const timeline = <>
     {(progress.length > 0 || (live && message.preview)) &&
       <XiaolanTimeline progress={progress} running={running} preview={live ? message.preview : undefined} onPreview={onPreview}
         liveTitle={inGroup ? liveTitle : undefined} details={inGroup ? details : undefined}/>}
-    {!!steps?.length && <ol className="xl-steps xl-checklist" aria-label="执行计划">
-      {steps.map((step, i) => <XiaolanTask key={i} status={step.status}>{step.step}</XiaolanTask>)}
-    </ol>}
+    {!live && onShowSteps && hasExecution(message) &&
+      <ExecutionButton history reply={message} open={onShowSteps}/>}
   </>;
   // A running tool already has a live label. Preserve status updates that
   // convey extra information, including an approval or export percentage.

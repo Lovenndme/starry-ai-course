@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { commandOutcome } from './failure-guard.mjs';
 
 // Only these App Server item types may enter the user's activity log.
 // Never serialize a whole item, plugin payload, reasoning or diagnostic stream.
@@ -12,6 +11,60 @@ const actions = {
 const toolNames = { draw_image: '绘制图片', animate_image: '生成动画', render_art: '绘制作品', write_output: '修改文件' };
 const leaf = value => String(value || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f]/g, '').slice(0, 90);
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
+
+// Interpret a single command for the activity log only. The model sees
+// the native result and chooses what to do next.
+const failedStatuses = new Set(['failed', 'declined', 'cancelled', 'canceled']);
+
+// Only attribute a failure to a path if the command names one literal file.
+// Do not treat variables, globs, or a pipeline's failure as a failed read.
+function literalFile(command) {
+  if (/[;\r\n|&]/.test(command)) return;
+  const match = /^\s*(?:\$\w+\s*=\s*)?(Get-Content|Get-Item|Set-Content|Add-Content)\s+(?:-(?:LiteralPath|Path)\s+)?(?:'([^']+)'|"([^"]+)"|([^\s'"]+))(?=\s|$)/i.exec(command);
+  if (!match) return;
+  const path = match[2] || match[3] || match[4];
+  if (/^[-~]|[\x60$*?,\[\]]/.test(path)) return;
+  return { path, write: !/^Get-/i.test(match[1]) };
+}
+
+// Match only known tool diagnostics, never copy stderr into a status or
+// mistake error strings printed by a file reader for an unsuccessful patch.
+export function commandOutcome(item) {
+  const command = item.command || '';
+  const output = item.aggregatedOutput || '';
+  const patch = /(?:\bapply_patch\b|--codex-run-as-apply-patch\b)/i.test(command) &&
+    command.includes('*** Begin Patch');
+  const target = patch && /^\*{3} (?:Add|Update|Delete) File: ([^\r\n]+)/m.exec(command)?.[1]?.trim();
+  const failed = failedStatuses.has(item.status) || item.success === false || !!item.failure ||
+    (Number.isInteger(item.exitCode) && item.exitCode !== 0);
+  let reason;
+  if (patch) {
+    if (/^Error: --codex-run-as-apply-patch requires a UTF-8 PATCH argument/m.test(output)) reason = '补丁参数未按 UTF-8 传入';
+    else if (/^Invalid patch: The last line of the patch must be/m.test(output)) reason = '补丁缺少有效的结束标记';
+    else if (/codex\.exe: No such file or directory/m.test(output)) reason = '当前终端找不到补丁程序';
+    else if (/^Invalid patch:|^Failed to find expected lines in /m.test(output)) reason = '补丁与文件内容不匹配';
+  }
+  if (failed && /(?:The command line is too long\.|命令行太长|命令行过长)/i.test(output)) reason = 'Windows 命令行过长';
+  if (failed && !reason && /\b(?:Get-Content|Get-Item|Set-Content|Add-Content)\b/i.test(command)) {
+    if (/Cannot find path|PathNotFound|找不到路径|No such file or directory/i.test(output)) reason = '找不到目标文件或目录';
+    else if (/Access (?:to .* )?is denied|Permission denied|拒绝访问|UnauthorizedAccess/i.test(output)) reason = '目标路径拒绝访问';
+  }
+  // rg returns 1 for an empty search. Require a simple search, never an
+  // arbitrary pipeline, shell conditional or a suppressed diagnostic.
+  let empty = false;
+  if (item.exitCode === 1 && !item.failure && !item.truncated && !/[\r\n]/.test(command)
+      && !['declined','cancelled','canceled'].includes(item.status)) {
+    const parts = command.replace(/'[^']*'|"[^"]*"/g, 'arg').split(';').map(s => s.trim());
+    const rg = /^rg(?:\.exe)?\s+[^|;&<>$()]+$/i;
+    const last = parts.pop();
+    const onlyReads = parts.every(s => rg.test(s) ||
+      /^Get-ChildItem\s+[^|;&<>$()]+(?:\|\s*Select-Object\s+[\w,\s]+)?$/i.test(s));
+    empty = rg.test(last) && onlyReads && (!output.trim() ||
+      (parts.length > 0 && !/error|exception|not found|denied|不存在|找不到|错误|失败|拒绝|^rg:/im.test(output)));
+  }
+  return { failed: !empty && (failed || !!reason), reason, target, empty,
+    file: patch ? undefined : literalFile(command) };
+}
 
 function commandInfo(command, aggregatedOutput, item) {
   const outcome = commandOutcome({ ...item, command, aggregatedOutput });
@@ -268,9 +321,18 @@ export function toolDetails(item, { cwd, media, clean, output, running, limit })
   return result;
 }
 
-export function planSteps(plan) {
-  return Array.isArray(plan) ? plan.slice(0, 32).filter(p => typeof p?.step === 'string' &&
-    ['pending', 'inProgress', 'completed'].includes(p.status)).map(p => ({ step: p.step.slice(0, 260), status: p.status })) : [];
+export function planSteps(plan, clean = displayFilter({})) {
+  // A plan is a full snapshot, not a page. Never truncate a pending tail and
+  // present a completed prefix as 100%. Bound storage like the activity log.
+  if (!Array.isArray(plan) || plan.length > 256) return [];
+  const steps = [];
+  for (const row of plan) {
+    if (typeof row?.step !== 'string' || !['pending', 'inProgress', 'completed'].includes(row.status)) return [];
+    const step = clean(row.step.slice(0, 4096)).replace(/\s+/gu, ' ').trim().slice(0, 260);
+    if (!step) return [];
+    steps.push({ step, status: row.status });
+  }
+  return steps;
 }
 
 export function usageSummary(usage) {

@@ -4,10 +4,11 @@ import { fileURLToPath } from 'node:url';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { createServer } from 'vite';
+import { executionView, stepState } from '../src/lib/xiaolanExecution.ts';
 
 // Exercise the same renderer as the file inspector, plan card and chat.
 // Middleware mode loads TSX and local assets without opening an HTTP port.
-let vite, XiaolanReply, XiaolanTask;
+let vite, XiaolanReply, XiaolanTask, XiaolanExecution, ExecutionButton;
 before(async () => {
   vite = await createServer({
     root: fileURLToPath(new URL('..', import.meta.url)), configFile: false,
@@ -17,6 +18,7 @@ before(async () => {
   });
   ({ XiaolanReply } = await vite.ssrLoadModule('/src/components/XiaolanReply.tsx'));
   ({ XiaolanTask } = await vite.ssrLoadModule('/src/components/XiaolanChecklist.tsx'));
+  ({ XiaolanExecution, ExecutionButton } = await vite.ssrLoadModule('/src/components/XiaolanExecution.tsx'));
 });
 after(() => vite?.close());
 
@@ -56,4 +58,50 @@ test('执行计划的进行中状态与已完成状态可区分，不能手动�
     .map(status => createElement(XiaolanTask, { status, key: status }, '执行步骤'))));
   assert.deepEqual(marks(html), ['待完成', '进行中', '已完成']);
   assert.doesNotMatch(html, /<button|<input|tabindex/);
+});
+
+const task = {
+  role: 'assistant', id: 'alpha', status: 'running',
+  steps: [{ step: '选择知识点', status: 'completed' }, { step: '编写题目', status: 'inProgress' },
+    { step: '读回核对', status: 'pending' }],
+};
+
+test('最新执行清单在宽屏自动展开，窄屏等待点开，新问题不会沿用旧进度', () => {
+  const view = executionView([task], false);
+  assert.equal(view.panel, task);
+  assert.equal(executionView([task], true).panel, undefined);
+  assert.equal(executionView([task], true, { turn: 'alpha', selected: 'alpha', narrow: true }).panel, task);
+  const hidden = { turn: 'alpha', narrow: false };
+  assert.equal(executionView([task], false, hidden).panel, undefined);
+  assert.equal(executionView([{ ...task, status: 'completed' }], false, hidden).current.id, task.id);
+  const noPlan = [task, { role: 'user', id: 'q' }, { role: 'assistant', id: 'beta' }];
+  assert.deepEqual(executionView(noPlan, false), { panel: undefined, current: undefined });
+  assert.equal(executionView(noPlan, false, { turn: 'beta', selected: 'alpha', narrow: false }).panel, task);
+  assert.equal(executionView([...noPlan, { ...task, id: 'gamma' }], false, hidden).panel.id, 'gamma');
+  assert.equal(executionView([{ ...task, runtime: { plan: true } }], false).panel, undefined);
+  assert.equal(executionView([{ ...task, steps: [] }], false).panel, undefined);
+});
+
+test('右栏计数只来自原生完成项，停止、失败、提前回复都不伪造完成或保留转圈', () => {
+  for (const [status, state] of Object.entries({ running: '进行中', interrupted: '未完成', completed: '未完成', failed: '执行失败' })) {
+    const reply = { ...task, status };
+    const html = renderToStaticMarkup(createElement(XiaolanExecution, { reply, close() {} }));
+    assert.deepEqual(marks(html), ['已完成', state, '待完成']);
+    assert.match(html, /aria-valuemax="3" aria-valuenow="1"/);
+    assert.match(html, /aria-label="执行计划"/);
+    assert.equal(html.includes('aria-current="step"'), status === 'running');
+    assert.doesNotMatch(html, /<input/);
+    const closed = renderToStaticMarkup(createElement(ExecutionButton, { reply, open() {} }));
+    assert.match(closed, /已完成 1 \/ 3/);
+  }
+  assert.equal(stepState('completed', 'interrupted'), 'completed');
+  assert.equal(stepState('pending', 'failed'), 'pending');
+});
+
+test('回看旧轮次时区分历史清单和当前清单', () => {
+  const props = { reply: { ...task, status: 'completed' }, history: true };
+  const html = renderToStaticMarkup(createElement(XiaolanExecution, props));
+  assert.match(html, /<h3>历史执行计划<\/h3>/);
+  assert.match(html, /aria-label="历史执行计划"/);
+  assert.match(renderToStaticMarkup(createElement(ExecutionButton, props)), /查看历史执行计划/);
 });

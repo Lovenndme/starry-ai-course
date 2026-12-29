@@ -30,9 +30,6 @@ const prefix = '/api/xiaolan/';
 const sha = value => createHash('sha256').update(value).digest();
 const cookieName = 'starry_home_v1';
 const MAX_BODY = 12 * 1024 * 1024;
-// Codex can spend several minutes using browser, shell and file tools on one
-// request. Keep the gateway alive long enough for a real task to finish.
-const MAX_TURN_MS = 45 * 60 * 1000;
 const permissions = new Set(['ask', 'approve', 'full']);
 const envFile = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '.env.local');
 
@@ -228,7 +225,6 @@ async function execute(active, agent, chats, pending, sharing) {
   const { controller, chat, listeners, cwd, shared } = active;
   const reply = chat.messages.at(-1);
   const started = reply.startedAt || Date.now();
-  const timeout = setTimeout(() => controller.abort(Error('timeout')), MAX_TURN_MS);
   const broadcast = (type, data) => sendToListeners(active, type, data);
   // Only the App Server can acknowledge a blocking answer. Card dismissal
   // happens earlier and also happens on decline, expiry and cancellation.
@@ -245,7 +241,15 @@ async function execute(active, agent, chats, pending, sharing) {
     } else if (type === 'proposalDelta') {
       if (typeof value !== 'string' || (reply.proposal || '').length + value.length > 60000) return controller.abort(Error('output_limit'));
       reply.proposal = (reply.proposal || '') + value;
-    } else if (['proposal','usage','steps','questions'].includes(type)) reply[type] = value;
+    } else if (type === 'steps') {
+      // update_plan publishes the whole checklist. Save each change before
+      // streaming it so reconnects and cold opens agree, even between tools.
+      if (!Array.isArray(value) || (reply.steps?.length === value.length &&
+          value.every(({ step, status }, i) => step === reply.steps[i].step && status === reply.steps[i].status))) return;
+      reply.steps = value;
+      chats.put(chat);
+      lastFlush = Date.now();
+    } else if (['proposal','usage','questions'].includes(type)) reply[type] = value;
     else if (type === 'status') active.status = value;
     // Only the live turn owns this caption. Reconnects see it, saved replies never do.
     else if (type === 'liveTitle') active.liveTitle = value;
@@ -296,8 +300,8 @@ async function execute(active, agent, chats, pending, sharing) {
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
       profile: chat.profile, plan: active.plan,
       native: chat.native,
-      onNativeTurn(provider, turnId, parentTurnId) {
-        active.nativeTurn = { provider, turnId, parentTurnId };
+      onNativeTurn(provider, turnId, parentTurnId, rootTurnId) {
+        active.nativeTurn = { provider, turnId, parentTurnId, rootTurnId };
         chats.put(chat);
       },
       async onApproval(request) {
@@ -357,7 +361,6 @@ async function execute(active, agent, chats, pending, sharing) {
       } catch { reply.note += ' 请在工作区检查未完成的文件。'; }
     }
   } finally {
-    clearTimeout(timeout);
     reply.durationMs = Date.now() - started;
     finishActivity(reply);
     for (const item of active.approvals.values()) item.finish('decline');

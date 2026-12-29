@@ -143,7 +143,10 @@ test('工作过程保留计时和操作，模型配置与上下文用量只在�
   assert.doesNotMatch(details, /完全访问权限|runtime\??\.(?:effort|sandbox|reviewer)|usage\??\.(?:used|window)|上下文/);
   assert.match(details, /<XiaolanTimeline\b/);
   assert.match(details, /本轮用时 <Timer\b/);
-  assert.match(details, /aria-label="执行计划"/);
+  assert.doesNotMatch(details, /<XiaolanTask\b|className="xl-steps\b/, '工作过程里不再重复整张清单');
+  assert.match(details, /<ExecutionButton history/, '展开早先的一轮仍能重看执行步骤');
+  assert.match(read('components/XiaolanExecution.tsx'), /<ol [^>]*aria-label=\{title\}/);
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /<XiaolanExecution [^>]*reply=\{planPanel\}/);
   const composer = read('components/XiaolanComposer.tsx');
   assert.match(composer, /上下文已用/);
   assert.match(composer, /<ProfileMenu\b/);
