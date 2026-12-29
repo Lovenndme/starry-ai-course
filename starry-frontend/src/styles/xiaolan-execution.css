@@ -1,151 +1,95 @@
-/* A compact companion to the transcript. The file inspector takes its place
-   while a work is open. Both leave room for the window controls. */
-.xl-chat:has(> .xl-linger:not(.is-leaving) > .xlp-panel) .xl-top { padding-right: 12px; }
-.xl-chat .xlp-show {
-  margin-left: auto;
-  color: var(--xl-dim);
-  gap: 6px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+/* The steps of a task, on a card in the margin of the chat and no taller than they are. A work that is
+   open takes its place. Steps that are done or still to come step back for the one being done. */
+.xl-chat { --xlp-width: clamp(288px, 21cqw, 328px); }
+/* What the card takes from the chat. The text and the composer make room for it, while the title and
+   the scrollbar stay where they are, so it all remains one page. */
+@property --xl-beside { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.xl-main { padding-right: var(--xl-beside); transition: --xl-beside var(--xl-move); }
+.xl-main > :is(.xl-top, .xl-body) { margin-right: calc(-1 * var(--xl-beside)); }
+.xl-scroll { padding-right: var(--xl-beside); }
+.xl-chat .xl-body > .xl-jump { left: calc(50% - var(--xl-beside) / 2); }
+@container xl-chat (width > 900px) {
+  .xl-chat:has(> .xl-linger:not(.is-leaving) > .xlp-panel) > .xl-main { --xl-beside: calc(var(--xlp-width) + 24px); }
 }
+
+.xl-chat .xlp-show { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; animation: xl-menu-in .2s; }
 .xl-chat .xlp-show.is-history { margin: 4px 0 0 -6px; }
-.xlp-show:not(.is-history) svg { color: var(--xl-blue); }
+/* How far it is, while the steps themselves are folded away. */
+.xlp-ring { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.xlp-ring circle { stroke: var(--xl-stroke); }
+.xlp-ring circle + circle { stroke: currentColor; stroke-dasharray: 1; transform: rotate(-90deg); transform-origin: center; transition: stroke-dashoffset .32s var(--xl-ease); }
+/* Its round ends would leave a dot. */
+.xlp-ring [stroke-dashoffset="1"] { opacity: 0; }
+
 .xlp-panel {
-  --xlp-width: clamp(316px, 24.25cqw, 380px);
-  --xlp-inset: 20px;
-  --xlp-accent: var(--xl-blue);
-  position: relative;
-  display: flex;
-  flex: 0 0 var(--xlp-width);
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  padding-bottom: max(env(safe-area-inset-bottom), 16px);
-  background: var(--xl-bg);
-  border-left: 1px solid var(--xl-line);
-  transition: margin-right var(--xl-move), transform var(--xl-move);
-}
-.is-leaving > .xlp-panel { margin-right: calc(-1 * var(--xlp-width)); }
-@starting-style { .can-enter > .xlp-panel { margin-right: calc(-1 * var(--xlp-width)); } }
-.xlp-panel > header {
-  display: flex;
-  flex: none;
-  align-items: center;
-  height: 54px;
-  padding: 0 var(--xl-corner) 0 var(--xlp-inset);
-}
-.xlp-panel h3 { margin: 0 auto 0 0; font-size: 15px; line-height: 1.5; font-weight: 700; }
-.xlp-meter {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin: 0 var(--xlp-inset) 12px;
-  color: var(--xl-quiet);
-  font-size: 13px;
-  line-height: 20px;
-  font-variant-numeric: tabular-nums;
-}
-.xlp-meter > [role=progressbar] {
-  display: flex;
-  gap: 4px;
-  flex: 1;
-  height: 4px;
-}
-.xlp-meter i {
-  flex: 1;
-  border-radius: 99px;
-  background: var(--xl-line);
-  overflow: hidden;
-  transition: background-color .25s var(--xl-ease);
-}
-.xlp-meter i[data-state=inProgress] { background: color-mix(in srgb, var(--xlp-accent) 23%, var(--xl-bg)); }
-.xlp-meter i[data-state=completed] { background: var(--xlp-accent); }
-.xlp-meter .xlp-track span {
-  display: block;
-  height: 100%;
-  border-radius: 99px;
-  transform-origin: left;
-  background: var(--xlp-accent);
-  transition: transform .32s var(--xl-ease);
-}
-.xlp-meter b { color: var(--xl-ink); font-weight: 700; }
-.xlp-note { margin-right: 10px; color: var(--xl-warn); }
-.xlp-panel > .xl-steps {
-  max-height: none;
-  min-height: 0;
-  padding: 2px 10px;
-  margin: 0;
-  overscroll-behavior: contain;
-  font-size: 14px;
-  line-height: 1.6;
-  color: var(--xl-list);
-}
-.xlp-panel .xl-steps > .xl-task {
-  --xl-task-inset: 10px;
-  padding-inline: calc(var(--xl-task-indent) + 10px) 10px;
-  border-radius: var(--xl-r2);
-  text-wrap: balance;
-  transition: background-color .25s var(--xl-ease), color .2s;
-}
-.xlp-panel .xl-task + .xl-task { margin-top: 2px; }
-.xlp-panel .xl-task-mark { inset-inline-start: 10px; }
-/* Keep completed titles legible when the panel becomes the record of a run. */
-.xlp-panel .xl-task[data-status=completed] > .xl-task-label { text-decoration: none; }
-.xlp-panel[data-finished=true] .xl-task > .xl-task-label { color: var(--xl-list); }
-.xlp-panel .xl-task[data-status=inProgress] {
-  color: var(--xlp-accent);
-  background: color-mix(in srgb, var(--xlp-accent) 7%, var(--xl-bg));
-}
-.xlp-panel .xl-task[data-status=inProgress] > .xl-task-mark {
-  border-color: color-mix(in srgb, var(--xlp-accent) 20%, transparent);
-  border-top-color: currentColor;
-  border-right-color: currentColor;
-}
-.xlp-panel .xl-task[data-status=completed] > .xl-task-mark::before { background: var(--xlp-accent); }
-.xlp-panel .xl-task[data-status=failed] { color: var(--xl-danger); }
-.xlp-panel .xl-task[data-status=stopped] { color: var(--xl-warn); }
-.xlp-panel .xl-task:is([data-status=stopped], [data-status=failed]) > .xl-task-mark {
-  border-radius: 50%;
-  box-shadow: none;
-  border: 1.5px solid currentColor;
-}
-.xlp-panel .xl-task:is([data-status=stopped], [data-status=failed]) > .xl-task-mark svg { stroke-dashoffset: 0; stroke: currentColor; }
-.xl-chat .xlp-panel .xlp-proposal {
-  margin: 20px 14px 0;
-  gap: 8px;
-  min-height: 36px;
-  position: relative;
-  justify-content: flex-start;
-}
-.xlp-proposal::before {
-  content: '';
+  /* Level with the first message. */
+  --xlp-top: 74px;
   position: absolute;
-  inset: -10px 6px auto;
-  border-top: 1px solid var(--xl-line);
+  top: var(--xlp-top);
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  width: var(--xlp-width);
+  max-height: calc(100% - var(--xlp-top) - 24px);
+  border: 1px solid var(--xl-line);
+  border-radius: var(--xl-r3);
+  background: var(--xl-bg);
+  overflow: hidden;
+  transition: transform var(--xl-move), opacity var(--xl-move);
 }
-.xlp-proposal > svg:last-child { width: 12px; height: 12px; }
+.is-leaving > .xlp-panel { transform: translateX(calc(100% + 24px)); }
+@starting-style { .can-enter > .xlp-panel { transform: translateX(calc(100% + 24px)); } }
+.xlp-panel > header { display: flex; flex: none; align-items: center; gap: 8px; padding: 6px 6px 6px 16px; }
+.xlp-panel h3 { margin: 0; font-size: 14px; font-weight: 700; }
+.xlp-panel > header > span { margin-right: auto; color: var(--xl-quiet); font-size: 13px; font-variant-numeric: tabular-nums; }
+/* The hairline under the title fills up, and is only a hairline again once all is done. */
+.xlp-line { flex: none; height: 1px; background: var(--xl-line); }
+.xlp-line i { display: block; height: 100%; background: var(--xl-ink); transform-origin: left; transition: transform .32s var(--xl-ease); }
+.xlp-panel[data-finished=true] .xlp-line i { opacity: 0; transition: transform .32s var(--xl-ease), opacity .4s .6s; }
+
+.xlp-panel > .xl-steps { max-height: none; min-height: 0; margin: 0; padding: 8px 16px; overscroll-behavior: contain; font-size: 14px; line-height: 1.6; color: var(--xl-dim); }
+.xlp-panel .xl-steps > .xl-task { --xl-box: 16px; --xl-task-inset: 6px; text-wrap: pretty; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-label { text-decoration: none; }
+/* Afterwards it is the record of a run, and all of it gets read. */
+.xlp-panel[data-finished=true] .xl-task > .xl-task-label { color: var(--xl-list); }
+/* A step is a ring. While the step is being done an arc runs round it, and then it closes. */
+.xlp-panel .xl-task-mark, .xlp-panel .xl-task-mark::before, .xlp-panel .xl-task-mark::after { border-radius: 50%; }
+.xlp-panel .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-stroke); transition: box-shadow .2s; }
+.xlp-panel .xl-task-mark::before { background: var(--xl-active); }
+.xlp-panel .xl-task-mark::after { content: ''; position: absolute; inset: 0; border: 1.5px solid transparent; border-top-color: currentColor; opacity: 0; transition: opacity .2s; animation: xl-spin .85s linear infinite paused; }
+.xlp-panel .xl-task[data-status=inProgress] > .xl-task-mark::after { opacity: 1; animation-play-state: running; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-mark { box-shadow: none; }
+.xlp-panel .xl-task[data-status=completed] > .xl-task-mark svg { stroke: var(--xl-dim); }
+.xlp-panel .xl-task[data-status=stopped] { color: var(--xl-ink); }
+.xlp-panel .xl-task[data-status=failed] { color: var(--xl-danger); }
+.xlp-panel .xl-task[data-status=stopped] > .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-ink); }
+.xlp-panel .xl-task[data-status=failed] > .xl-task-mark { box-shadow: inset 0 0 0 1px var(--xl-danger); }
+.xlp-panel .xl-task:is([data-status=stopped], [data-status=failed]) > .xl-task-mark svg { stroke-dashoffset: 0; stroke: currentColor; }
+
+.xl-chat .xlp-proposal { flex: none; justify-content: space-between; padding: 8px 16px; border-top: 1px solid var(--xl-line); border-radius: 0; color: var(--xl-dim); font-size: 13px; }
+.xl-chat .xlp-proposal:not(:disabled):hover { color: var(--xl-ink); background: var(--xl-hover); }
+.xl-chat .xlp-proposal:focus-visible { outline-offset: -2px; }
+.xlp-proposal > svg { width: 12px; height: 12px; }
 .xl-proposal:focus { outline: none; }
+
+/* No margin to lie in. It drops from the button it was folded into, over the chat. */
 @container xl-chat (max-width: 900px) {
   .xlp-scrim { z-index: 11; }
-  .xl-linger > .xlp-panel {
-    position: absolute;
+  .xlp-panel {
+    --xlp-top: calc(env(safe-area-inset-top) + 58px);
     z-index: 12;
-    inset: 0 0 0 auto;
-    width: min(360px, 92cqw);
-    margin-right: 0;
-    border-left: none;
-    padding-top: env(safe-area-inset-top);
+    right: 12px;
+    width: min(380px, 100cqw - 24px);
+    background: var(--xl-popover);
     box-shadow: var(--xl-shadow);
   }
-  .xlp-panel > header { padding-right: 12px; }
-  .is-leaving > .xlp-panel { transform: translateX(100%); }
-  @starting-style { .can-enter > .xlp-panel { transform: translateX(100%); } }
+  .is-leaving > .xlp-panel { opacity: 0; transform: translateY(-8px); }
+  @starting-style { .can-enter > .xlp-panel { opacity: 0; transform: translateY(-8px); } }
 }
-@media (max-height: 560px) {
-  .xlp-panel > header { height: 42px; }
-}
+@media (max-height: 560px) { .xlp-panel { --xlp-top: 50px; } }
+/* Windows contrast themes repaint every line and fill alike. */
 @media (forced-colors: active) {
-  .xlp-meter > [role=progressbar] { outline: 1px solid CanvasText; }
-  .xlp-meter i[data-state=completed], .xlp-track span { background-color: Highlight; forced-color-adjust: none; }
-  .xlp-panel .xl-task[data-status=inProgress] { outline: 1px solid Highlight; }
+  .xlp-line i, .xlp-panel .xl-task-mark::after { forced-color-adjust: none; }
+  .xlp-line i { background: Highlight; }
+  .xlp-panel .xl-task-mark::after { border-top-color: Highlight; }
 }

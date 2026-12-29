@@ -8,11 +8,15 @@ import '../styles/xiaolan-execution.css';
 export function ExecutionButton({ reply, open, history = false }: {
   reply: Execution; open: () => void; history?: boolean;
 }) {
-  const count = completedSteps(reply.steps) + ' / ' + reply.steps.length;
+  const done = completedSteps(reply.steps), total = reply.steps.length;
+  const count = done + ' / ' + total;
   const label = history ? '查看历史执行计划' : '查看执行计划';
   return <button type="button" className={'xl-action xlp-show' + (history ? ' is-history' : '')}
     onClick={open} aria-label={label + '，已完成 ' + count} data-xl-tip={label}>
-    <ChatIcon name="plan"/>{history && '执行计划'}<span>{count}</span>
+    <svg className="xlp-ring" viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.5"/><circle cx="8" cy="8" r="6.5" pathLength="1" strokeDashoffset={1 - done / total}/>
+      {done === total && <path d="m5.3 8.2 1.9 1.9 3.5-3.7"/>}
+    </svg>{history && '执行计划'}<span>{count}</span>
   </button>;
 }
 
@@ -44,30 +48,24 @@ export function XiaolanExecution({ reply, narrow, history = false, close, showPr
       el.scrollTo({ top: el.scrollTop + item.top - bounds.top - el.clientHeight / 3,
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     }
-  }, [current, narrow]);
+  }, [reply.id, current, narrow]);
 
   return <>
     {narrow && <div className="xl-scrim xlp-scrim" onClick={close}/>}
     <aside className="xlp-panel" aria-label="任务进度" data-finished={finished}>
       <header>
         <h3>{title}</h3>
+        <span aria-live="polite" aria-atomic="true">{count} / {total}{note && ' · ' + note}</span>
         <button type="button" className="xl-tool" ref={closeButton} aria-label="收起执行计划"
           data-xl-tip="收起执行计划" onClick={close}>{narrow ? <Icon name="close"/> : <ChatIcon name="foldRight"/>}</button>
       </header>
-      <div className="xlp-meter">
-        <div role="progressbar" aria-label="执行进度" aria-valuemin={0} aria-valuemax={total}
-          aria-valuenow={count} aria-valuetext={'已完成 ' + count + ' 项，共 ' + total + ' 项'}>
-          {total <= 12
-            ? steps.map((s, i) => <i key={i} data-state={stepState(s.status, status)}/>)
-            : <i className="xlp-track"><span style={{ transform: 'scaleX(' + count / total + ')' }}/></i>}
-        </div>
-        <span aria-live="polite" aria-atomic="true">{note && <span className="xlp-note">{note}</span>}
-          <b>{count}</b> / {total}</span>
+      <div className="xlp-line" role="progressbar" aria-label="执行进度" aria-valuemin={0} aria-valuemax={total}
+        aria-valuenow={count} aria-valuetext={'已完成 ' + count + ' 项，共 ' + total + ' 项'}>
+        <i style={{ transform: 'scaleX(' + count / total + ')' }}/>
       </div>
-      <ol className="xl-steps xl-checklist" aria-label={title} ref={list}>{rows}</ol>
-      {showProposal && <button className="xl-action xlp-proposal" type="button" onClick={showProposal}>
-        <ChatIcon name="file"/>查看原计划<Icon name="right"/>
-      </button>}
+      {/* Another chat or an earlier task: the card stays where it is, and nothing gets ticked off again. */}
+      <ol className="xl-steps xl-checklist" aria-label={title} ref={list} key={reply.id}>{rows}</ol>
+      {showProposal && <button className="xlp-proposal" type="button" onClick={showProposal}>查看原计划<Icon name="right"/></button>}
     </aside>
   </>;
 }

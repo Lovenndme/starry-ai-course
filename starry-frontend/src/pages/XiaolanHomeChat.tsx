@@ -616,16 +616,15 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
           : <XiaolanSharing sessionId={sessionId}/>}
       </section>}
     </Glide>
-    <Linger>{work ? <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
+    <Linger>{planPanel && <XiaolanExecution reply={planPanel} narrow={narrow} history={planPanel !== tail}
+      close={() => hideExecution()} showProposal={proposal?.proposal ? readProposal : undefined}/>}</Linger>
+    <Linger>{work && <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}
       messages={piece && (page || chat.pending === 'unknown') ? [{ id: piece.work.chat, role: 'assistant', text: '', media: piece.work.versions }] : messages}
       home={page && piece && { disabled: switchingDisabled, visit: () => goHome(piece), goOn: () => goHome(piece, true) }}
       close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
       restore={blocked || busy ? undefined : restore}
       talk={page ? undefined : { ready: !blocked && !reading && !stopping && !steering, idle: !disabled, status: pendingAction || '小蓝正在改', say: sayThere,
-        undo: to => { void api.restore(to.name).then(item => { if (item) setInspector(item); }); } }}/>
-      : planPanel && <XiaolanExecution key={planPanel.id} reply={planPanel} narrow={narrow} history={planPanel !== tail}
-        close={() => hideExecution()}
-        showProposal={proposal?.proposal ? readProposal : undefined}/>}</Linger>
+        undo: to => { void api.restore(to.name).then(item => { if (item) setInspector(item); }); } }}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
       {(!page || work) && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}

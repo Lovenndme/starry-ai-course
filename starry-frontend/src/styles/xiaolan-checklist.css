@@ -54,13 +54,6 @@
 }
 .xl-task[data-status=completed] > .xl-task-mark::before { transform: scale(1); }
 .xl-task[data-status=completed] > .xl-task-mark svg { stroke-dashoffset: 0; }
-.xl-task[data-status=inProgress] > .xl-task-mark {
-  box-shadow: none;
-  border: 2px solid var(--xl-stroke);
-  border-top-color: var(--xl-ink);
-  border-radius: 50%;
-  animation: xl-spin .85s linear infinite;
-}
 
 /* Only a change of state animates. Reopening a completed list stays still.
    The fill can bounce a little, but the pen stops at the end of its path. */

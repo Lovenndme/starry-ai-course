@@ -82,7 +82,7 @@ test('最新执行清单在宽屏自动展开，窄屏等待点开，新问题�
   assert.equal(executionView([{ ...task, steps: [] }], false).panel, undefined);
 });
 
-test('右栏计数只来自原生完成项，停止、失败、提前回复都不伪造完成或保留转圈', () => {
+test('卡片上的计数只来自原生完成项，停止、失败、提前回复都不伪造完成或保留转圈', () => {
   for (const [status, state] of Object.entries({ running: '进行中', interrupted: '未完成', completed: '未完成', failed: '执行失败' })) {
     const reply = { ...task, status };
     const html = renderToStaticMarkup(createElement(XiaolanExecution, { reply, close() {} }));
@@ -94,6 +94,9 @@ test('右栏计数只来自原生完成项，停止、失败、提前回复都�
     const closed = renderToStaticMarkup(createElement(ExecutionButton, { reply, open() {} }));
     assert.match(closed, /已完成 1 \/ 3/);
   }
+  const untouched = { ...task, steps: task.steps.map(row => ({ ...row, status: 'pending' })) };
+  assert.match(renderToStaticMarkup(createElement(ExecutionButton, { reply: untouched, open() {} })), /stroke-dashoffset="1"/,
+    '一步没做时，样式按这个值藏起圆环两头留下的小点');
   assert.equal(stepState('completed', 'interrupted'), 'completed');
   assert.equal(stepState('pending', 'failed'), 'pending');
 });
