@@ -11,14 +11,14 @@ type Props = { /** Of one work, the oldest first. */ versions: Media[]; file: Me
 export function VersionMenu({ versions, file, show, messages }: Props & { messages: Message[] }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const label = versionName(versions, versions.findIndex(v => v.name === file.name));
+  const at = versions.findIndex(v => v.name === file.name), { name, state, source } = versionParts(versions, at);
   return <>
-    <button type="button" className="xlf-version" ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-label={'文件版本，' + label} data-xl-tip="查看其他版本"
+    <button type="button" className="xlf-version" ref={trigger} aria-haspopup="menu" aria-expanded={open} aria-label={'文件版本，' + versionName(versions, at)} data-xl-tip="查看其他版本"
       onClick={() => setOpen(!open)} onKeyDown={e => {
         if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
         e.preventDefault();
         setOpen(true);
-      }}><Renamed key={versions[0].name}>{label}</Renamed><Icon name="down"/></button>
+      }}><Renamed key={versions[0].name}>{name + (state && ' · ' + state)}</Renamed>{source && <span className="xlf-version-from">（{source}）</span>}<Icon name="down"/></button>
     {open && <XiaolanMenu anchor={trigger} label="文件版本" prefer="down" className="xlf-version-list" close={() => setOpen(false)}>
       {versions.map((item, i) => {
         const { name, state, source } = versionParts(versions, i), current = item.name === file.name;

@@ -2,6 +2,9 @@
 .xl-chat .xlf-version { min-width: 0; gap: 4px; }
 .xl-chat .xlf-version[aria-expanded=true] { color: var(--xl-ink); background: var(--xl-hover); }
 .xl-chat .xlf-version > svg { width: 12px; height: 12px; color: var(--xl-off); }
+/* The chat and the menu tell where it came from, too. The buttons need the room more. */
+.xlf-version-from { display: none; }
+@container xl-files (width >= 780px) { .xlf-version-from { display: inline; margin-left: -4px; } }
 .xl-chat .xlf-version-list { width: 288px; font-variant-numeric: tabular-nums; }
 .xlf-version-list button { gap: 12px; padding: 6px 8px 6px 6px; }
 .xlf-version-list .xl-cover { --xl-cover: 64; }

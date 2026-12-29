@@ -184,12 +184,14 @@
 .xlf-table table { border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; width: 100%; }
 .xlf-table :is(th,td) { white-space: pre-wrap; min-width: 72px; max-width: 320px; padding: 8px 12px; overflow-wrap: anywhere; text-align: left; border-bottom: 1px solid var(--xl-line); }
 .xlf-table th { position: sticky; top: -16px; background: var(--xl-soft); font-weight: 400; color: var(--xl-dim); }
-/* Beside the chat the bar runs up to the window's own buttons. From 600px, as with three columns, it is one row. */
+/* Beside the chat the bar runs up to the window's own buttons. From 700px it is one row, and the name still has room. */
 @container xl-chat (width > 900px) {
   .xlf-tools { padding-right: var(--xl-corner); }
   .xlf-tools:not(:empty)::after { content: ""; width: 1px; height: 16px; margin: 0 6px; background: var(--xl-line); }
-  @container xl-files (width >= 600px) {
+  @container xl-files (width >= 700px) {
     .xlf-bar { display: flex; height: 54px; }
+    /* A long name gives way. The buttons never do. */
+    .xlf-head { flex-shrink: 1; }
     .xlf-head h3 { flex: 0 1 auto; }
     .xlf-tabs, .xlf-versions { height: auto; padding: 0; border: 0; }
     .xlf-tabs { margin-left: auto; padding-left: 8px; }
