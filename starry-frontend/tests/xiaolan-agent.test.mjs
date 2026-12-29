@@ -42,8 +42,9 @@ test('历史恢复仅重建可见双方消息，保留补充、计划和文件�
 });
 
 test('工具记录不传原始命令、绝对路径、命令输出和思考内容；计划结束后显式回到默认模式', async t => {
-  const modes = [];
-  const f = fakeAgent(t, async ({ onEvent, collaboration }) => {
+  const modes = [], native = {};
+  const f = fakeAgent(t, async ({ onEvent, onStart, collaboration }) => {
+    onStart('turn-' + modes.length);
     modes.push(collaboration);
     onEvent('item/completed', {item:{type:'reasoning',content:['never-expose']}});
     onEvent('item/completed', {item:{type:'commandExecution',command:'never-expose',aggregatedOutput:'never-expose',
@@ -54,10 +55,11 @@ test('工具记录不传原始命令、绝对路径、命令输出和思考内�
     onEvent('item/completed',{item:{type:'plan',text:'确认后执行'}});
   });
   for (const plan of [true,false,false]) await f.agent.run({
-    id:'session',messages:[baseMessage],plan,signal:signal(),emit:(k,v)=>f.emitted.push([k,v]),
+    id:'session',messages:[baseMessage],plan,native,signal:signal(),emit:(k,v)=>f.emitted.push([k,v]),
   });
   assert.deepEqual(modes,['plan','default',undefined]);
-  assert.equal(f.threads.length,1);
+  assert.deepEqual(f.threads.map(t => [t.threadId, t.plan]), [[undefined, true], ['thread-1', false]]);
+  assert.deepEqual(f.calls.map(c => c.threadId), ['thread-1', 'thread-1', 'thread-1']);
   assert.doesNotMatch(JSON.stringify(f.emitted),/never-expose/);
   const events = Object.fromEntries(f.emitted);
   assert.equal(events.progress.detail,'表格.txt');
@@ -72,7 +74,7 @@ function fakeAgent(t, perform) {
   const backend = {
     epoch: 1,
     async ready() {},
-    async startThread(opts) { threads.push(opts); return 'thread-' + threads.length; },
+    async startThread(opts) { threads.push(opts); return opts.threadId || 'thread-' + threads.length; },
     async run(threadId, input, callbacks) {
       calls.push({ threadId, input });
       await perform({ threadId, input, ...callbacks });
@@ -294,6 +296,7 @@ test('三档权限落实到线程和本轮，继承原生指令并附加动态�
     const cli = new CodexClient({permission,model:'gpt-6.3-astra',reasoning:'max'});
     cli.ready = async () => {};
     cli.rpc = async (method, params) => {
+      if (method === 'config/read') return { config: {} };
       calls.push(params);
       if (method === 'thread/start') return { thread:{id:'thread',ephemeral:params.ephemeral}, model:'gpt-6.3-astra',
         sandbox:{type}, approvalPolicy, approvalsReviewer, reasoningEffort:'max' };
@@ -350,7 +353,7 @@ test('协议字段不符时显式报错，不能把降级模型或错误权限�
   cli.ready = async () => {};
   const result = { thread:{id:'thread'}, model:'gpt-6.3-astra', reasoningEffort:'max',
     sandbox:{type:'dangerFullAccess'}, approvalPolicy:'never', approvalsReviewer:'user' };
-  cli.rpc = async () => result;
+  cli.rpc = async method => method === 'config/read' ? { config: {} } : result;
   await assert.rejects(cli.startThread({}),/permission_mismatch/);
   result.reasoningEffort = 'low';
   await assert.rejects(cli.startThread({}),/model_mismatch/);

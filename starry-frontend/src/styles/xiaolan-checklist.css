@@ -1,0 +1,86 @@
+.xl-checklist, .xl-task {
+  --xl-box: 18px;
+  --xl-task-indent: calc(var(--xl-box) + 10px);
+}
+/* Keep ordinary bullets aligned with tasks in a mixed list, and preserve ordered numbering. */
+.xl-chat .xl-markdown ul.xl-checklist { padding-left: var(--xl-task-indent); }
+.xl-markdown ul > .xl-task { margin-inline-start: calc(-1 * var(--xl-task-indent)); list-style: none; }
+.xl-task {
+  --xl-task-inset: 0px;
+  position: relative;
+  padding-block: var(--xl-task-inset);
+  padding-inline-start: var(--xl-task-indent);
+  overflow-wrap: anywhere;
+}
+.xl-checklist > .xl-task { --xl-task-inset: 4px; }
+.xl-task .xl-task-label > p { margin: 0; }
+.xl-task[data-status=inProgress] { color: var(--xl-ink); }
+.xl-task[data-status=completed] > .xl-task-label {
+  color: var(--xl-quiet);
+  text-decoration: line-through;
+}
+
+/* Centre on the first line, even when a task wraps or contains nested lists. */
+.xl-task-mark {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block-start: calc(var(--xl-task-inset) + (1lh - var(--xl-box)) / 2);
+  width: var(--xl-box);
+  height: var(--xl-box);
+  border-radius: var(--xl-r1);
+  box-shadow: inset 0 0 0 1px var(--xl-edge);
+}
+.xl-task-mark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: var(--xl-r1);
+  background: var(--xl-ink);
+  transform: scale(0);
+}
+.xl-task-mark svg {
+  position: relative;
+  width: 76%;
+  height: 76%;
+  fill: none;
+  stroke: var(--xl-bg);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+.xl-task[data-status=completed] > .xl-task-mark::before { transform: scale(1); }
+.xl-task[data-status=completed] > .xl-task-mark svg { stroke-dashoffset: 0; }
+.xl-task[data-status=inProgress] > .xl-task-mark {
+  box-shadow: none;
+  border: 2px solid var(--xl-stroke);
+  border-top-color: var(--xl-ink);
+  border-radius: 50%;
+  animation: xl-spin .85s linear infinite;
+}
+
+/* Only a change of state animates. Reopening a completed list stays still.
+   The fill can bounce a little, but the pen stops at the end of its path. */
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .xl-task-mark::before { transition: transform .25s cubic-bezier(.2, 1.5, .45, 1); }
+  .xl-task-mark svg { transition: stroke-dashoffset .18s .05s var(--xl-ease); }
+  /* The rule follows the tick and ends at the final word, even on wrapped lines. */
+  .xl-steps > .xl-task > .xl-task-label {
+    display: inline;
+    box-decoration-break: clone;
+    background: linear-gradient(currentColor, currentColor) left 50% / 0 1px no-repeat;
+    transition: color .22s .08s, background-size .24s .08s var(--xl-ease);
+  }
+  .xl-steps > .xl-task[data-status=completed] > .xl-task-label {
+    text-decoration: none;
+    background-size: 100% 1px;
+  }
+}
+@media (forced-colors: active) {
+  .xl-task-mark { outline: 1px solid CanvasText; outline-offset: -1px; }
+  .xl-task-mark::before { display: none; }
+  .xl-task-mark svg { stroke: CanvasText; }
+}

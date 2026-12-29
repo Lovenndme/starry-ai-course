@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { addSent, blank, dropSent, moveDraft, saveDraft, settle, standIn } from '../src/lib/xiaolanPending.ts';
+import { addSent, blank, composerDraft, dropSent, moveDraft, saveDraft, settle, standIn } from '../src/lib/xiaolanPending.ts';
 
 const said = (id, text) => ({ id, role: 'user', text, media: [] });
 const reply = (id, more = {}) => ({ id, role: 'assistant', text: '好', media: [], status: 'completed', ...more });
@@ -10,6 +10,36 @@ const seen = (...chats) => ({ chats: new Map(chats.map(c => [c.sessionId, c])),
   history: [{ id: 'star', title: '夏夜星图', updated: 2, running: 0 }, { id: 'old', title: '旧对话', updated: 1, running: 0, archived: 1 }] });
 const typed = (draft, more = {}) => ({ ...blank, draft, ...more });
 const picture = { name: '小狐狸.png', dataUrl: 'data:image/png;base64,AA==', size: 1 };
+
+test('计划模式只暂时盖住已选权限。重开计划、主动退出、实施和发送失败时与当前轮次一致', () => {
+  for (const permission of ['full', 'ask', 'approve']) {
+    const drafts = new Map();
+    const chat = { ...star, permission, messages: [reply('p1', { runtime: { plan: true } })] };
+    assert.equal(composerDraft(drafts, chat).plan, true, '刷新后从上次方案恢复');
+    saveDraft(drafts, 'star', { plan: false, exitedPlan: 'p1' });
+    assert.equal(composerDraft(drafts, chat).plan, false, '退出只影响这一份方案');
+    const next = { ...chat, messages: [...chat.messages, reply('p2', { runtime: { plan: true } })] };
+    assert.equal(composerDraft(drafts, next).plan, true);
+    const implementing = addSent(next, 'r2', '实施', [], false);
+    assert.equal(composerDraft(drafts, implementing).plan, false);
+    assert.equal(implementing.permission, permission);
+    assert.equal(composerDraft(drafts, dropSent(implementing)).plan, true, '实施没有发出时仍是只读');
+    assert.equal(chat.permission, permission);
+  }
+});
+
+test('运行、排队和重连中的模式优先使用网关返回的实际值', () => {
+  const drafts = new Map();
+  const queued = { ...star, queue: [{ plan: true }] };
+  assert.equal(composerDraft(drafts, queued).plan, true);
+  assert.equal(composerDraft(drafts, { ...queued, activePlan: false }).plan, false);
+  assert.equal(composerDraft(drafts, { ...star, activePlan: true }).plan, true);
+  assert.equal(composerDraft(drafts, addSent(star, 'p1', '先规划', [], true)).plan, true);
+  saveDraft(drafts, 'star', { plan: true });
+  assert.equal(composerDraft(drafts, { ...star, activePlan: false }).plan, false);
+  assert.equal(composerDraft(drafts, { ...star, queue: [{ plan: false }] }).plan, false);
+  assert.equal(composerDraft(drafts, star).plan, true, '临时状态不改写草稿');
+});
 
 test('点一段对话，马上就是那一段', () => {
   const back = standIn(nothing, 'star', false, seen(star));
@@ -28,9 +58,9 @@ test('点一段对话，马上就是那一段', () => {
 });
 
 test('先显示的旧内容里，没有要小蓝在场才能用的按钮', () => {
-  const live = { ...star, requestId: 'r', canSteer: true, status: '正在处理', liveTitle: '画星星', approvals: [{ approvalId: 'x' }], queue: [{ id: 'q', text: '下一条' }] };
+  const live = { ...star, requestId: 'r', activePlan: true, canSteer: true, status: '正在处理', liveTitle: '画星星', approvals: [{ approvalId: 'x' }], queue: [{ id: 'q', text: '下一条' }] };
   for (const copy of [standIn(nothing, 'star', false, seen(live)), standIn(live, 'star', false, seen())])
-    for (const key of ['requestId', 'canSteer', 'status', 'liveTitle', 'approvals', 'queue']) assert.equal(copy[key], undefined, key);
+    for (const key of ['requestId', 'activePlan', 'canSteer', 'status', 'liveTitle', 'approvals', 'queue']) assert.equal(copy[key], undefined, key);
 });
 
 test('关窗时正在做的作品，再打开时卡片先在，旧地址不拿去加载', () => {

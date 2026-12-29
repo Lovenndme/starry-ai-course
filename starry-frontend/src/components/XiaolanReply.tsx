@@ -4,6 +4,7 @@ import { marked, type Token, type Tokens } from 'marked';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media } from '../lib/xiaolan';
 import { canInspect } from '../lib/xiaolanFiles';
+import { XiaolanTask } from './XiaolanChecklist';
 
 const marks = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,
@@ -128,7 +129,9 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
   const parts = (t: Token[] | undefined) => t && nodes(t, files, open, depth + 1);
   return tokens.map((t, i) => {
     switch (t.type) {
-      case 'space': case 'def': return null;
+      // Marked also inserts a checkbox inside the first paragraph of a loose
+      // list. The list item owns the only visible marker in both layouts.
+      case 'space': case 'def': case 'checkbox': return null;
       case 'html': {
         // Keep literal tags as text. Standalone style/script blocks and comments
         // are document metadata, including incomplete blocks during streaming.
@@ -148,8 +151,16 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
       case 'del': return <del key={i}>{parts(t.tokens)}</del>;
       case 'list': {
         const List = t.ordered ? 'ol' : 'ul';
-        return <List key={i} start={t.ordered ? Number(t.start) : undefined}>{t.items.map((li: Tokens.ListItem, k: number) =>
-          <li key={k}>{li.task ? li.checked ? '☑ ' : '☐ ' : ''}{parts(li.tokens)}</li>)}</List>;
+        const items: Tokens.ListItem[] = t.items;
+        const checklist = !t.ordered && items.some(li => li.task);
+        return <List key={i} start={t.ordered ? Number(t.start) : undefined} className={checklist ? 'xl-checklist' : undefined}>
+          {items.map((li, k) => {
+            if (!li.task) return <li key={k}>{parts(li.tokens)}</li>;
+            const first = li.tokens[0]?.type === 'checkbox' ? 1 : 0;
+            return <XiaolanTask key={k} status={li.checked ? 'completed' : 'pending'}
+              details={parts(li.tokens.slice(first + 1))}>{parts(li.tokens.slice(first, first + 1))}</XiaolanTask>;
+          })}
+        </List>;
       }
       case 'table': return <div key={i} className="xl-table"><table>
         <thead><tr>{t.header.map((c: Tokens.TableCell, k: number) => <th key={k} scope="col" style={{ textAlign: c.align || undefined }}>{parts(c.tokens)}</th>)}</tr></thead>

@@ -22,6 +22,10 @@ const stamp = 'starry-' + randomBytes(12).toString('hex');
 const skillMarker = 'SKILL-' + randomBytes(12).toString('hex');
 const firstPrompt = '$starry-card 请画一张测试插画';
 const requests = [];
+// The same native command must be able to read in both modes, but create a
+// file only on the second turn. Both paths belong to this disposable workspace.
+const probeCommand = `node -e "const fs=require('fs'); console.log(fs.readFileSync('probe.txt','utf8')); try { fs.writeFileSync('probe-result.txt','OK',{flag:'wx'}); console.log('WRITE_OK') } catch(e) { console.log('WRITE_'+e.code) }"`;
+let nextProbe;
 const guide = (await readFile(new URL('./xiaolan/AGENTS.md', import.meta.url), 'utf8')).trim();
 const server = createServer(async (req, res) => {
   if (req.url !== '/v1/responses' || req.method !== 'POST' || req.headers.authorization !== 'Bearer ' + key) {
@@ -39,10 +43,16 @@ const server = createServer(async (req, res) => {
   };
   const text = '本机测试' + index;
   const part = { type: 'output_text', text, annotations: [] };
-  const call = index === 1;
+  const probe = nextProbe;
+  nextProbe = undefined;
+  const call = index === 1 || !!probe;
   // The installed CLI exposes the dynamic tools via Code Mode. Execute a
   // native command and render a PNG inside the same tool call.
-  const item = call ? {
+  const item = probe ? {
+    id: 'ctc_' + probe, call_id: 'call_' + probe, type: 'custom_tool_call', name: 'exec', namespace: 'functions',
+    input: 'text((await tools.exec_command({cmd:' + JSON.stringify(probeCommand) + ',login:false})).output)',
+    status: 'completed',
+  } : call ? {
     id: 'ctc_test', call_id: 'call_art', type: 'custom_tool_call', name: 'exec', namespace: 'functions',
     input: '// @exec: {"yield_time_ms": 25000}\n' +
       'const probe=ALL_TOOLS.find(t=>t.name.includes("starry_probe")&&t.name.endsWith("stamp"));' +
@@ -193,7 +203,7 @@ try {
   assert.equal(files[0].kind, 'vector');
   assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
   await verifyGateway();
-  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · 计划可读、写入被拒、实施后写入成功、流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
 } finally {
   agent.close();
   server.closeAllConnections();
@@ -280,6 +290,27 @@ async function verifyGateway() {
     assert.equal(next.messages.at(-1).runtime.sandbox, 'workspaceWrite');
     assert.equal(backend.live.get(sessionId).threadId, threadId);
     assert.equal((await post('sessions', { sessionId })).messages.length, 6);
+    const source = 'READ_' + id();
+    await writeFile(path.join(workspace, 'probe.txt'), source, { flag: 'wx' });
+    const target = path.join(workspace, 'probe-result.txt');
+    for (const plan of [true, false]) {
+      const probe = plan ? 'planning' : 'implementing';
+      nextProbe = probe;
+      const result = await post('turns', { sessionId, requestId: id(), permission: 'ask', plan, text: probe });
+      assert.equal(result.permission, 'ask');
+      assert.equal(result.messages.at(-1).runtime.sandbox, plan ? 'readOnly' : 'workspaceWrite');
+      assert.equal(backend.live.get(sessionId).threadId, threadId);
+      const receipt = requests.at(-1).input.find(v => v.type === 'custom_tool_call_output' && v.call_id === 'call_' + probe);
+      const output = JSON.stringify(receipt?.output || '');
+      assert.ok(output.includes(source), 'Native sandbox could not read the input in ' + probe + ': ' + output.slice(0, 450));
+      if (plan) {
+        assert.match(output, /WRITE_(?:EACCES|EPERM|EROFS)/);
+        await assert.rejects(readFile(target), { code: 'ENOENT' });
+      } else {
+        assert.match(output, /WRITE_OK/);
+        assert.equal(await readFile(target, 'utf8'), 'OK');
+      }
+    }
     await post('remove', { sessionId });
     assert.deepEqual(await backend.client.savedThreads([threadId], false), []);
     assert.equal((await backend.client.savedThreads([native.openai.id], false)).length, 1);

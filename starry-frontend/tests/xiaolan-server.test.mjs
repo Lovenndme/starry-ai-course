@@ -78,7 +78,7 @@ async function fixture(t, options = {}, nativeClient) {
         return;
       }
       if (plan) {
-        emit('runtime', { ...profile, plan, sandbox: 'workspaceWrite', reviewer: 'user' });
+        emit('runtime', { ...profile, plan, sandbox: 'readOnly', reviewer: 'user' });
         emit('usage', { used: 420, window: 12000 });
         emit('steps', [{ step: '阅读附件', status: 'completed' }]);
         emit('proposalDelta', '旧版');
@@ -394,6 +394,38 @@ test('拒绝未提供的模型与过期权限，独立计划事件可以完成�
   assert.deepEqual((await a.open({sessionId})).messages[1],plan);
 });
 
+test('计划重连和排队保留只读状态，不创建 outputs 或附上其他程序写的文件，实施时保留原权限', async t => {
+  const app = await fixture(t), a = app.client();
+  const { sessionId } = await a.open({ permission: 'approve' });
+  const cwd = path.join(app.dir, 'work', sessionId);
+  const job = { sessionId, requestId: id(), text: 'captions', plan: true };
+  const result = await a.request('turns', job);
+  await app.first;
+  const snapshot = await a.open({ sessionId });
+  assert.equal(snapshot.permission, 'approve');
+  assert.equal(snapshot.activePlan, true);
+  assert.equal(snapshot.live, undefined);
+  assert.deepEqual(await readdir(cwd), []);
+  await writeFile(path.join(cwd, 'elsewhere.txt'), '另一个进程');
+  const next = { sessionId, requestId: job.requestId, id: id(), text: '继续规划', plan: false };
+  assert.equal((await a.request('queue', next)).status, 200);
+  app.resume();
+  const events = parse(await result.text());
+  const opening = events.filter(e => e.event === 'snapshot');
+  assert.deepEqual(opening.map(e => e.data.activePlan), [true, true]);
+  const end = events.at(-1).data;
+  assert.equal(end.messages[3].runtime.sandbox, 'readOnly');
+  assert.equal(end.activePlan, undefined);
+  assert.equal(end.permission, 'approve');
+  assert.deepEqual(end.messages.flatMap(m => m.media), []);
+  assert.deepEqual(await readdir(cwd), ['elsewhere.txt']);
+  await app.restart();
+  const implemented = await a.turn({ sessionId, requestId: id(), text: '<title>实施</title>', plan: false });
+  assert.equal(implemented[0].data.activePlan, false);
+  assert.equal(implemented.at(-1).data.permission, 'approve');
+  assert.equal(implemented.at(-1).data.messages.at(-1).media[0].title, 'index.html');
+});
+
 test('分开切换模型和强度后，保存选择，拒绝过期设置，下一轮使用已确认的组合', async t => {
   const deepseek = { model: 'deepseek-test', efforts: ['low', 'high', 'max'] };
   const app = await fixture(t, { deepseek }), client = app.client();
@@ -411,7 +443,7 @@ test('分开切换模型和强度后，保存选择，拒绝过期设置，下�
   assert.equal((await client.request('turns', { ...msg, profile: choice })).status, 409);
   const end = (await client.turn({ ...msg, profile: high })).at(-1).data;
   assert.deepEqual(end.profile, high);
-  assert.deepEqual(end.messages[1].runtime, { ...high, plan: true, sandbox: 'workspaceWrite', reviewer: 'user' });
+  assert.deepEqual(end.messages[1].runtime, { ...high, plan: true, sandbox: 'readOnly', reviewer: 'user' });
   deepseek.model = 'deepseek-new';
   assert.equal((await client.request('turns', { ...msg, requestId: id(), profile: high })).status, 400);
   assert.equal(app.calls(), 1);

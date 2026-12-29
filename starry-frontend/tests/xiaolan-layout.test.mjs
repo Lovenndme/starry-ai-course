@@ -137,6 +137,19 @@ test('鼠标放到「批准」上，字还看得见', () => {
   assert.match(body, /color: var\(--xl-bg\); background: var\(--xl-ink\)/, '选择器写短了会输给 .xl-chat button:not(:disabled):hover，鼠标一放上去，字就和底色一样黑');
 });
 
+test('工作过程保留计时和操作，模型配置与上下文用量只在输入栏显示', () => {
+  const controls = read('components/XiaolanControls.tsx');
+  const details = controls.slice(controls.indexOf('export function ExecutionDetails'), controls.indexOf('export function FileResult'));
+  assert.doesNotMatch(details, /完全访问权限|runtime\??\.(?:effort|sandbox|reviewer)|usage\??\.(?:used|window)|上下文/);
+  assert.match(details, /<XiaolanTimeline\b/);
+  assert.match(details, /本轮用时 <Timer\b/);
+  assert.match(details, /aria-label="执行计划"/);
+  const composer = read('components/XiaolanComposer.tsx');
+  assert.match(composer, /上下文已用/);
+  assert.match(composer, /<ProfileMenu\b/);
+  assert.match(composer, /<PermissionMenu\b/);
+});
+
 test('原生提问直接显示题干，MCP 仍保留来源，等待状态不会被工具标题盖住', () => {
   const controls = read('components/XiaolanControls.tsx');
   assert.match(controls, /<legend>\{q\.label\}/);

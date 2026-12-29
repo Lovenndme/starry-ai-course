@@ -500,16 +500,12 @@
 .xl-log p { margin-bottom: 3px; font-variant-numeric: tabular-nums; }
 .xl-log ul, .xl-steps { padding: 0; list-style: none; margin-top: 8px; max-height: 28dvh; overflow: auto; }
 .xl-log li + li { margin-top: 7px; }
-.xl-activity, .xl-steps li { display: flex; gap: 8px; align-items: flex-start; }
+.xl-activity { display: flex; gap: 8px; align-items: flex-start; }
 .xl-activity code { margin-left: 5px; }
-.xl-activity svg, .xl-steps svg { margin-top: 3px; flex: none; }
+.xl-activity svg { margin-top: 3px; flex: none; }
 .xl-activity time { margin: 1px 4px 0 auto; }
-.xl-steps li { padding: 3px 0; }
-.xl-steps li[data-status=inProgress] { color: var(--xl-ink); }
-.xl-steps li[data-status=completed] { text-decoration: line-through; color: var(--xl-quiet); }
-.xl-steps li i { width: 12px; height: 12px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; margin: 5px 2px 0; flex: none; }
 .xl-spinner { display: inline-block; flex: none; width: 14px; height: 14px; border: 1.25px solid var(--xl-stroke); border-radius: 50%; }
-.xl-steps li i.xl-spinner, .xl-spinner { border-top-color: currentColor; animation: xl-spin .85s linear infinite; }
+.xl-spinner { border-top-color: currentColor; animation: xl-spin .85s linear infinite; }
 /* Paused, not removed: the ring stops where it is and closes into the dot. */
 .xl-spinner { transition: scale var(--xl-move), background-color var(--xl-move), border-color var(--xl-move); }
 .xl-spinner.is-done { scale: .43; border-color: transparent; background-color: var(--xl-blue); animation-play-state: paused; }
@@ -602,6 +598,8 @@
 .xl-controls .xl-usage { display: flex; align-items: center; margin: 0 6px; color: var(--xl-dim); }
 .xl-controls .xl-plus:disabled { color: var(--xl-dim); }
 .xl-controls button:disabled:is(.xl-permission,.xl-model,.xl-effort) { opacity: .72; }
+.xl-controls .xl-permission[data-mode=read-only]:disabled { color: var(--xl-dim); opacity: 1; }
+.xl-controls .xl-permission > svg { width: 14px; height: 14px; }
 /* Picking another chat brings a new composer, whose buttons wait for the gateway. */
 @starting-style {
   .xl-controls button:disabled:is(.xl-plus,.xl-permission,.xl-model,.xl-effort) { opacity: 1; }

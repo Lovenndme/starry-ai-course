@@ -7,8 +7,9 @@ import { loginRejected } from './local-login.mjs';
 
 const allowedEnvironment = /^(userprofile|localappdata|appdata|home|homedrive|homepath|path|pathext|systemroot|windir|comspec|temp|tmp|https?_proxy|no_proxy|all_proxy|programfiles|programdata|username|lang|lc_all|ssl_cert_file)$/i;
 const config = [
-  // Native Codex tools remain enabled. The selected permission mode is the
-  // boundary for file, command, browser and network operations.
+  // A permission change moves the native thread to another client. Let its
+  // next owner resume it immediately after thread/unsubscribe.
+  'thread_unload_delay_secs=0',
   'check_for_update_on_startup=false', 'analytics.enabled=false', 'notify=[]', 'feedback.enabled=false',
   // Codex keeps request_user_input behind this gate in default mode. Xiaolan
   // renders the same blocking card, so the native event must be available to
@@ -20,6 +21,17 @@ const permissionModes = {
   approve: { sandbox: 'workspace-write', approvalPolicy: 'on-request', reviewer: 'auto_review' },
   full: { sandbox: 'danger-full-access', approvalPolicy: 'never', reviewer: 'user' },
 };
+// Planning is a per-turn override. It must never replace the user's saved
+// permission or permit an approval to lift the read-only sandbox.
+const planningAccess = { sandbox: 'read-only', approvalPolicy: 'never', reviewer: 'user' };
+// The native filesystem sandbox does not govern external tools and hooks.
+// Apply these overrides to the planning process and again on thread resume.
+const planningConfig = {
+  'features.apps': false, 'features.plugins': false, 'features.hooks': false,
+  'features.browser_use': false, 'features.computer_use': false, 'features.image_generation': false,
+  'features.multi_agent': false, 'features.multi_agent_v2': false,
+  'features.skill_mcp_dependency_install': false, web_search: 'disabled',
+};
 // Persistent mode depends on a separate desktop scheduling lifecycle. Only
 // advertise efforts which a single ordinary App Server turn can finish.
 const efforts = new Set(['low', 'medium', 'high', 'xhigh', 'max', 'ultra']);
@@ -29,9 +41,9 @@ export function modelChoices(models) {
     efforts: [...new Set((m.supportedReasoningEfforts || []).map(e => e.reasoningEffort).filter(e => efforts.has(e)))],
   })).filter(m => m.efforts.length);
 }
-export function permissionConfig(value) {
+export function permissionConfig(value, plan = false) {
   if (!Object.hasOwn(permissionModes, value)) throw Error('invalid_permission');
-  return permissionModes[value];
+  return plan ? planningAccess : permissionModes[value];
 }
 
 const approvalMethods = new Set(['item/commandExecution/requestApproval', 'item/fileChange/requestApproval',
@@ -83,14 +95,14 @@ async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
 }
 
 // Never load the developer's environment into the web agent. No personal auth in project mode.
-export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace,
+export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace, plan = false,
   permission = 'full', sourceCodexHome, codexHome, syncAuth = true, sharingFlags }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
   env.RUST_LOG = 'error';
   const cwd = path.resolve(workspace || path.join(dir, 'work'));
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const args = ['app-server', '--listen', 'stdio://', '--log-dir', path.join(dir, 'runtime')];
-  const access = permissionConfig(permission);
+  const access = permissionConfig(permission, plan);
   const flags = [...config, 'model_reasoning_effort="' + reasoning + '"',
     'sandbox_mode="' + access.sandbox + '"', 'approval_policy="' + access.approvalPolicy + '"',
     'approvals_reviewer="' + access.reviewer + '"'];
@@ -112,12 +124,22 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     env.CODEX_HOME = codexHome || path.join(dir, 'openai-codex-home');
     await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
     if (syncAuth) await syncLocalAuth(sourceCodexHome, env.CODEX_HOME);
+    // Desktop workspace discovery may need the host's CA bundle. Forward
+    // only the path to the ChatGPT client, never to its shell commands.
+    const ca = process.env.CODEX_CA_CERTIFICATE;
+    if (ca && path.isAbsolute(ca) && !/[\r\n]/.test(ca)) {
+      env.CODEX_CA_CERTIFICATE = ca;
+      flags.push('shell_environment_policy.exclude=["CODEX_CA_CERTIFICATE"]');
+    }
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
   }
   // Only the DeepSeek profile has the shared copies.
-  if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
-  return { args: [...args, ...flags.flatMap(value => ['-c', value])], env, cwd };
+  if (plan) {
+    for (const [key, value] of Object.entries(planningConfig)) flags.push(key + '=' + JSON.stringify(value));
+  } else if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
+  for (const flag of new Set(flags)) args.push('-c', flag);
+  return { args, env, cwd };
 }
 
 export class CodexClient {
@@ -232,6 +254,10 @@ export class CodexClient {
       const valid = () => active && active === this.threads.get(params.threadId) && !active.stopping && !active.signal.aborted &&
         (!active.turnId || !params.turnId || active.turnId === params.turnId);
       if (approvalMethods.has(method)) {
+        if (active?.plan && method !== 'item/tool/requestUserInput') {
+          respond({ result: approvalResponse(method, params, 'decline') });
+          return;
+        }
         Promise.resolve().then(() => valid() && active.onApproval?.({ kind: method, params, requestId: id }))
           .catch(() => 'decline')
           .then(choice => respond({ result: approvalResponse(method, params, valid() && choice) }))
@@ -243,6 +269,10 @@ export class CodexClient {
         return;
       }
       const answer = (success, text) => respond({ result: { success, contentItems: [{ type: 'inputText', text }] } });
+      if (active.plan) {
+        answer(false, '计划模式只读。请给出计划，等待用户确认实施。');
+        return;
+      }
       Promise.resolve().then(() => {
         if (!valid()) throw Error('interrupted');
         return active.tool(params.tool, params.arguments);
@@ -327,15 +357,45 @@ export class CodexClient {
     throw Error('invalid_operation');
   }
 
+  async threadConfig(cwd, access, plan) {
+    const windows = process.platform === 'win32' && access.sandbox !== 'danger-full-access';
+    if (!windows && !plan) return {};
+    const { config } = await this.rpc('config/read', { cwd, excludeOrigins: true });
+    // Without a Windows sandbox the CLI silently downgrades workspace-write
+    // and cannot reliably run read-only commands. Preserve configured modes.
+    const overrides = windows && !config.windows?.sandbox ? { 'windows.sandbox': 'unelevated' } : {};
+    if (plan) {
+      Object.assign(overrides, planningConfig);
+      // An empty mcp_servers table merges with the existing configuration.
+      // Disable each effective entry for this cwd, including project servers.
+      overrides.mcp_servers = Object.fromEntries(Object.keys(config.mcp_servers || {}).map(name => [name, { enabled: false }]));
+    }
+    return overrides;
+  }
+
+  async verifyPlanTools(threadId) {
+    // Recheck the actual thread. Never expose a model to a server inherited
+    // through a plugin, a policy override, or a concurrent config edit.
+    let cursor;
+    do {
+      const page = await this.rpc('mcpServerStatus/list', { threadId, cursor, detail: 'toolsAndAuthOnly' });
+      if (page.data.some(server => server.runtimeStatus !== 'disabled')) throw Error('permission_mismatch');
+      cursor = page.nextCursor;
+    } while (cursor);
+  }
+
   async startThread({ instructions, tools, threadId, nativeImage = false, permission = this.options.permission || 'full',
+    plan = this.options.plan || false,
     cwd = this.cwd, onReady, profile = { model: this.options.model, effort: this.options.reasoning || 'max' } }) {
     await this.ready();
     if (nativeImage && this.options.mode !== 'chatgpt') throw Error('local_only');
-    const access = permissionConfig(permission);
+    const access = permissionConfig(permission, plan);
+    if ((this.options.plan && !plan) || (plan && nativeImage)) throw Error('permission_mismatch');
+    const config = await this.threadConfig(cwd, access, plan);
     // Keep Codex's built-in instructions, execution environment and tool set.
     // Code Mode exposes the additional tools inside functions.exec.
     const settings = {
-      model: profile.model, config: { model_reasoning_effort: profile.effort }, allowProviderModelFallback: false,
+      model: profile.model, config: { ...config, model_reasoning_effort: profile.effort }, allowProviderModelFallback: false,
       modelProvider: this.options.mode === 'api' ? 'starry_openai' :
         this.options.mode === 'deepseek' ? 'starry_deepseek' : 'openai',
       cwd: cwd || this.cwd, approvalPolicy: access.approvalPolicy, approvalsReviewer: access.reviewer,
@@ -359,13 +419,17 @@ export class CodexClient {
       this.release(thread.id);
       throw Error('model_mismatch');
     }
-    const sandboxOk = this.options.mode === 'deepseek'
-      ? (permission === 'full' ? sandbox?.type === 'dangerFullAccess' : ['readOnly', 'workspaceWrite'].includes(sandbox?.type))
+    const sandboxOk = plan
+      ? sandbox?.type === 'readOnly' && sandbox.networkAccess === false
       : sandbox?.type === (permission === 'full' ? 'dangerFullAccess' : 'workspaceWrite');
     if (!sandboxOk ||
         approvalPolicy !== access.approvalPolicy || approvalsReviewer !== access.reviewer) {
       this.release(thread.id);
       throw Error('permission_mismatch');
+    }
+    if (plan) {
+      try { await this.verifyPlanTools(thread.id); }
+      catch (error) { await this.release(thread.id); throw error; }
     }
     onReady?.({ model, effort: reasoningEffort, sandbox: sandbox.type, reviewer: approvalsReviewer });
     return thread.id;
@@ -398,9 +462,11 @@ export class CodexClient {
   }
 
   async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, effort = this.options.reasoning || 'max',
-    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd }) {
+    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd, fileInstructions }) {
     signal.throwIfAborted();
-    const access = permissionConfig(permission);
+    const plan = collaboration === 'plan';
+    if (this.options.plan && !plan) throw Error('permission_mismatch');
+    const access = permissionConfig(permission, plan);
     if (this.threads.has(threadId)) throw Error('busy');
     // Notifications, including interruptions, may be delivered before the RPC result.
     const { promise, resolve, reject } = Promise.withResolvers();
@@ -417,7 +483,7 @@ export class CodexClient {
       active.finish(signal.reason || Error('interrupted'));
     };
     const active = {
-      signal, tool, onEvent, onApproval, parentTurnId,
+      signal, plan, tool, onEvent, onApproval, parentTurnId,
       started: id => {
         const first = !active.turnId;
         active.turnId = id;
@@ -447,13 +513,17 @@ export class CodexClient {
     };
     this.threads.set(threadId, active);
     signal.addEventListener('abort', aborted, { once: true });
-    const sandboxPolicy = access.sandbox === 'workspace-write'
-      ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false }
+    const sandboxPolicy = plan ? { type: 'readOnly', networkAccess: false } : access.sandbox === 'workspace-write'
+      ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false,
+          // Grant writes to the workspace without adding the user's whole
+          // TEMP tree. On Windows preparing it can stall the first command.
+          ...(process.platform === 'win32' && { excludeTmpdirEnvVar: true, excludeSlashTmp: true }) }
       : { type: 'dangerFullAccess' };
     // The native thread retains application context. Always replace the full
     // map on a fresh DeepSeek request so the continuation cannot carry over.
     const deepseek = this.options.mode === 'deepseek';
     const additionalContext = deepseek ? {
+      ...(!plan && fileInstructions && { files: { kind: 'application', value: fileInstructions } }),
       progress: { kind: 'application', value: '需要工具时，在首个动作和后续不同阶段的工具调用前，第一行写【进度：动作和对象】，用你自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着发出工具调用，不得停在进度说明。直接回答、提问和最终答复均不加进度标题。' },
       ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度，原任务尚未交付。沿用已取得的结果和原有约束，禁止重复已执行的操作或重写已完成的内容。缺少步骤时直接调用所需工具，不要再单独预告。任务已完成就立即给出最终答案，无法继续就明确说明阻碍。' } }),
     } : undefined;

@@ -163,7 +163,7 @@ function snapshot(chat, active) {
   return { sessionId: chat.id, title: chat.title, messages: chat.messages.map(publicActivity), requestId: active?.requestId,
     profile: chat.profile, pinned: chat.pinned || 0, archived: chat.archived || 0, queue: chat.queue || [],
     approvals: active ? [...active.approvals.values()].map(a => a.view) : [],
-    live: active?.live?.list(),
+    live: active?.live?.list(), activePlan: active?.plan,
     status: active?.status, liveTitle: active?.liveTitle || undefined,
     canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
 }
@@ -271,6 +271,7 @@ async function execute(active, agent, chats, pending, sharing) {
   };
   const publish = async (bytes, kind, title, dimensions, signal, draft) => {
     signal.throwIfAborted();
+    if (active.plan) throw Error('permission_mismatch');
     const file = await chats.save(chat.id, bytes, kind, title, dimensions, active.live?.nameOf(dimensions?.relativePath));
     if (signal.aborted || pending.get(chat.id) !== active) {
       await chats.discard(chat.id, file);
@@ -284,12 +285,12 @@ async function execute(active, agent, chats, pending, sharing) {
   const save = (bytes, kind, title, dimensions) => publish(bytes, kind, title, dimensions, controller.signal, false);
   let collect;
   try {
-    collect = await trackWorkspace(cwd, shared);
+    collect = await trackWorkspace(cwd, shared, active.plan);
     // Whatever was switched, installed or updated until now already counts.
     // Should that fail, the copies are still the ones from before.
-    if (sharing && chat.profile?.provider === 'deepseek') await sharing.tidy().catch(() => {});
+    if (!active.plan && sharing && chat.profile?.provider === 'deepseek') await sharing.tidy().catch(() => {});
     controller.signal.throwIfAborted();
-    const live = active.live = liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
+    const live = active.live = collect && liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
     await agent.run({
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
       profile: chat.profile, plan: active.plan,
@@ -308,14 +309,14 @@ async function execute(active, agent, chats, pending, sharing) {
       },
       load: file => chats.load(chat.id, file),
       save,
-    }).finally(live.stop);
+    }).finally(live?.stop);
     controller.signal.throwIfAborted();
     const source = reply.draftFrom && chat.messages.find(m => m.id === reply.draftFrom);
     const linked = source && !reply.questions?.length && !reply.proposal
       ? await linkedDrafts(reply.text, source, file => chats.load(chat.id, file)) : undefined;
     const finishFiles = collect;
     collect = null;
-    if (await finishFiles(save, controller.signal, linked)) reply.note = '部分文件未附上，请检查工作区。';
+    if (await finishFiles?.(save, controller.signal, linked)) reply.note = '部分文件未附上，请检查工作区。';
     controller.signal.throwIfAborted();
     const empty = !reply.text.trim() && !reply.proposal?.trim() && !reply.media.length && !reply.questions?.length;
     const answered = answers.size && !active.approvals.size && [...answers.values()].every(state => state === 'resolved');

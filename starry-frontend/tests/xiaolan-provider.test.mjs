@@ -1,5 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { configuration } from '../scripts/xiaolan-codex-server.mjs';
 import { launchOptions } from '../scripts/xiaolan/codex.mjs';
 
@@ -51,4 +54,27 @@ test('本机 ChatGPT provider 使用独立 CODEX_HOME，登录凭据来源仍是
   assert.doesNotMatch(opts.env.CODEX_HOME, /Users[\\/]tester[\\/]\.codex$/);
   assert.match(opts.args.join(' '), /--forced-login-method chatgpt/);
   assert.match(opts.args.join(' '), /features\.default_mode_request_user_input=true/);
+});
+
+test('桌面登录仅继承 CA 路径，命令子进程和独立 provider 不继承', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'xl-provider-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const ca = path.join(dir, 'host CA.pem');
+  const options = { dir, syncAuth: false, key: 'fixture' };
+  const old = process.env;
+  t.after(() => { process.env = old; });
+  process.env = { ...old, CODEX_CA_CERTIFICATE: ca, CODEX_PRIVATE_TEST: 'secret' };
+  for (const plan of [false, true]) {
+    const { env, args } = await launchOptions({ ...options, mode: 'chatgpt', plan });
+    assert.equal(env.CODEX_CA_CERTIFICATE, ca);
+    assert.equal(env.CODEX_PRIVATE_TEST, undefined);
+    assert.ok(args.includes('shell_environment_policy.exclude=["CODEX_CA_CERTIFICATE"]'));
+    assert.ok(!args.join(' ').includes(ca));
+  }
+  for (const mode of ['deepseek', 'api']) {
+    const { env } = await launchOptions({ ...options, mode });
+    assert.equal(env.CODEX_CA_CERTIFICATE, undefined);
+  }
+  process.env.CODEX_CA_CERTIFICATE = '-----BEGIN CERTIFICATE-----\ntext';
+  assert.equal((await launchOptions({ ...options, mode: 'chatgpt' })).env.CODEX_CA_CERTIFICATE, undefined);
 });
