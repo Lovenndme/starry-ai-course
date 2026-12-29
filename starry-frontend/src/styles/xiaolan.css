@@ -213,7 +213,7 @@
 .xl-main { container: xl-main / inline-size; flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
 .xl-top, .xl-side-head, .xl-corner { display: flex; align-items: center; gap: 4px; flex: none; height: 54px; padding: 0 12px; }
 /* The columns slide underneath. The one that reaches the corner keeps its own buttons clear of it. */
-.xl-corner { position: absolute; z-index: 3; top: 0; right: 0; padding-left: 4px; border-bottom: 1px solid transparent; background: var(--xl-bg) padding-box; }
+.xl-corner { position: absolute; z-index: 3; top: 0; right: 0; padding-left: 4px; border-bottom: 1px solid transparent; background: var(--xl-bg); clip-path: inset(0 0 1px); }
 .xl-top { padding-right: var(--xl-corner); transition: padding-right var(--xl-move); }
 .xl-chat:has(> .xl-linger:not(.is-leaving) > .xlf-pane) .xl-top { padding-right: 12px; }
 /* Fold away in step with the sidebar that covers for them, so the title moves once. */
