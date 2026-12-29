@@ -20,6 +20,7 @@ import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
 import { MAX_FILES, prepareAttachments } from './xiaolan/attachments.mjs';
 import { decide, waitForDecision } from './xiaolan/approvals.mjs';
+import { DesktopSharing, sharingFlags } from './xiaolan/sharing.mjs';
 
 const localOrigins = ['127.0.0.1', 'localhost'].flatMap(host =>
   [5173, 4173].map(port => 'http://' + host + ':' + port));
@@ -90,6 +91,7 @@ export function configuration(env = process.env, local = false, providerFileEnv 
   const encoder = env.XIAOLAN_FFMPEG || 'ffmpeg';
   return {
     cli: env.XIAOLAN_CODEX_PATH || 'codex', dir, workspace, sourceCodexHome,
+    ...(local && { sharingFlags }),
     sharedWorkspace: local && Boolean(env.XIAOLAN_WORKSPACE),
     key, mode, model, reasoning, imageModel, secret, workerUser,
     deepseek: deepseekEnabled ? { key: deepseekKey, baseUrl: deepseekBaseUrl, model: deepseekModel,
@@ -388,6 +390,8 @@ async function execute(active, agent, chats, pending) {
 
 export function createXiaolanServer(config = configuration(), agent = new HomeAgent(config)) {
   const chats = new Chats(config.dir);
+  const sharing = config.mode === 'chatgpt' && !config.secret && config.sharingFlags && new DesktopSharing(config);
+  let changing = false, requests = 0;
   const pending = new Map();
   const preparing = new Set();
   const starts = new Map();
@@ -491,6 +495,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     return models.length ? models : [defaultProfile];
   };
   const server = http.createServer(async (req, res) => {
+    requests++;
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cross-Origin-Resource-Policy', config.secret ? 'same-origin' : 'same-site');
@@ -507,6 +512,24 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       const media = /^media\/([^/]+)\/([^/]+)$/.exec(route);
       if (media && ['HEAD', 'GET'].includes(req.method)) {
         return await chats.serve(req, res, owner, media[1], media[2], url.searchParams);
+      }
+      if (changing) throw new Problem(409, '正在更新共享设置，请稍后重试。');
+      if (sharing && route === 'sharing' && req.method === 'POST') {
+        if (!req.headers.origin) throw new Problem(403, '请从本机星启首页管理共享。');
+        const data = await readBody(req, 32768);
+        chats.get(owner, data.sessionId);
+        if (data.selected === undefined) return json(res, 200, (await sharing.catalog()).view);
+        // Resource settings affect the local App Server pool. Never close a
+        // connection during generation, approval, native history or setup.
+        if (requests > 1 || pending.size || preparing.size || closing || changing) {
+          throw new Problem(409, '小蓝正在工作，请等当前任务结束后再保存。');
+        }
+        changing = true;
+        try {
+          await sharing.save(data);
+          agent.resetConnections();
+          return json(res, 200, { ok: true });
+        } finally { changing = false; }
       }
       if (route === 'health' && req.method === 'GET') {
         try { await (agent.ready ? agent.ready() : agent.client.ready()); } catch (e) { throw new Problem(503, userError(e)); }
@@ -553,7 +576,8 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         if (!active) await hydrate(chat);
         chats.read(chat);
         return json(res, 200, { ...snapshot(active?.chat || chat, active), profile: chat.profile || defaultProfile,
-          models, history: withWaiting(chats.list(owner)), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek) });
+          models, history: withWaiting(chats.list(owner)), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek),
+          ...(sharing && { sharing: true }) });
       }
       const chat = chats.get(owner, body.sessionId);
       const active = pending.get(chat.id);
@@ -700,7 +724,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     } catch (e) {
       if (res.headersSent) return res.end();
       json(res, e instanceof Problem ? e.status : 500, { error: e instanceof Problem ? e.message : '小蓝服务暂时不可用，请稍后再试。' });
-    }
+    } finally { requests--; }
   });
   server.requestTimeout = 30000;
   server.on('close', () => {

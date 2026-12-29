@@ -5,6 +5,7 @@ import { foxFaceUrl, Icon } from '../assets/icons';
 import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
 import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/XiaolanSidebar';
+import { XiaolanSharing } from '../components/XiaolanSharing';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
@@ -69,6 +70,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   const [drawer, setDrawer] = useState(false);
   const [searchTick, setSearchTick] = useState(0);
   const [edit, setEdit] = useState<{ item: HistoryItem; action: 'title' | 'delete' }>();
+  const [sharing, setSharing] = useState(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
   const lastWork = useRef<Media | 'list'>('list');
   if (inspector) lastWork.current = inspector;
@@ -102,7 +104,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   const { overlay, sidebar, covered } = arrange({ columns, work: !!inspector, docked, drawer });
   const beside = sidebar && !overlay;
   const workButton = narrow ? '对话文件' : inspector ? '收起作品' : '显示作品';
-  const canDrop = !reading && !blocked && !edit && !covered && !inspector;
+  const canDrop = !reading && !blocked && !edit && !sharing && !covered && !inspector;
   const { rootRef: dialog, getRootProps, getInputProps, isDragActive, open } = useDropzone({
     noClick: true, noKeyboard: true, noDragEventsBubbling: true,
     // Keep drag and picker on one path. Only take individual files, never recurse into a dropped folder.
@@ -324,7 +326,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     focus();
   }
   function dismiss() {
-    if (edit) return;
+    if (edit || sharing) return;
     if (overlay && sidebar) closeSidebar();
     else if (inspector) dismissPreview();
     else onClose();
@@ -357,7 +359,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     <input {...getInputProps({ 'aria-label': '选择附件', accept: uploadAccept })}/>
     <Linger>{sidebar && <>
       {overlay && <div className="xl-scrim" onClick={closeSidebar}/>}
-      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} searchTick={searchTick}
+      <XiaolanSidebar api={api} close={closeSidebar} edit={setEdit} share={() => setSharing(true)} searchTick={searchTick}
         overlay={overlay} disabled={switchingDisabled} changeChat={changeChat}/>
     </>}</Linger>
     <Glide welcome={welcome} covered={covered}>
@@ -466,6 +468,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
       <button type="button" className="xl-tool" aria-label="关闭小蓝对话" data-xl-tip="关闭" onClick={onClose}><Icon name="close"/></button>
     </div>
     {edit && <TopicDialog target={edit} error={api.error} close={() => { if (!lost) setError(''); setEdit(undefined); }} submit={submitEdit}/>}
+    {sharing && api.sharing && sessionId && <XiaolanSharing sessionId={sessionId} close={() => setSharing(false)}/>}
     {isDragActive && canDrop && <div className="xl-drop"><ChatIcon name="attach"/>松开添加附件</div>}
     <XiaolanResize/>
     <XiaolanTooltip dialog={dialog}/>

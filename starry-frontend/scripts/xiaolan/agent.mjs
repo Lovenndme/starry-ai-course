@@ -318,11 +318,16 @@ export class HomeAgent {
     if (item && item.epoch === item.client?.epoch) return item.client.release(item.threadId);
   }
 
-  close() {
-    clearInterval(this.gc);
+  resetConnections() {
     this.live.clear();
     this.login?.collect(true);
     for (const client of new Set(this.clients.values())) client.close();
+    this.clients.clear();
+  }
+
+  close() {
+    clearInterval(this.gc);
+    this.resetConnections();
   }
 
   async steer(id, messageId, text) {

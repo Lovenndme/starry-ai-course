@@ -84,7 +84,7 @@ async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
 
 // Never load the developer's environment into the web agent. No personal auth in project mode.
 export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace,
-  permission = 'full', sourceCodexHome, codexHome, syncAuth = true }) {
+  permission = 'full', sourceCodexHome, codexHome, syncAuth = true, sharingFlags }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
   env.RUST_LOG = 'error';
   const cwd = path.resolve(workspace || path.join(dir, 'work'));
@@ -115,6 +115,9 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
   }
+  // The GPT profile already owns Codex's native desktop extensions. Sharing
+  // only belongs to the isolated DeepSeek profile and must never shadow GPT.
+  if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
   return { args: [...args, ...flags.flatMap(value => ['-c', value])], env, cwd };
 }
 

@@ -97,7 +97,16 @@ export interface Session extends Chat {
   history: HistoryItem[];
   video: boolean;
   models: ModelChoice[];
+  sharing?: boolean;
 }
+
+export type SharedSelection = { deepseek: string[] };
+export type ExtensionCatalog = {
+  revision: string;
+  warning?: string;
+  selected: SharedSelection;
+  items: { id: string; type: 'skill' | 'plugin' | 'mcp'; label: string; note?: string; blocked?: string }[];
+};
 
 export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
 type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
@@ -155,6 +164,12 @@ export async function openSession(sessionId?: string, fresh = false, permission?
   if (!session?.sessionId) throw new ChatError('小蓝对话服务尚未连接。');
   return session;
 }
+
+export const extensionCatalog = async (sessionId: string, signal: AbortSignal): Promise<ExtensionCatalog> =>
+  (await post('sharing', { sessionId }, AbortSignal.any([signal, AbortSignal.timeout(15000)]))).json();
+export const saveExtensions = async (sessionId: string, revision: string, selected: SharedSelection) => {
+  await post('sharing', { sessionId, revision, selected }, AbortSignal.timeout(60000));
+};
 
 export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
 export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>

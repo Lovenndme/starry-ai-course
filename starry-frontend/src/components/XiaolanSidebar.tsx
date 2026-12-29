@@ -113,10 +113,10 @@ function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: st
 
 type SidebarProps = {
   api: Api; close: () => void; searchTick: number; changeChat: (id?: string) => void;
-  edit: (edit: Edit) => void; disabled: boolean; overlay: boolean;
+  edit: (edit: Edit) => void; share: () => void; disabled: boolean; overlay: boolean;
 };
 
-export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchTick, overlay }: SidebarProps) {
+export function XiaolanSidebar({ api, changeChat, close, edit, share, disabled, searchTick, overlay }: SidebarProps) {
   const [archived, setArchived] = useState(false);
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
@@ -231,6 +231,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, disabled, searchT
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
+      {api.sharing && <button type="button" disabled={!chat.sessionId || api.connecting} aria-haspopup="dialog"
+        onClick={share}><ChatIcon name="settings"/>扩展共享</button>}
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>
         <ChatIcon name={archived ? 'history' : 'archive'}/>{archived ? '返回最近对话' : '已归档'}
       </button>

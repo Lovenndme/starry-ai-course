@@ -132,7 +132,7 @@ npm run xiaolan:local
 | Skill | 在受信任的项目下提供 `.agents/skills/<名称>/SKILL.md`，或使用对应 Codex 用户目录下的 `skills/<名称>/SKILL.md`。在消息中输入 `$技能名` 和任务。使用文档头部的实际名称 |
 | MCP | 在运行 Codex 的机器上为对应账号配置受信任的 MCP 服务。需要独立工作路径的 stdio 服务应设置自己的绝对 `cwd`。重启网关，再用新的对话请求调用 |
 
-个人登录使用 `<数据根>/chatgpt/openai-codex-home` 中的独立 Codex 配置，登录凭据来源默认是当前系统用户的 `~/.codex/auth.json`。需要指定凭据来源时设置 `XIAOLAN_SOURCE_CODEX_HOME`。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。网页目前没有目录选择器、插件安装页、独立的 Skill 列表或 MCP 授权管理页。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
+个人登录使用 `<数据根>/chatgpt/openai-codex-home` 中的独立 Codex 配置，登录凭据来源默认是当前系统用户的 `~/.codex/auth.json`。需要指定凭据来源时设置 `XIAOLAN_SOURCE_CODEX_HOME`。项目模式使用 `<数据根>/api/codex-home` 中的独立配置。小蓝提供 Codex 扩展共享页，只允许把可安全迁移的技能、插件技能和 MCP 选给 DeepSeek，GPT 始终使用桌面 Codex 的原生能力。首次打开时默认勾选可迁移项目，点击保存后才写入 DeepSeek 独立目录。依赖桌面环境、授权或专用配置的项目会禁用，聊天记录和工作区保持隔离。仅在对话里上传 `SKILL.md` 不会安装技能。不要把令牌、机器上的私人配置或不受信任的 MCP 程序放进学生工作区。完整访问权限不受工作目录限制。
 
 在上述 CLI 版本下，个人模式用 `gpt-6.3-astra / max` 和「请求批准」实测。文本中的 `$starry-pass` 触发了临时项目技能，模型读取中文路径原稿、调用本地 stdio MCP，再写出 `outputs/星票.txt`，下载内容与文件一致。该测试技能与工具只存在于临时环境，未预装。其他插件仍需分别验证授权、依赖和实际调用。
 

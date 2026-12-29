@@ -27,7 +27,7 @@ function failure(e: unknown) {
 // Outlives the window. Reopening it, or going back to a chat, shows the last copy while the gateway answers.
 const seen = {
   shown: { sessionId: '', title: '', messages: [], pending: 'unknown' } as Chat,
-  chats: new Map<string, Chat>(), history: [] as HistoryItem[], video: false, models: [] as ModelChoice[],
+  chats: new Map<string, Chat>(), history: [] as HistoryItem[], video: false, sharing: false, models: [] as ModelChoice[],
 };
 // So does what a refresh left behind.
 const back = takeBack();
@@ -42,6 +42,7 @@ export function useXiaolan(first?: string) {
   const [visit, setVisit] = useState(0);
   const [history, setHistory] = useState(seen.history);
   const [video, setVideo] = useState(seen.video);
+  const [sharing, setSharing] = useState(seen.sharing);
   const [models, setModels] = useState(seen.models);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -57,12 +58,12 @@ export function useXiaolan(first?: string) {
   const locked = useRef(false);
   const queuing = useRef(false);
   useLayoutEffect(() => {
-    Object.assign(seen, { shown: chat, history, video, models });
+    Object.assign(seen, { shown: chat, history, video, sharing, models });
     if (chat.pending) return;
     seen.chats.delete(chat.sessionId);
     seen.chats.set(chat.sessionId, chat);
     if (seen.chats.size > 12) seen.chats.delete(seen.chats.keys().next().value!);
-  }, [chat, history, video, models]);
+  }, [chat, history, video, sharing, models]);
   const watchingOther = history.some(row => row.running && row.id !== chat?.sessionId);
   useEffect(() => {
     if (!watchingOther) return;
@@ -223,6 +224,7 @@ export function useXiaolan(first?: string) {
       setChat(session);
       setHistory(session.history);
       setVideo(session.video);
+      setSharing(!!session.sharing);
       setModels(session.models || []);
       if (session.requestId) {
         void stream({ requestId: session.requestId, sessionId: session.sessionId }, controller, true);
@@ -355,6 +357,6 @@ export function useXiaolan(first?: string) {
     } catch (e) { setError(failure(e)); return false; }
   }
 
-  return { chat, visit, history, video, models, error, setError, busy, connecting, stopping, steering, lost, approval,
+  return { chat, visit, history, video, sharing, models, error, setError, busy, connecting, stopping, steering, lost, approval,
     decideApproval, select, send, stop, steer, remove, queue, unqueue, resumeQueue, organize, search: findSessions };
 }
