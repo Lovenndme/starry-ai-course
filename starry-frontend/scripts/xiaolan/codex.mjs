@@ -98,15 +98,26 @@ async function syncLocalAuth(sourceCodexHome, targetCodexHome) {
   }
 }
 
+// Programs from the Microsoft Store cannot start in the Windows sandbox. With the Store's pwsh.exe
+// in reach the CLI takes it, and every command is denied. The one the desktop app brings along can,
+// and where there is none the CLI finds Windows PowerShell.
+const sandboxPath = value => [
+  path.join(homedir(), '.cache', 'codex-runtimes', 'codex-primary-runtime', 'dependencies', 'native', 'powershell'),
+  ...value.split(';').filter(dir => dir && !/\\WindowsApps(\\|$)/i.test(dir)),
+].join(';');
+
 // Never load the developer's environment into the web agent. No personal auth in project mode.
 export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace, plan = false,
   permission = 'full', sourceCodexHome, codexHome, syncAuth = true, sharingFlags }) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
+  const access = permissionConfig(permission, plan);
+  if (process.platform === 'win32' && access.sandbox !== 'danger-full-access') {
+    for (const name in env) if (/^path$/i.test(name)) env[name] = sandboxPath(env[name]);
+  }
   env.RUST_LOG = 'error';
   const cwd = path.resolve(workspace || path.join(dir, 'work'));
   await mkdir(cwd, { recursive: true, mode: 0o700 });
   const args = ['app-server', '--listen', 'stdio://', '--log-dir', path.join(dir, 'runtime')];
-  const access = permissionConfig(permission, plan);
   const flags = [...config, 'model_reasoning_effort="' + reasoning + '"',
     'sandbox_mode="' + access.sandbox + '"', 'approval_policy="' + access.approvalPolicy + '"',
     'approvals_reviewer="' + access.reviewer + '"'];
@@ -375,6 +386,13 @@ export class CodexClient {
     // Without a Windows sandbox the CLI silently downgrades workspace-write
     // and cannot reliably run read-only commands. Preserve configured modes.
     const overrides = windows && !config.windows?.sandbox ? { 'windows.sandbox': 'unelevated' } : {};
+    if (windows && !plan) {
+      // PowerShell tries a script out in TEMP before anything else. Where it cannot write there it
+      // restricts itself, and Chinese comes out garbled. The user's own TEMP stays closed.
+      const temp = path.join(cwd, '.tmp');
+      await mkdir(temp, { recursive: true });
+      overrides['shell_environment_policy.set'] = { TEMP: temp, TMP: temp };
+    }
     if (plan) {
       Object.assign(overrides, planningConfig);
       // An empty mcp_servers table merges with the existing configuration.

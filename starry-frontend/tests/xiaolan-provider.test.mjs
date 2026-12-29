@@ -95,3 +95,25 @@ test('桌面登录仅继承 CA 路径，命令子进程和独立 provider 不继
   process.env.CODEX_CA_CERTIFICATE = '-----BEGIN CERTIFICATE-----\ntext';
   assert.equal((await launchOptions({ ...options, mode: 'chatgpt' })).env.CODEX_CA_CERTIFICATE, undefined);
 });
+
+test('有沙盒的权限里，CLI 找不到应用商店的 pwsh，先用桌面版带的那个：商店的在沙盒里起不来，每条命令都会「拒绝访问」', { skip: process.platform !== 'win32' }, async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'xl-provider-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const old = process.env;
+  t.after(() => { process.env = old; });
+  const kept = ['C:\\Windows\\System32', 'C:\\Program Files\\PowerShell\\7', 'D:\\Git\\cmd'];
+  const all = [kept[0], 'C:\\Program Files\\WindowsApps\\Microsoft.PowerShell_7.7.1.0_x64__8wekyb3d8bbwe', kept[1], kept[2],
+    'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps'].join(';');
+  const pathIn = async options => {
+    process.env = { ...Object.fromEntries(Object.entries(old).filter(([k]) => !/^path$/i.test(k))), Path: all };
+    return (await launchOptions({ dir, syncAuth: false, key: 'fixture', ...options })).env.Path;
+  };
+  for (const mode of ['chatgpt', 'deepseek']) {
+    for (const options of [{ permission: 'ask' }, { permission: 'approve' }, { permission: 'full', plan: true }]) {
+      const [first, ...rest] = (await pathIn({ mode, ...options })).split(';');
+      assert.match(first, /codex-primary-runtime\\dependencies\\native\\powershell$/);
+      assert.deepEqual(rest, kept, mode + ' ' + JSON.stringify(options));
+    }
+    assert.equal(await pathIn({ mode, permission: 'full' }), all, '完全访问没有沙盒，照旧用得到商店里的程序');
+  }
+});

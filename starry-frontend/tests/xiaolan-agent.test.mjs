@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { HomeAgent, projectImage, userError, publicHistory } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient, modelChoices } from '../scripts/xiaolan/codex.mjs';
 import { hasEncoder, normalizeArtSpec, renderArt } from '../scripts/xiaolan/scene.mjs';
@@ -349,8 +351,11 @@ test('绘图、文件、日常、混合任务在同一线程处理，切权限�
   assert.doesNotMatch(f.threads[0].instructions,/960×540|最精简|6–12 层/);
 });
 
-test('协议字段不符时显式报错，不能把降级模型或错误权限显示成已就绪', async () => {
+test('协议字段不符时显式报错，不能把降级模型或错误权限显示成已就绪', async t => {
+  const cwd = mkdtempSync(path.join(tmpdir(), 'xl-agent-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const cli = new CodexClient({model:'gpt-6.3-astra',reasoning:'max',permission:'ask'});
+  cli.cwd = cwd;
   cli.ready = async () => {};
   const result = { thread:{id:'thread'}, model:'gpt-6.3-astra', reasoningEffort:'max',
     sandbox:{type:'dangerFullAccess'}, approvalPolicy:'never', approvalsReviewer:'user' };

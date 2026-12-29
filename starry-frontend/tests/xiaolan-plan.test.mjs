@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
@@ -30,7 +30,8 @@ test('计划进程不加载共享插件、外部工具或授权，并保留普�
 });
 
 test('两种模型三档权限在同一原生会话切换只读，实施恢复原沙箱、审批和工具', async t => {
-  const model = 'test-model', cwd = process.cwd();
+  const model = 'test-model', cwd = await mkdtemp(path.join(tmpdir(), 'xl-plan-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
   const starts = [], turns = [];
   t.mock.method(CodexClient.prototype, 'connect', async function () { this.epoch++; });
   t.mock.method(CodexClient.prototype, 'rpc', async function (method, p) {
@@ -74,6 +75,7 @@ test('两种模型三档权限在同一原生会话切换只读，实施恢复�
     assert.equal(plan.approvalPolicy, 'never');
     assert.equal(plan.approvalsReviewer, 'user');
     assert.equal(plan.config['windows.sandbox'], undefined);
+    assert.equal(plan.config['shell_environment_policy.set'], undefined);
     assert.equal(plan.config['tools.update_plan.enabled'], false);
     assert.equal(plan.config.mcp_servers.local.enabled, false);
     assert.equal(starts[2].p.config.mcp_servers, undefined);
@@ -98,6 +100,12 @@ test('两种模型三档权限在同一原生会话切换只读，实施恢复�
         assert.equal(turns[3].sandboxPolicy.excludeTmpdirEnvVar, true);
         assert.equal(turns[3].sandboxPolicy.excludeSlashTmp, true);
         assert.deepEqual(turns[3].sandboxPolicy.writableRoots, [cwd]);
+        const temp = path.join(cwd, '.tmp');
+        assert.deepEqual(starts[0].p.config['shell_environment_policy.set'], { TEMP: temp, TMP: temp },
+          '用户的 TEMP 在沙盒里写不进去，PowerShell 会限制自己，中文变成乱码。给它对话文件夹里的一处');
+        assert.ok((await stat(temp)).isDirectory());
+      } else {
+        assert.equal(starts[0].p.config['shell_environment_policy.set'], undefined);
       }
       if (provider === 'deepseek') {
         assert.match(turns[3].additionalContext.files.value, /Set-Content/);
