@@ -200,6 +200,8 @@
 .xl-chat :is(.xl-tool, .xl-action):is(:active:not(:disabled), [aria-pressed=true]) { color: var(--xl-ink); background: var(--xl-active); }
 .xl-chat kbd { margin-left: auto; font: 12px/1.2 "Segoe UI", sans-serif; color: var(--xl-quiet); }
 .xl-chat .xl-primary, .xl-chat .xl-primary:not(:disabled):hover { color: var(--xl-bg); background: var(--xl-ink); padding: 6px 12px; }
+/* Like the send button. Black at half its strength is a muddy block. */
+.xl-chat :is(.xl-primary, .xl-approval .is-accept):disabled { opacity: 1; color: var(--xl-off); background: var(--xl-active); }
 .xl-chat :is(.xl-primary, .xl-send, .xl-delete, .is-accept):not(:disabled):hover { opacity: .85; }
 .xl-chat .xl-danger, .xl-chat .xl-danger:not(:disabled):hover { color: var(--xl-danger); }
 .xl-fill { flex: 1; }
