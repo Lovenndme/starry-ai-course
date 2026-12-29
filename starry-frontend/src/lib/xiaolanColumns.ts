@@ -1,8 +1,8 @@
 /** How many columns a chat window this wide has room for.
  *  Three take 1340: 255 for the sidebar, 469 for the chat, so that a file card still fits whole, and 616 for the work.
  *  The widths themselves are in xiaolan.css and xiaolan-files.css. */
-// A checklist only needs 316px at its smallest. At 1080px we can keep
-// history open beside it and still leave 532px for the transcript.
+// The card with the steps only takes 312px at its smallest, margin included. At 1080px we can keep
+// history open beside it and still leave 536px for the transcript.
 export const columnsIn = (width: number, panel: 'work' | 'plan' = 'work') =>
   width <= 900 ? 1 : width < (panel === 'plan' ? 1080 : 1340) ? 2 : 3;
 

@@ -217,6 +217,12 @@ test('圆角、字号、字重、影子都从一套规格里挑', () => {
   }
 });
 
+test('蓝色只留给链接、键盘焦点、拖动和等着学生的地方', () => {
+  const allowed = /:focus-visible|\.xl-markdown (?:a|button\.xl-file-link)\b|\[data-wanted=true\]|> small$|\.xl-spinner\.is-done$|\.xl-orbit span$|\.xl-drop$|\.xl-resize\b|\.xlf-handle\b/;
+  for (const file of sheets) if (file !== 'xiaolan-entry.css') for (const [selector, body] of rules(file)) if (body.includes('var(--xl-blue)'))
+    assert.match(selector, allowed, `${file} 的「${selector}」用了蓝色。进度、打勾、选中和正在做都用 var(--xl-ink) 这一套黑白灰，规格在 xiaolan.css 开头`);
+});
+
 test('图标一样大、线一样粗', () => {
   for (const file of windowFiles) for (const [tag] of read(file).matchAll(/<(?:ChatIcon|Icon)\b[^\n]*?\/>/g))
     assert.doesNotMatch(tag, /\b(?:size|strokeWidth)=/, `${file} 的 ${tag} 自己定了大小或粗细，会和旁边的图标不一样。去掉它，大小都写在 xiaolan.css 的图标那几行`);
@@ -232,10 +238,13 @@ test('悬停提示只有一种样子', () => {
   }
 });
 
-test('侧栏和文件面板滑着进出，半路能折回', () => {
+test('侧栏、文件面板和执行计划滑着进出，半路能折回', () => {
   const move = +bodies('.xl-chat').join().match(/--xl-move: \.(\d+)s/)[1] * 10;
   const kept = +read('components/XiaolanTransitions.tsx').match(/still\(\) \? 0 : (\d+)/)[1];
   assert.ok(kept >= move && kept < move + 60, `收起的面板留了 ${kept} 毫秒，滑动要 ${move} 毫秒：少了会滑到一半消失，多了会挡着`);
-  for (const [selector, body] of sheets.flatMap(rules)) if (/\.(xl-sidebar|xl-scrim|xlf-pane)$/.test(selector))
+  for (const [selector, body] of sheets.flatMap(rules)) if (/\.(xl-sidebar|xl-scrim|xlf-pane|xlp-panel)$/.test(selector))
     assert.doesNotMatch(body, /(?<![\w-])animation:/, `「${selector}」用了关键帧动画，连按两次会从头再播。改用 transition 加 @starting-style`);
+  const page = read('pages/XiaolanHomeChat.tsx');
+  assert.match(page, /<Linger>\{planPanel && <XiaolanExecution [^]*?<\/Linger>\s*<Linger>\{work && <XiaolanInspector /, '计划和作品各用一个 Linger。合在一起，打开作品时计划的卡片会当场消失');
+  assert.doesNotMatch(page, /<XiaolanExecution key=/, '换到另一段对话时卡片应该留在原地换内容。加了 key，它会没掉再滑进来');
 });
