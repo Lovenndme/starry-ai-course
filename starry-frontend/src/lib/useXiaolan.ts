@@ -4,6 +4,7 @@ import {
   type Change, type Chat, type ChatEvent, type HistoryItem, type ModelChoice, type PermissionMode, type Profile, type Progress, type Turn, type Upload,
 } from './xiaolan';
 import { keepWhileAway, takeBack } from './xiaolanAway';
+import { withAdded } from './xiaolanFiles';
 import { addSent, dropSent, moveDraft, settle, standIn } from './xiaolanPending';
 
 function updateProgress(previous: Progress[] = [], item: Progress) {
@@ -322,11 +323,7 @@ export function useXiaolan(first?: string) {
     try {
       const added = await restoreVersion(id, name);
       if (signal?.aborted) return;
-      setChat(c => {
-        const last = c.messages.at(-1)!;
-        return { ...c, messages: [...c.messages.slice(0, -1), { ...last,
-          media: [...last.media, ...added.filter(file => !last.media.some(f => f.name === file.name))] }] };
-      });
+      setChat(c => ({ ...c, messages: withAdded(c.messages, added) }));
       setHistory(rows => rows.map(row => row.id === id ? { ...row, updated: Date.now() } : row)
         .sort((a, b) => b.updated - a.updated));
       return added.at(-1);

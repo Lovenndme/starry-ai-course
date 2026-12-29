@@ -41,7 +41,8 @@ export function moveDraft(drafts: Drafts, from: string, to: string) {
   if (!typed) return;
   const there = drafts.get(to) || blank;
   drafts.delete(from);
-  saveDraft(drafts, to, join(there, typed));
+  // A work belongs to the chat it was made in. Another one cannot send it.
+  saveDraft(drafts, to, join(there, { ...typed, uploads: typed.uploads.filter(file => !file.mediaName) }));
 }
 
 /** What to show the moment a chat is picked. */

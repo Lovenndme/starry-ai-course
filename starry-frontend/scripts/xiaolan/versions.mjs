@@ -5,6 +5,7 @@ import { stageFile } from './workspace.mjs';
 const inUse = error => ['EBUSY', 'EPERM', 'EACCES'].includes(error.code);
 function explain(error) {
   if (inUse(error)) return new Problem(409, '这个文件正在别的程序里打开着，请关掉它再试一次。');
+  if (error.message === 'changed') return new Problem(409, '这个文件刚才又被改过，请再点一次。');
   return error.message === 'workspace' ? new Problem(409, '这个文件原来的位置被别的东西占着，没法换回去。') : error;
 }
 

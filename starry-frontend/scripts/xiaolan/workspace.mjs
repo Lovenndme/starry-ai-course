@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { lstat, mkdir, open, opendir, readdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
-import { renameSync } from 'node:fs';
+import { lstatSync, renameSync, rmSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 // Chat file transfers are narrower than Codex's filesystem permissions. Never
@@ -233,14 +233,24 @@ export async function stageFile(cwd, relativePath, bytes, shared = false) {
   const folders = relativePath.split('/'), name = folders.pop();
   if (!validName(name) || ((shared || folders.length) && folders.join('/') !== 'outputs')) throw Error('workspace');
   const dir = await ensureFolder(cwd, ...folders);
-  const target = path.join(dir, name), staged = path.join(dir, '.' + randomBytes(10).toString('hex'));
+  const target = path.join(dir, name), [staged, before] = [1, 2].map(() => path.join(dir, '.' + randomBytes(10).toString('hex')));
   const info = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
   // Where case does not matter, the file may be spelled differently by now.
   const current = info?.isFile() && await readListed(await realpath(target), info);
   if (info && !current) throw Error('workspace');
-  const clear = () => rm(staged, { force: true });
-  await writeFile(staged, bytes, { flag: 'wx', mode: 0o600 }).catch(async error => { await clear(); throw error; });
-  return { current, place: () => renameSync(staged, target), clear };
+  const clear = () => Promise.all([staged, before].map(file => rm(file, { force: true })));
+  try {
+    for (const [file, data] of [[staged, bytes], [before, current]]) if (data) await writeFile(file, data, { flag: 'wx', mode: 0o600 });
+  } catch (error) { await clear(); throw error; }
+  /** Answers with the way back. */
+  const place = () => {
+    const now = lstatSync(target, { throwIfNoEntry: false });
+    // An editor saved it once more in the meantime. Nobody has kept that yet.
+    if (now?.mtimeMs !== info?.mtimeMs || now?.size !== info?.size) throw Error('changed');
+    renameSync(staged, target);
+    return () => current ? renameSync(before, target) : rmSync(target, { force: true });
+  };
+  return { current, place, clear };
 }
 
 export async function trackWorkspace(root, shared = false) {

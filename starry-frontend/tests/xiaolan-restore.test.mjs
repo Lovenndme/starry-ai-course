@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { rmSync } from 'node:fs';
+import { readdirSync, rmSync } from 'node:fs';
 import { link, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -264,7 +264,8 @@ test('位置写到外面、换成链接的，一个也写不出去', async t => 
   assert.equal(works(await a.open({ sessionId })).length, 2);
 });
 
-test('写到一半失败，文件还是原来那份，也不多出一版', async t => {
+/** 不经过网关，直接对着数据库和文件夹：交付过「一」「二」两版，文件夹里是「二」 */
+async function bench(t) {
   const dir = await temp(t, () => chats.close()), chats = new Chats(dir), cwd = path.join(dir, 'work'), target = path.join(cwd, 'outputs', '首页.html');
   const chat = chats.create('我');
   const version = body => chats.save(chat.id, Buffer.from(body), 'file', '首页.html', { relativePath: 'outputs/首页.html' });
@@ -273,11 +274,17 @@ test('写到一半失败，文件还是原来那份，也不多出一版', async
   chats.put(chat);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, '二');
-  const same = async () => {
+  /** 文件还是这份，版本一个没多，也没有落下多余的东西 */
+  const same = async (body = '二') => {
     assert.deepEqual([await readFile(target, 'utf8'), await readdir(path.dirname(target)), (await readdir(path.join(dir, 'media', chat.id))).sort()],
-      ['二', ['首页.html'], media.map(file => file.name).sort()]);
+      [body, ['首页.html'], media.map(file => file.name).sort()]);
     assert.deepEqual(works(chats.get('我', chat.id)), media);
   };
+  return { chats, chat, cwd, target, media, same, restore: () => restoreVersion(chats, chat, cwd, media[0].name) };
+}
+
+test('写到一半失败，文件还是原来那份，也不多出一版', async t => {
+  const { chats, chat, cwd, target, media, same } = await bench(t);
   const { put, save } = chats;
   chats.save = async () => { throw Error('ENOSPC'); };
   await assert.rejects(restoreVersion(chats, chat, cwd, media[0].name), /ENOSPC/);
@@ -289,16 +296,42 @@ test('写到一半失败，文件还是原来那份，也不多出一版', async
   chats.put = function (item) {
     put.call(this, item);
     // 记好了，可写好的文件在换上去之前没了
-    rmSync(path.dirname(target), { recursive: true });
+    const dir = path.dirname(target);
+    for (const file of readdirSync(dir)) if (file.startsWith('.')) rmSync(path.join(dir, file));
   };
   await assert.rejects(restoreVersion(chats, chat, cwd, media[0].name), { code: 'ENOENT' });
   chats.put = put;
   assert.deepEqual(works(chats.get('我', chat.id)), media, '文件没换成，数据库里也不能记');
-  await mkdir(path.dirname(target));
-  await writeFile(target, '二');
   await same();
   assert.equal((await restoreVersion(chats, chat, cwd, media[0].name))[0].from, media[0].name);
   assert.equal(await readFile(target, 'utf8'), '一');
+});
+
+test('文件换上去了却记不进数据库，就换回来，学生自己改过的那份还在', async t => {
+  const { chats, target, same, restore } = await bench(t), { db } = chats;
+  const full = async () => {
+    chats.db = { prepare: sql => db.prepare(sql), exec(sql) { if (sql === 'COMMIT') throw Error('SQLITE_FULL'); db.exec(sql); } };
+    await assert.rejects(restore(), /SQLITE_FULL/);
+    chats.db = db;
+  };
+  await writeFile(target, '学生自己改的');
+  await full();
+  await same('学生自己改的');
+  await rm(target);
+  await full();
+  assert.deepEqual(await readdir(path.dirname(target)), [], '原来没有这个文件，就还是没有');
+  await writeFile(target, '学生自己改的');
+  assert.equal((await restore()).length, 2, '再点一次，先留一份再换');
+  assert.deepEqual([await readFile(target, 'utf8'), await readdir(path.dirname(target))], ['一', ['首页.html']]);
+});
+
+test('换的那一刻别的程序又存了一次，不盖掉它，请学生再点一次', async t => {
+  const { chats, target, same, restore } = await bench(t), { save } = chats;
+  chats.save = async function (...rest) { const item = await save.apply(this, rest); await writeFile(target, '刚刚又存的'); return item; };
+  await assert.rejects(restore(), { status: 409, message: /又被改过/ });
+  chats.save = save;
+  await same('刚刚又存的');
+  assert.equal((await restore()).length, 2);
 });
 
 test('文件正被别的程序打开着，说得清楚，关掉就能换', { skip: process.platform !== 'win32' && '只有 Windows 会占住文件' }, async t => {

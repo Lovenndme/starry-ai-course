@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
-import { fileSize, firstOf, versionName, versionTime } from '../src/lib/xiaolanFiles.ts';
+import { fileSize, firstOf, versionName, versionTime, withAdded } from '../src/lib/xiaolanFiles.ts';
 
 const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 
@@ -22,6 +22,12 @@ test('版本的时间：今天只写几点，以前的带上日期，不知道�
   assert.deepEqual(['旧','新','不知道'].map(name => time({ name })), ['12/24 14:20','09:05','']);
   assert.equal(time({ name:'旧', at:at(29, 18, 30) }), '18:30', '换回来的按换的那一刻算');
   assert.equal(time({ name:'新', live:true }), '');
+});
+
+test('同一版退回两次，中间又聊过一轮，不多出一张卡片', () => {
+  const back = { name:'三', from:'一' }, messages = [{ id:'a', media:[{ name:'一' }, back] }, { id:'b', media:[] }];
+  assert.deepEqual(withAdded(messages, [back]), messages, '网关回的是已经有的那一版，它在前一条回复上');
+  assert.deepEqual(withAdded(messages, [back, { name:'四', from:'二' }]).map(m => m.media.map(f => f.name)), [['一','三'],['四']]);
 });
 
 test('文件大小的数字和单位不拆成两行', () => {

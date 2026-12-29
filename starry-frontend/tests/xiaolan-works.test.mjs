@@ -126,12 +126,14 @@ test('坏掉的记录只少它自己，别的作品照样在；旧记录没写�
     ['me', '好的', [reply([file('月亮.html'), null, { name: 'x' }, 7, file('星星.html', { url: undefined })], { startedAt: 5000, durationMs: 200 })], 9000],
     ['me', '断了一半', '[{"role":"assistant","media":[{"na', 9500],
     ['me', '不是列表', '{"role":"assistant"}', 9600],
-    ['me', '有一条没有作品栏', [reply([file('太阳.html')]), { role: 'assistant' }, reply([file('彩虹.html')])], 9700],
+    ['me', '有一条没有作品栏', [reply([file('太阳.html')]), { role: 'assistant' }, reply([file('彩虹.html')]), reply([file('太阳.html')])], 9700],
     ['me', '旧的', [reply([file('风车.html')]), reply([file('风车.html')])], 4000],
+    ['me', '更旧的', [reply([file('云.html'), file('雨.html')]), reply([file('雪.html')])], 3000],
     ['you', '别人的', [reply([file('秘密.html')])], 9999],
   ]);
   assert.deepEqual(chats.works('me').map(({ name, updated, versions }) => [name, updated, versions.length]),
-    [['太阳', 9700, 1], ['彩虹', 9700, 1], ['月亮', 5200, 1], ['风车', 4000, 2]]);
+    [['太阳', 9700, 2], ['彩虹', 9700, 1], ['月亮', 5200, 1], ['风车', 4000, 2],
+      ['雪', 3000, 1], ['雨', 3000, 1], ['云', 3000, 1]], '时间一样的，后交的在前');
 });
 
 test('一百段长对话、一千多件作品，一下就列出来', async t => {

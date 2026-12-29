@@ -167,6 +167,7 @@ export class Chats {
             seen.add(file.name);
             const key = file.kind === 'file' && file.relativePath ? 'out:' + file.relativePath : file.name;
             const versions = [...own.get(key)?.versions || [], file];
+            own.delete(key);
             // 「index」 and 「小蓝绘画」 say nothing. The chat has a better name.
             own.set(key, { chat: id, title, name: workTitle(file.title.replace(/\.\w+$/, '')) || title, versions,
               // Older replies do not say when they were made.
@@ -174,7 +175,7 @@ export class Chats {
           }
         }
       } catch { /* A chat that cannot be read must not take the others along. */ }
-      works.push(...own.values());
+      works.push(...[...own.values()].reverse());
     }
     return works.sort((a, b) => b.updated - a.updated);
   }
@@ -267,15 +268,18 @@ export class Chats {
       chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
   }
 
-  /** A put() together with a step outside the database, or neither. Being synchronous, nothing else gets in between. */
+  /** A put() together with a step outside the database, or neither. The step answers with the way back from it.
+   *  Being synchronous, nothing else gets in between. */
   putAlong(chat, step) {
+    let back;
     this.db.exec('BEGIN IMMEDIATE');
     try {
       this.put(chat);
-      step();
+      back = step();
       this.db.exec('COMMIT');
     } catch (error) {
-      this.db.exec('ROLLBACK');
+      try { this.db.exec('ROLLBACK'); } catch { /* On a full disk SQLite has done so itself. */ }
+      back?.();
       throw error;
     }
   }

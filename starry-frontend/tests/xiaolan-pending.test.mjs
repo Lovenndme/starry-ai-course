@@ -86,6 +86,11 @@ test('新对话拿到编号，已经写的字跟着走', () => {
   moveDraft(gone, 'old', 'star');
   assert.deepEqual([gone.has('old'), gone.get('star').draft], [false, '本来就有的\n没送到的\n写了一半'], '原来那段没了，草稿挪到眼前这一段');
 
+  const work = { name: '星图.html', dataUrl: 'http://127.0.0.1/api/xiaolan/media/old/1.file', mediaName: '1.file' };
+  const taken = new Map([['old', typed('帽子改成金色', { uploads: [work, picture] })]]);
+  moveDraft(taken, 'old', 'star');
+  assert.deepEqual(taken.get('star'), typed('帽子改成金色', { uploads: [picture] }), '那段对话里的作品跟着它一起没了，带过来也发不出去');
+
   const same = new Map([['star', typed('别动')]]);
   moveDraft(same, 'star', 'star');
   assert.equal(same.get('star').draft, '别动');

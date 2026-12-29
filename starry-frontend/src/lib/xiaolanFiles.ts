@@ -48,6 +48,12 @@ export function withLive(messages: Message[], live: Media[] = []) {
   return last && making.length ? [...messages.slice(0, -1), { ...last, media: [...last.media, ...making] }] : messages;
 }
 
+/** The last reply gets what making an older version the newest again has added. The gateway may answer with one that is there already. */
+export function withAdded(messages: Message[], added: Media[]) {
+  const last = messages.at(-1)!, fresh = added.filter(file => !messages.some(m => m.media.some(f => f.name === file.name)));
+  return fresh.length ? [...messages.slice(0, -1), { ...last, media: [...last.media, ...fresh] }] : messages;
+}
+
 export function versionParts(versions: Media[], i: number) {
   const { live, draft, from } = versions[i];
   const source = from ? versions.findIndex(v => v.name === from) + 1 : 0;
