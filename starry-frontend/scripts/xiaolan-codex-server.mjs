@@ -507,7 +507,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   // GPT follows the desktop when Xiaolan opens, so no message has to wait. An
   // answer and the messages queued behind it keep the process they started with.
   function follow(permission) {
-    if (!forGpt || [...pending.values()].some(run => run.chat.profile?.provider !== 'deepseek')) return;
+    if (!forGpt || pending.size) return;
     forGpt.tidy().then(() => permission && !closing && agent.ready?.(permission)).catch(() => {});
   }
   const server = http.createServer(async (req, res) => {

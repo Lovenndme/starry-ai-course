@@ -739,10 +739,10 @@ async function gateway(t, options, list) {
   t.mock.method(DesktopSharing.prototype, 'queue', function (job) { sharers.add(this); return queue.call(this, job); });
   t.mock.method(CodexClient.prototype, 'close', function () { ended.add(this); return close.call(this); });
   t.mock.method(CodexClient.prototype, 'connect', async function () {
+    clients.push(this);
     // 进程启动时看到哪些扩展，这辈子就是哪些
     this.extensions = await sharingFlags(this.options.mode === 'deepseek' ? f.ds : f.gpt);
     this.epoch++;
-    clients.push(this);
   });
   t.mock.method(CodexClient.prototype, 'rpc', async function (method, params) {
     if (method === 'thread/start' || method === 'thread/resume' || method === 'thread/archive') opened.push({ method, client: this });
@@ -771,6 +771,8 @@ async function gateway(t, options, list) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const idle = () => Promise.all([...sharers].map(sharing => sharing.last));
+  await idle();
+  assert.equal(clients.length, 0, '没有人打开小蓝，就不起进程');
   const shut = () => {
     const closed = once(server, 'close');
     server.shutdown();
@@ -1025,7 +1027,7 @@ test('GPT 的那几项：网关一起来就有，没接 DeepSeek 也一样；重
   const g = await gateway(t, { deepseek: null }, listed);
   const sky = () => read(path.join(g.gpt, skill, 'SKILL.md'));
   await g.idle();
-  assert.deepEqual([await g.given(), await sky()], [[['sky'], ['print']], 'sky']);
+  assert.deepEqual([await g.given(), await sky(), g.native().length], [[['sky'], ['print']], 'sky', 1], '第一个进程就带着，不用再换');
   const chat = await g.chat(), long = g.slow('慢慢写'), requestId = id();
   await g.idle();
   const answer = chat.say('慢慢写', requestId);
