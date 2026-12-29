@@ -43,6 +43,7 @@ const marks = {
   download: <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>,
   retry: <path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/>,
   stop: <rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor" stroke="none"/>,
+  quote: <path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>,
   halt: <><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></>,
 };
 

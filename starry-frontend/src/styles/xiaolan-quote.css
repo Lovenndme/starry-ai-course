@@ -1,0 +1,31 @@
+/* Picking words out of the conversation, to ask about them. */
+.xl-scroll { user-select: text; }
+/* The pointer strays while it picks. Nothing outside the conversation joins in. */
+.xl-chat[data-picking] { user-select: none; }
+/* Only what was said, not the buttons and labels around it. */
+.xl-scroll :is(button:not(.xl-file-link), figcaption, .xl-file, .xl-code > div, .xl-proposal > header) { user-select: none; }
+.xl-chat .xl-pick {
+  position: absolute; z-index: 2; top: 0; left: 0; height: 32px; padding: 0 12px 0 8px; font-size: 13px; white-space: nowrap;
+  background: var(--xl-popover); border: 1px solid var(--xl-line); box-shadow: var(--xl-shadow); animation: xl-menu-in .12s ease-out;
+}
+.xl-chat .xl-pick:hover { background: linear-gradient(var(--xl-hover) 0 0) var(--xl-popover); }
+.xl-chat .xl-pick:active { background: linear-gradient(var(--xl-active) 0 0) var(--xl-popover); }
+.xl-pick > svg { color: var(--xl-dim); }
+@media (pointer: coarse) { .xl-chat .xl-pick { height: 40px; padding: 0 16px 0 12px; font-size: 14px; } }
+
+/* Words from elsewhere: a thin line in front, and quieter. */
+.xl-quote { position: relative; min-width: 0; padding-left: 12px; border-left: 2px solid var(--xl-stroke); color: var(--xl-dim); font-size: 13px; line-height: 20px; }
+.xl-quote > blockquote { margin: 0; overflow-wrap: anywhere; }
+.xl-quote:not(.is-open) > blockquote { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* The box grows upwards. For a moment it is too small, and without `unsafe` the line being written would drop. */
+.xl-form { align-content: unsafe end; }
+.xl-quoting { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 8px 8px; animation: xl-up .2s var(--xl-ease); }
+.xl-quoting > .xl-quote { flex: 1; }
+.xl-quoting > .xl-quote > blockquote { -webkit-line-clamp: 2; }
+.xl-quoting small { display: block; color: var(--xl-quiet); font-size: 12px; }
+.xl-chat .xl-quoting .xl-tool { width: 24px; height: 24px; margin-block: -2px; border-radius: var(--xl-r1); }
+/* In a bubble the line lies on grey. */
+.xl-plain > .xl-quote { border-color: var(--xl-thumb); }
+.xl-plain > .xl-quote + p { margin: 8px 0 0; }
+.xl-quote > button { position: absolute; right: 0; bottom: 0; padding-left: 16px; font-size: 13px; line-height: 20px; background: linear-gradient(90deg, transparent, var(--xl-soft) 12px); border-radius: 0; }
+.xl-quote.is-open > button { position: static; padding: 0; background: none; }

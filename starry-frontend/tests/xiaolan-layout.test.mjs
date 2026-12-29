@@ -122,7 +122,7 @@ test('点下去当场有反应，不等网关', () => {
     '打开和切换对话要先用 standIn 换上标题和内容，再去问网关。不然点完没反应，过一会儿整页跳一下');
   const send = part('function send(', 'function resumeQueue(');
   assert.ok(send.includes('setChat(c => addSent('), '发出去的话要马上出现在对话里');
-  assert.match(read('pages/XiaolanHomeChat.tsx'), /sent: \{ id, draft: text, uploads, plan \}/, '网关没确认之前要留底，没送到才能退回输入框');
+  assert.match(read('pages/XiaolanHomeChat.tsx'), /sent: \{ id, draft: text, uploads, plan, quote \}/, '网关没确认之前要留底，没送到才能退回输入框');
 });
 
 test('一眨眼就过去的等待和失焦，不闪', () => {

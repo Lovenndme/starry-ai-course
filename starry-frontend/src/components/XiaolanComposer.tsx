@@ -3,11 +3,13 @@ import { Icon } from '../assets/icons';
 import type { useXiaolan } from '../lib/useXiaolan';
 import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
-import type { Draft } from '../lib/xiaolanPending';
+import { blank, join, type Draft } from '../lib/xiaolanPending';
+import { longest, roomFor, splitQuote } from '../lib/xiaolanQuote';
 import { ChatIcon } from './XiaolanReply';
 import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './XiaolanControls';
 import { PendingImages } from './XiaolanImagePreview';
 import { XiaolanMenu } from './XiaolanMenu';
+import { Quoting } from './XiaolanQuote';
 import { XiaolanStar } from './XiaolanStar';
 import { Morph } from './XiaolanTransitions';
 
@@ -71,7 +73,7 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
       {!api.busy && <button type="button" className="xl-action" disabled={pending} onClick={api.resumeQueue}>继续队列</button>}
     </div>
     {entries.map((item, index) => <div key={item.id}>
-      <span data-xl-tip={item.text}>{item.text}</span>
+      <span data-xl-tip={splitQuote(item.text).draft}>{splitQuote(item.text).draft}</span>
       <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移回输入框" aria-label={'编辑第 ' + (index + 1) + ' 条排队消息'}
         onClick={() => change(item.id, item.text)}><ChatIcon name="edit"/></button>
       <button type="button" className="xl-tool" disabled={pending} data-xl-tip="移除" aria-label={'移除第 ' + (index + 1) + ' 条排队消息'}
@@ -82,7 +84,8 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
 
 export function XiaolanComposer({ api, value, update, field, add, reading, submit, newChat, search, inspect, focus, open }: ComposerProps) {
   const { chat, busy, connecting, lost, error, stopping, steering, approval, models, select, setError } = api;
-  const { draft, uploads, plan } = value;
+  const { draft, uploads, plan, quote } = value;
+  const room = roomFor(quote);
   const [menu, setMenu] = useState<Selector | 'add'>();
   const [dismissed, setDismissed] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -200,7 +203,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     setMenu(undefined);
     const pos = field.current?.selectionStart ?? draft.length;
     const trigger = pos && /[\w.@＠%+-]/.test(draft[pos - 1]) ? ' @' : '@';
-    if (draft.length + trigger.length > 8000) { setError('消息请控制在 8000 字内。'); return; }
+    if (draft.length + trigger.length > room) { setError('消息请控制在 8000 字内。'); return; }
     const next = pos + trigger.length;
     update({ draft: draft.slice(0, pos) + trigger + draft.slice(pos) });
     setDismissed(false);
@@ -231,29 +234,29 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     else setMenu(id);
   }
   function combined(text: string) {
-    const result = draft ? draft + '\n' + text : text;
-    if (result.length <= 8000) return result;
+    const { draft: words, quote: about } = join(value, { ...blank, ...splitQuote(text) });
+    if (words.length <= roomFor(about)) return { draft: words, quote: about };
     setError('合并后的消息超过 8000 字，请先精简输入框的内容。');
   }
   function restore(text: string) {
     const result = combined(text);
-    if (result === undefined) return;
-    update({ draft: result });
+    if (!result) return;
+    update(result);
     focus();
   }
   async function changeQueue(id: string, text?: string) {
     if (blocked || steering || stopping) return;
     const result = text === undefined ? undefined : combined(text);
-    if (text !== undefined && result === undefined) return;
+    if (text !== undefined && !result) return;
     const source = field.current;
     setEditingQueue(true);
     // The server may remove the item just before a thread switch detaches
     // its response. Save the text to this thread's draft before dispatch.
-    if (result !== undefined) update({ draft: result });
+    if (result) update(result);
     try {
       const removed = await api.unqueue(id);
-      if (source && field.current === source && result !== undefined) {
-        if (!removed && source.value === result) update({ draft });
+      if (source && field.current === source && result) {
+        if (!removed && source.value === result.draft) update({ draft, quote });
         focus();
       }
     } finally { setEditingQueue(false); }
@@ -269,7 +272,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
       <button type="button" className="xl-action" onClick={() => void api.organize(sessionId!, { archived: false })}>
         <ChatIcon name="restore"/>恢复对话</button></div> : <>
       <Queue api={api} pending={blocked || steering || stopping || !!asked} change={changeQueue}/>
-      <Morph on={asked?.approvalId}>
+      <Morph on={asked?.approvalId || quote}>
       {asked && <ApprovalBar key={asked.approvalId} item={asked} decide={api.decideApproval} stop={api.stop} stopping={stopping}/>}
       <form className="xl-form" hidden={!!asked} onSubmit={e => {
         e.preventDefault();
@@ -289,11 +292,12 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
         {plan && <button type="button" className="xl-plan-chip" disabled={busy} onClick={() => { update({ plan: false }); focus(); }} data-xl-tip="退出计划模式">
           <ChatIcon name="plan"/>计划模式<Icon name="close"/>
         </button>}
-        <textarea ref={field} rows={1} value={draft} maxLength={8000} aria-label="输入消息"
+        {quote && <Quoting key={quote} quote={quote} drop={() => { update({ quote: undefined }); focus(); }}/>}
+        <textarea ref={field} rows={1} value={draft} maxLength={room} aria-label="输入消息"
           aria-controls={count ? listId : undefined} aria-activedescendant={count ? listId + chosen : undefined}
           aria-autocomplete="list"
           placeholder={uploads.length ? '想让小蓝怎样处理附件？' : canSteer ? '补充要求，或按 Tab 排到下一轮' : busy ? '可以先写下一条消息…' :
-            plan ? '描述一下想要实现的目标…' : empty ? '给小蓝布置任务，或输入 / 查看命令' :
+            quote ? '关于这一段，想说什么？' : plan ? '描述一下想要实现的目标…' : empty ? '给小蓝布置任务，或输入 / 查看命令' :
               available.length ? '补充要求，输入 @ 引用对话文件' : '补充要求或提出新问题'}
           readOnly={editingQueue}
           onCompositionStart={() => setComposing(true)}
@@ -362,7 +366,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           <PermissionMenu {...menuProps} value={chat?.permission || 'full'}
             onSelect={permission => { void select(sessionId, false, permission); focus(); }}/>
           <div className="xl-fill"/>
-          {draft.length >= 7500 && <span className="xl-limit">{draft.length}/8000</span>}
+          {draft.length >= room - 500 && <span className="xl-limit">{longest - room + draft.length}/{longest}</span>}
           {percent !== undefined && <span className="xl-usage" tabIndex={0} data-xl-tip={'上下文已用 ' + percent + '%'} aria-label={'上下文已用 ' + percent + '%'}>
             <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
               <circle cx="10" cy="10" r="7" fill="none" stroke="var(--xl-line)" strokeWidth="1.9"/>

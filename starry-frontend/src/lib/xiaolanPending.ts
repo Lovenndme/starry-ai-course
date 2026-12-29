@@ -5,6 +5,8 @@ import type { Chat, HistoryItem, Message, Upload } from './xiaolan';
 
 export type Draft = {
   draft: string; uploads: Upload[]; plan: boolean;
+  /** What the message is about, picked out of the conversation. */
+  quote?: string;
   /** Already shown in the chat, not confirmed by the gateway. */
   sent?: { id: string } & Omit<Draft, 'sent'>;
 };
@@ -13,13 +15,15 @@ export const blank: Draft = { draft: '', uploads: [], plan: false };
 
 export function saveDraft(drafts: Drafts, id: string, patch: Partial<Draft>) {
   const next = { ...(drafts.get(id) || blank), ...patch };
-  if (next.draft || next.uploads.length || next.plan || next.sent) drafts.set(id, next);
+  if (next.draft || next.quote || next.uploads.length || next.plan || next.sent) drafts.set(id, next);
   else drafts.delete(id);
 }
 
-const join = (...parts: Omit<Draft, 'sent'>[]) => ({
-  draft: parts.map(p => p.draft).filter(Boolean).join('\n'), uploads: parts.flatMap(p => p.uploads), plan: parts.some(p => p.plan),
-});
+export const join = (...parts: Omit<Draft, 'sent'>[]) => {
+  const quote = parts.map(p => p.quote).filter(Boolean).join('\n\n');
+  return { draft: parts.map(p => p.draft).filter(Boolean).join('\n'), uploads: parts.flatMap(p => p.uploads), plan: parts.some(p => p.plan),
+    ...(quote && { quote }) };
+};
 
 /** Call with what the gateway says the chat holds. A message that is not there goes back into the composer. */
 export function settle(drafts: Drafts, { sessionId, messages }: Pick<Chat, 'sessionId' | 'messages'>) {

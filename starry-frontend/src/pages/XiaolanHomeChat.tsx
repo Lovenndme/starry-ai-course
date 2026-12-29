@@ -8,6 +8,7 @@ import { TopicActions, TopicDialog, XiaolanSidebar } from '../components/Xiaolan
 import { XiaolanSharing } from '../components/XiaolanSharing';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
+import { picking, Said, XiaolanQuote } from '../components/XiaolanQuote';
 import { XiaolanTooltip } from '../components/XiaolanTooltip';
 import { XiaolanResize } from '../components/XiaolanResize';
 import { Glide, Linger, Renamed, Waiting } from '../components/XiaolanTransitions';
@@ -15,12 +16,14 @@ import { mediaUrl, type HistoryItem, type Media, type Message, type Upload } fro
 import { arrange, columnsIn } from '../lib/xiaolanColumns';
 import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
-import { blank, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { blank, join, saveDraft, type Draft } from '../lib/xiaolanPending';
+import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
 import type { News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
+import '../styles/xiaolan-quote.css';
 
 function reuse(file: Media): Upload {
   return { name: file.title, dataUrl: mediaUrl(file), mediaName: file.name, size: file.size,
@@ -53,7 +56,7 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
 }
 
 export { FileCover } from '../components/XiaolanCover';
-const fullText = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)].join('\n');
+const saidIn = (question: Message) => [question.text, ...(question.additions || []).map(a => a.text)];
 
 export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   onClose: () => void; /** The chat to open, otherwise the last one. */ first?: string;
@@ -204,7 +207,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
       const node = scroll.current;
       if (node && node.scrollHeight - node.scrollTop - node.clientHeight < 54) bottom.current = true;
     }
-    if (bottom.current) jump();
+    if (bottom.current && !picking(scroll.current)) jump();
   }, [tail, jump, sessionId, expanded]);
   useEffect(() => {
     const node = scroll.current;
@@ -212,14 +215,16 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     const observer = new ResizeObserver(() => {
       // From here on a new work slides in. What was there as the chat opened just stands there.
       node.dataset.open = '';
-      if (bottom.current) jump();
+      // Words being picked must not slide away under the pointer.
+      if (bottom.current && !picking(node)) jump();
       else {
+        if (bottom.current) hold(node);
         // A column that changes its width wraps the text above anew. What is being read stays where it is.
         const { el, top } = place.current || {};
         if (el?.isConnected) node.scrollTop += el.getBoundingClientRect().top - node.getBoundingClientRect().top - top!;
         lastTop.current = node.scrollTop;
         const atEnd = node.scrollHeight - node.scrollTop - node.clientHeight < 54;
-        if (atEnd && !readingStep.current) bottom.current = true;
+        bottom.current = atEnd && !readingStep.current;
         setAway(!atEnd);
       }
     });
@@ -293,12 +298,16 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
   }
   function submit(enqueue = false) {
     if (blocked || reading || !sessionId || steering || stopping) return;
-    const { draft: text, uploads, plan } = draft;
+    const { draft: text, uploads, plan, quote } = draft;
     if (!text.trim() && !uploads.length) return;
+    const over = text.trim().length - roomFor(quote);
+    if (over > 0) { setError('这条消息多了 ' + over + ' 字，请删短一点再发。'); return; }
+    const message = withQuote({ quote, draft: text.trim() });
     const accepted = () => {
       const latest = drafts.get(sessionId);
       if (latest) update({
         ...(latest.draft === text ? { draft: '' } : {}),
+        ...(latest.quote === quote ? { quote: undefined } : {}),
         ...(latest.uploads === uploads ? { uploads: [] } : {}),
       });
       if (!enqueue) jump();
@@ -306,27 +315,34 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
     };
     if (busy) {
       if (!text.trim() || uploads.length || !chat?.requestId) return;
-      if (enqueue) void api.queue(text, accepted);
-      else if (chat.canSteer && !approval) void steer(text, accepted);
+      if (enqueue) void api.queue(message, accepted);
+      else if (chat.canSteer && !approval) void steer(message, accepted);
     } else if (!enqueue && !chat?.queue?.length) {
-      const id = send(text, uploads, plan);
+      const id = send(message, uploads, plan);
       if (!id) return;
-      update({ draft: '', uploads: [], sent: { id, draft: text, uploads, plan } });
+      update({ draft: '', quote: undefined, uploads: [], sent: { id, draft: text, uploads, plan, quote } });
       jump();
       focus();
     }
   }
+  function takeQuote(quote: string) {
+    const over = draft.draft.length - roomFor(quote);
+    if (over > 0) { setError('加上这段引用多了 ' + over + ' 字，请先把输入框里的话删短一点。'); return; }
+    update({ quote });
+    // At once, or a phone keeps its keyboard down.
+    field.current?.focus({ preventScroll: true });
+  }
   function reuseQuestion(question: Message, retry: boolean, plan: boolean) {
-    const text = fullText(question);
-    if (text.length > 8000) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
+    const { draft: text, quote } = join(...saidIn(question).map(said => ({ ...blank, ...splitQuote(said) })));
+    if (text.length > roomFor(quote)) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
     const uploads = question.media.map(reuse);
     if (retry) {
       if (disabled) return;
       jump();
-      send(text, uploads, plan);
+      send(withQuote({ draft: text, quote }), uploads, plan);
     } else {
-      if (draft.draft || draft.uploads.length) { setError('请先处理输入框里的草稿。'); return; }
-      update({ draft: text, uploads, plan });
+      if (draft.draft || draft.quote || draft.uploads.length) { setError('请先处理输入框里的草稿。'); return; }
+      update({ draft: text, quote, uploads, plan });
       focus();
     }
   }
@@ -420,10 +436,10 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
                   {m.media.length > 0 && <div className={'xl-user-files' + (m.media.length > 1 ? ' is-many' : '')}>
                     {m.media.map((file, k) => <Artwork file={file} key={k} preview={() => setInspector(file)} edit={() => void add(file)}/>)}
                   </div>}
-                  {m.text && <p className="xl-plain">{m.text}</p>}
-                  {m.additions?.map(extra => <p key={extra.id} className="xl-plain xl-addition">{extra.text}</p>)}
+                  {m.text && <Said text={m.text}/>}
+                  {m.additions?.map(extra => <Said key={extra.id} text={extra.text} addition/>)}
                   <div className="xl-user-actions">
-                    {m.text && <CopyButton value={fullText(m)} label="复制消息"/>}
+                    {m.text && <CopyButton value={saidIn(m).join('\n')} label="复制消息"/>}
                     <button type="button" className="xl-action" disabled={blocked || reading} data-xl-tip="放入输入框修改" aria-label="重用消息"
                       onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit"/></button>
                   </div>
@@ -445,7 +461,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
                     <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" className="xl-question-option" disabled={blocked}
                       onClick={() => {
                         const text = [draft.draft, q.options.length && m.questions!.length > 1 ? q.title + ' ' + option : option].filter(Boolean).join('\n');
-                        if (text.length > 8000) setError('消息请控制在 8000 字内。');
+                        if (text.length > roomFor(draft.quote)) setError('消息请控制在 8000 字内。');
                         else { update({ draft: text }); focus(); }
                       }}><i aria-hidden="true">{j + 1}</i><span>{option}</span></button>)}
                   </div>)}
@@ -465,6 +481,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell }: {
                   </div>
                 </article>)}
           </div>
+          <XiaolanQuote scroll={scroll} field={field} take={takeQuote}/>
         </div>}
         {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
