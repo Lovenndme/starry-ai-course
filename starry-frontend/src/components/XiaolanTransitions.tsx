@@ -76,9 +76,11 @@ export class Renamed extends Component<{ children: string }> {
   }
   componentDidUpdate(_props: unknown, _state: unknown, from: { old: HTMLElement; width: number } | null) {
     if (!from) return;
-    const box = this.box.current!;
+    const box = this.box.current!, words = box.firstElementChild!;
+    // Words which are about to fit get no dots while the box still grows.
+    if (words.scrollWidth <= words.clientWidth) words.animate({ textOverflow: ['clip', 'clip'] }, 220);
     box.animate([{ width: from.width + 'px' }, { width: box.offsetWidth + 'px' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.2,1)' });
-    box.firstElementChild!.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 60, fill: 'backwards' });
+    words.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, delay: 60, fill: 'backwards' });
     box.append(from.old);
     from.old.animate([{ opacity: 1 }, { opacity: 0 }], 120).onfinish = () => from.old.remove();
   }
