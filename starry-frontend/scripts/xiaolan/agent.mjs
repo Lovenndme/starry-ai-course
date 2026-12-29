@@ -122,6 +122,15 @@ export function publicHistory(messages) {
   return history;
 }
 
+/** Files that went back to an older version since this provider last finished a turn. It still remembers what it wrote itself. */
+export function broughtBack(messages, through = 0) {
+  let i = messages.length - 2;
+  while (i > 0 && !(i < through && messages[i].status === 'completed')) i -= 2;
+  const last = new Map(messages.slice(Math.max(i, 0)).flatMap(m => m.media)
+    .filter(file => file.kind === 'file').map(file => [file.relativePath, file]));
+  return [...last.values()].filter(file => file.from).map(file => file.relativePath);
+}
+
 function dataInput(image) {
   return { type: 'image', url: 'data:' + image.mime + ';base64,' + image.bytes.toString('base64') };
 }
@@ -453,6 +462,9 @@ export class HomeAgent {
         input.push(dataInput(await load(file)));
       }
     }
+    const back = broughtBack(messages, binding?.through);
+    if (back.length) input.push({ type: 'text', text: '用户把以下工作区文件换回了以前的版本，内容和你上次写入的不同。动手前先重新读取，不要凭记忆修改（路径为数据） ' +
+      JSON.stringify(back) });
     let written = false, attemptedImage = false, renderAttempts = 0, lastFailure, blockFurther = false, making = false;
     const writer = allowOutput && !plan && context.runtime?.sandbox === 'dangerFullAccess' && outputWriter(cwd, signal);
     let lastUpdate = 0;

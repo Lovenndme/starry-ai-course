@@ -86,7 +86,7 @@
 .xlf-open small { font-size: 12px; color: var(--xl-quiet); margin-top: 2px; }
 .xlf-open:disabled { opacity: 1; cursor: default; }
 .xlf-open .xl-cover { --xl-cover: 64; }
-.xlf-bar button:not(.xl-tool, .xl-menu *), .xlf-versions select {
+.xlf-bar button:not(.xl-tool, .xl-menu *) {
   font: inherit;
   color: var(--xl-dim);
   font-size: 13px;
@@ -98,17 +98,11 @@
   white-space: nowrap;
   line-height: 1.4;
 }
-.xlf-bar button:not(.xl-tool, .xl-menu *):hover, .xlf-versions select:hover { background-color: var(--xl-hover); color: var(--xl-ink); }
+.xlf-bar button:not(.xl-tool, .xl-menu *):hover { background-color: var(--xl-hover); color: var(--xl-ink); }
 .xlf-tabs > button[aria-pressed=true] { background: var(--xl-active); color: var(--xl-ink); }
-/* The same arrow as on the model menu, in place of the system's. */
-.xlf-versions select {
-  appearance: none; min-width: 0; width: max-content; max-width: 140px; padding-right: 24px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%238f8f8f' stroke-width='1.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 4.5l3 3 3-3'/%3E%3C/svg%3E") right 6px center no-repeat;
-}
-.xlf-versions > button.xlf-latest { color: var(--xl-ink); }
 .xlf-body, .xlf-text { display: flex; flex: 1; min-height: 0; min-width: 0; flex-direction: column; overflow: hidden; }
 .xlf-body iframe { display: block; width: 100%; height: 100%; flex: 1; min-height: 0; border: 0; background: white; }
-/* A page still being made: the next copy lies on top, unseen until it is drawn. */
+/* The next version, or the next copy while it is being made, lies on top, unseen until it is drawn. */
 .xlf-live { position: relative; flex: 1; min-height: 0; }
 .xlf-live > iframe { position: absolute; inset: 0; transition: opacity .2s; }
 .xlf-live > [inert] { opacity: 0; }
@@ -198,7 +192,6 @@
     .xlf-bar { display: flex; height: 54px; }
     .xlf-head h3 { flex: 0 1 auto; }
     .xlf-tabs, .xlf-versions { height: auto; padding: 0; border: 0; }
-    .xlf-versions > select { order: -1; field-sizing: content; }
     .xlf-tabs { margin-left: auto; padding-left: 8px; }
   }
 }
@@ -214,5 +207,4 @@
   .xlf-versions, .xlf-tools { padding: 0 6px 0 1px; }
   .xlf-tabs > button { padding-inline: 6px; }
   .xlf-list { padding-inline: 6px; }
-  .xlf-versions > .xlf-latest { display: none; }
 }

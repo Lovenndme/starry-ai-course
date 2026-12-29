@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ChatError, approve, changeQueue, findSessions, interrupt, openSession, receiveTurn, removeSession, requestId, reviseSession, steerTurn,
+  ChatError, approve, changeQueue, findSessions, interrupt, openSession, receiveTurn, removeSession, requestId, restoreVersion, reviseSession, steerTurn,
   type Change, type Chat, type ChatEvent, type HistoryItem, type ModelChoice, type PermissionMode, type Profile, type Progress, type Turn, type Upload,
 } from './xiaolan';
 import { keepWhileAway, takeBack } from './xiaolanAway';
@@ -312,6 +312,26 @@ export function useXiaolan(first?: string) {
       return true;
     } catch (e) { if (!signal?.aborted) setError(failure(e)); return false; }
   }
+  /** Makes an older version of a work the newest again and returns it. Until that is done nothing can be sent. */
+  async function restore(name: string) {
+    if (locked.current || lost) return;
+    const signal = connection.current?.signal;
+    locked.current = true;
+    setError('');
+    try {
+      const added = await restoreVersion(chat.sessionId, name);
+      if (signal?.aborted) return;
+      setChat(c => {
+        const last = c.messages.at(-1)!;
+        return { ...c, messages: [...c.messages.slice(0, -1), { ...last,
+          media: [...last.media, ...added.filter(file => !last.media.some(f => f.name === file.name))] }] };
+      });
+      setHistory(rows => rows.map(row => row.id === chat.sessionId ? { ...row, updated: Date.now() } : row)
+        .sort((a, b) => b.updated - a.updated));
+      return added.at(-1);
+    } catch (e) { if (!signal?.aborted) setError(failure(e)); }
+    finally { if (!signal?.aborted) locked.current = false; }
+  }
   async function stop() {
     if (!chat?.requestId || stopping) return;
     const signal = connection.current?.signal;
@@ -358,5 +378,5 @@ export function useXiaolan(first?: string) {
   }
 
   return { chat, visit, history, video, sharing, models, error, setError, busy, connecting, stopping, steering, lost, approval,
-    decideApproval, select, send, stop, steer, remove, queue, unqueue, resumeQueue, organize, search: findSessions };
+    decideApproval, select, send, stop, steer, remove, queue, unqueue, resumeQueue, organize, restore, search: findSessions };
 }

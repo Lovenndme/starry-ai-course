@@ -25,6 +25,7 @@ import { openState, type News } from '../lib/xiaolanTopics';
 import '../styles/xiaolan.css';
 import '../styles/xiaolan-files.css';
 import '../styles/xiaolan-quote.css';
+import '../styles/xiaolan-versions.css';
 
 function reuse(file: Media): Upload {
   return { name: file.title, dataUrl: mediaUrl(file), mediaName: file.name, size: file.size,
@@ -37,7 +38,10 @@ function Artwork({ file, version, preview, edit }: { file: Media; version?: stri
   const src = mediaUrl(file);
   const video = file.kind === 'video';
   const upload = file.kind === 'upload';
-  if (file.kind === 'file' || file.kind === 'attachment') return <FileResult file={file} version={version} preview={preview}/>;
+  if (file.kind === 'file' || file.kind === 'attachment') {
+    const card = <FileResult file={file} version={version} preview={preview}/>;
+    return file.at ? <div className="xl-restored"><div>{card}</div></div> : card;
+  }
   return <figure className={'xl-art' + (upload ? ' is-upload' : '')}
     style={video ? { '--xl-ratio': file.width / file.height } as CSSProperties : undefined}>
     {failed
@@ -243,6 +247,15 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   function openSidebar() { if (narrow) setInspector(undefined); setSidebar(true); }
   function closeSidebar() { setSidebar(false); focus(); }
   function dismissPreview() { setInspector(undefined); focus(); }
+  /** After that the student says what to change. Where the panel covers the chat, it makes room for that. */
+  async function restore(file: Media) {
+    const item = await api.restore(file.name);
+    if (!item) return;
+    jump();
+    if (narrow) { dismissPreview(); return; }
+    focus();
+    return item;
+  }
   function search() { openSidebar(); setSearchTick(v => v + 1); }
   function openExtensions() { setDrawer(false); setExtensions(true); }
   function closeExtensions() {
@@ -476,7 +489,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                         jump();
                         send('请从中断处继续，先读取工作区已有草稿，按原要求完成。请用 Markdown 链接交付已完成的文件。', [], false, m.id);
                       }}><ChatIcon name="retry"/>继续完成</button>}
-                    {(m.status === 'failed' || m.status === 'interrupted') && !m.media.length && !(m === tail && m.draftFrom) &&
+                    {(m.status === 'failed' || m.status === 'interrupted') && m.media.every(f => f.at) && !(m === tail && m.draftFrom) &&
                       <button type="button" className="xl-action" disabled={disabled}
                         onClick={() => reuseQuestion(messages[i - 1], true, !!m.runtime?.plan)}>
                         <ChatIcon name="retry"/>重新发送
@@ -499,7 +512,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
       </section>}
     </Glide>
     <Linger>{work && <XiaolanInspector key={visit} messages={messages} selection={work} select={setInspector}
-      close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}/>}</Linger>
+      close={narrow ? dismissPreview : undefined} reuse={file => { if (narrow) dismissPreview(); void add(file); }}
+      restore={blocked || busy ? undefined : restore}/>}</Linger>
     {/* The window's own buttons. They stay in its corner, above whichever column reaches it. */}
     <div className="xl-corner" inert={covered}>
       {!extensions && <button type="button" className="xl-tool" aria-label={workButton} data-xl-tip={workButton}

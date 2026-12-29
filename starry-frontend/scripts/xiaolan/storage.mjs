@@ -240,6 +240,19 @@ export class Chats {
       chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
   }
 
+  /** A put() together with a step outside the database, or neither. Being synchronous, nothing else gets in between. */
+  putAlong(chat, step) {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      this.put(chat);
+      step();
+      this.db.exec('COMMIT');
+    } catch (error) {
+      this.db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   /** Not a put(): reading a chat must not move it to the top of the history. */
   read(chat) {
     this.db.prepare("UPDATE chats SET unread='' WHERE owner=? AND id=? AND unread<>''").run(chat.owner, chat.id);

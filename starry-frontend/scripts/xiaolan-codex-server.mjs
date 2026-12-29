@@ -20,11 +20,12 @@ import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
 import { MAX_FILES, prepareAttachments } from './xiaolan/attachments.mjs';
 import { decide, waitForDecision } from './xiaolan/approvals.mjs';
+import { restoreVersion } from './xiaolan/versions.mjs';
 import { DesktopSharing, sharingFlags } from './xiaolan/sharing.mjs';
 
 const localOrigins = ['127.0.0.1', 'localhost'].flatMap(host =>
   [5173, 4173].map(port => 'http://' + host + ':' + port));
-const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'organize', 'queue']);
+const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'organize', 'queue', 'restore']);
 const prefix = '/api/xiaolan/';
 const sha = value => createHash('sha256').update(value).digest();
 const cookieName = 'starry_home_v1';
@@ -592,6 +593,16 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         }
         updateQueue(chats, current, active, body, starts);
         return json(res, 200, current.queue);
+      }
+      if (route === 'restore') {
+        if (active || preparing.has(chat.id)) throw new Problem(409, '小蓝正忙着，等它做完再试一次。');
+        if (chat.archived) throw new Problem(409, '请先恢复这段对话。');
+        if (config.sharedWorkspace && (pending.size || preparing.size)) {
+          throw new Problem(429, '另一个对话正在使用这个文件夹，请等它完成后再试。');
+        }
+        preparing.add(chat.id);
+        try { return json(res, 200, await restoreVersion(chats, chat, workspaceFor(config, chat.id), body.name, config.sharedWorkspace)); }
+        finally { preparing.delete(chat.id); }
       }
       if (route === 'remove') {
         if (preparing.has(chat.id) || active || chat.running) throw new Problem(409, '请先停止生成。');

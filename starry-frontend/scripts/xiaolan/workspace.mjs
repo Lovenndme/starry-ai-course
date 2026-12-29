@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { lstat, mkdir, open, opendir, readdir, realpath, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { renameSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 
 // Chat file transfers are narrower than Codex's filesystem permissions. Never
@@ -224,6 +225,22 @@ async function readListed(file, info) {
     const { bytesRead } = await handle.read(data, 0, st.size, 0);
     if (bytesRead === st.size) return data;
   } finally { await handle.close(); }
+}
+
+// An older version goes back to the place it was delivered from. It is written out beside the file first, so what
+// stands there is replaced in one step or not at all. Nothing but a plain file of the gateway's own two folders is.
+export async function stageFile(cwd, relativePath, bytes, shared = false) {
+  const folders = relativePath.split('/'), name = folders.pop();
+  if (!validName(name) || ((shared || folders.length) && folders.join('/') !== 'outputs')) throw Error('workspace');
+  const dir = await ensureFolder(cwd, ...folders);
+  const target = path.join(dir, name), staged = path.join(dir, '.' + randomBytes(10).toString('hex'));
+  const info = await lstat(target).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  // Where case does not matter, the file may be spelled differently by now.
+  const current = info?.isFile() && await readListed(await realpath(target), info);
+  if (info && !current) throw Error('workspace');
+  const clear = () => rm(staged, { force: true });
+  await writeFile(staged, bytes, { flag: 'wx', mode: 0o600 }).catch(async error => { await clear(); throw error; });
+  return { current, place: () => renameSync(staged, target), clear };
 }
 
 export async function trackWorkspace(root, shared = false) {

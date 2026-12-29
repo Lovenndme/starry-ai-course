@@ -4,6 +4,9 @@ export interface Media {
   draft?: boolean;
   /** Still being made. Only the gateway's memory has it, and `url` is empty until there is something to see. */
   live?: boolean;
+  /** Made the newest again: the name of the older version it is a copy of, and when. */
+  from?: string;
+  at?: number;
   relativePath?: string;
   name: string;
   url: string;
@@ -183,6 +186,9 @@ export const readNews = async (seen: string, signal: AbortSignal): Promise<{ see
   (await post('news', { seen }, AbortSignal.any([signal, AbortSignal.timeout(40000)]))).json();
 export const changeQueue = async (sessionId: string, id: string, requestId?: string, text?: string): Promise<Queued[]> =>
   (await post('queue', { sessionId, id, requestId, text })).json();
+/** Makes an older version the newest again. Answers with what that added to the last reply, that version last. */
+export const restoreVersion = async (sessionId: string, name: string): Promise<Media[]> =>
+  (await post('restore', { sessionId, name })).json();
 export const interrupt = async (turn: Turn) => { await post('interrupt', { sessionId: turn.sessionId, requestId: turn.requestId }); };
 export const steerTurn = async (turn: Turn, text: string) => { await post('steer', { ...turn, text, id: requestId() }); };
 export const approve = async (sessionId: string, approvalId: string, decision: 'accept' | 'decline', answers?: string[]) =>

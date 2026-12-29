@@ -98,10 +98,14 @@ export function useSwap(src: string | undefined, settle: number) {
   const [on, setOn] = useState<string[]>([]);
   const timer = useRef(0);
   const later = (run: () => void, ms: number) => { clearTimeout(timer.current); timer.current = window.setTimeout(run, ms); };
-  useEffect(() => () => clearTimeout(timer.current), [src]);
+  useEffect(() => {
+    // Back to the one below before the fade was over. That has loaded already, so only the one above has to go.
+    if (on.length > 1 && on.includes(src!)) later(() => setOn([src!]), 240);
+    return () => clearTimeout(timer.current);
+  }, [src]);
   return {
     layers: [...new Set(src ? [...on, src] : on)],
-    shown: on.at(-1),
+    shown: src && on.includes(src) ? src : on.at(-1),
     loaded(layer: string) {
       if (layer !== src || on.includes(layer)) return;
       if (!on.length) setOn([layer]);
