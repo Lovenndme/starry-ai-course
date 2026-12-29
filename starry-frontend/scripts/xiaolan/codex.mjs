@@ -133,8 +133,10 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     }
     args.push('--forced-login-method', 'chatgpt');
     flags.push('model_provider="openai"');
+    // Extras must never keep GPT from starting. A plan closes them.
+    if (sharingFlags) flags.push(...await sharingFlags(env.CODEX_HOME, plan).catch(() => []));
   }
-  // Only the DeepSeek profile has the shared copies.
+  // The DeepSeek profile has shared copies of its own.
   if (plan) {
     for (const [key, value] of Object.entries(planningConfig)) flags.push(key + '=' + JSON.stringify(value));
   } else if (sharingFlags && mode === 'deepseek') flags.push(...await sharingFlags(env.CODEX_HOME));
