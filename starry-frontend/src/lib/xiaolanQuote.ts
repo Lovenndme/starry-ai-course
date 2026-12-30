@@ -19,6 +19,26 @@ export function splitQuote(message: string): Words {
   return quote.trim() ? { quote, draft: message.slice(lead.length).replace(/^\n/, '') } : { draft: message };
 }
 
+// A browser selection contains both the MathML and the visual fraction, often
+// with the denominator first. Copy or quote each formula once, as its TeX.
+export function selectedMath(selection: Selection | null) {
+  if (!selection?.rangeCount || selection.isCollapsed) return;
+  const range = selection.getRangeAt(0).cloneRange();
+  const element = (node: Node) => node instanceof Element ? node : node.parentElement;
+  const reply = element(range.commonAncestorContainer)?.closest('.xl-markdown');
+  if (!reply?.querySelector('[data-tex]')) return;
+  const first = element(range.startContainer)?.closest('[data-tex]');
+  const last = element(range.endContainer)?.closest('[data-tex]');
+  if (first) range.setStartBefore(first);
+  if (last) range.setEndAfter(last);
+  const copy = range.cloneContents();
+  const formulas = copy.querySelectorAll<HTMLElement>('[data-tex]');
+  if (!formulas.length) return;
+  for (const line of copy.querySelectorAll('p, h3, li, tr, br, .xl-math-block')) line.after('\n');
+  for (const formula of formulas) formula.replaceWith(formula.dataset.tex!);
+  return copy.textContent.trimEnd();
+}
+
 /** What was picked out, without the empty lines around it. Dots stand for what no longer fits. */
 export function clipQuote(text: string) {
   const whole = text.replace(/\r\n?/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^\s*\n|\s+$/g, '');

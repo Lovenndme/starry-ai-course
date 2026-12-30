@@ -416,6 +416,11 @@
 .xl-fork-point button svg { width: 12px; height: 12px; }
 .xl-chat .xl-fork[aria-busy=true] { opacity: 1; }
 .xl-markdown { overflow-wrap: anywhere; }
+.xl-math, .xl-math-block { max-width: 100%; overflow-x: auto; overflow-wrap: normal; user-select: all; }
+.xl-markdown .katex-mathml { user-select: none; }
+.xl-math { display: inline-block; vertical-align: middle; }
+.xl-math-block { display: block; margin: 12px 0; padding: 4px 0; }
+.xl-math-block .katex-display { width: max-content; min-width: 100%; margin: 0; }
 .xl-markdown :where(p,ul,ol,blockquote,.xl-table,.xl-code,hr) { margin: 12px 0; }
 .xl-markdown h3 { font-size: 15px; line-height: 24px; font-weight: 700; margin: 20px 0 4px; }
 .xl-markdown h3:where([data-level="1"]) { font-size: 20px; line-height: 28px; margin: 24px 0 8px; }

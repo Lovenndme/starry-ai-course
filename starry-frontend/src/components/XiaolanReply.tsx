@@ -1,10 +1,13 @@
 import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { toast } from 'sonner';
-import { marked, type Token, type Tokens } from 'marked';
+import type { Token, Tokens } from 'marked';
 import { Icon } from '../assets/icons';
 import { mediaUrl, type Media } from '../lib/xiaolan';
 import { canInspect } from '../lib/xiaolanFiles';
+import { replyTokens } from '../lib/xiaolanMarkdown';
+import { selectedMath } from '../lib/xiaolanQuote';
 import { XiaolanTask } from './XiaolanChecklist';
+import { XiaolanFormula } from './XiaolanFormula';
 
 const marks = {
   panel: <><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></>,
@@ -150,6 +153,8 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
         return t.raw;
       }
       case 'br': return <br key={i}/>;
+      case 'escape': return t.text === '$' ? '$' : t.raw;
+      case 'math': return <XiaolanFormula key={i} text={t.text} raw={t.raw} display={t.display}/>;
       case 'hr': return <hr key={i}/>;
       case 'heading': return <h3 key={i} data-level={t.depth}>{parts(t.tokens)}</h3>;
       case 'paragraph': return <p key={i}>{parts(t.tokens)}</p>;
@@ -199,6 +204,11 @@ function nodes(tokens: Token[], files: Media[], open: (file: Media) => void, dep
 
 export const XiaolanReply = memo(function XiaolanReply({ text, files, open }: { text: string; files: Media[]; open: (file: Media) => void }) {
   try {
-    return <div className="xl-markdown">{nodes(marked.lexer(text, { gfm: true, breaks: true }), files, open)}</div>;
+    return <div className="xl-markdown" onCopy={event => {
+      const selected = selectedMath(getSelection());
+      if (!selected) return;
+      event.clipboardData.setData('text/plain', selected);
+      event.preventDefault();
+    }}>{nodes(replyTokens(text), files, open)}</div>;
   } catch { return <p className="xl-plain">{text}</p>; }
 });

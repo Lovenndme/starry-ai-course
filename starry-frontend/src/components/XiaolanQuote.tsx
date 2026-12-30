@@ -1,6 +1,6 @@
 import { Component, createRef, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { Icon } from '../assets/icons';
-import { besideQuote, clipQuote, overlap, splitQuote, wasClipped, type Box } from '../lib/xiaolanQuote';
+import { besideQuote, clipQuote, overlap, selectedMath, splitQuote, wasClipped, type Box } from '../lib/xiaolanQuote';
 import { readPoints } from '../lib/xiaolanPoint';
 import { Pointed } from './XiaolanPoint';
 import { ChatIcon } from './XiaolanReply';
@@ -129,7 +129,7 @@ export class XiaolanQuote extends Component<Props, { text?: string }> {
       // until it is told the same ends again.
       if (!s.toString()) s.setBaseAndExtent(s.anchorNode!, s.anchorOffset, s.focusNode!, s.focusOffset);
       this.x = x;
-      const text = clipQuote(s.toString());
+      const text = clipQuote(selectedMath(s) ?? s.toString());
       if (text) this.setState({ text });
     }, wait);
   }
