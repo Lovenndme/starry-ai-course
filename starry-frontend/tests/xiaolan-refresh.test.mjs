@@ -39,6 +39,18 @@ test('刷新以后，每段对话写了一半的话、附件和计划开关都�
   assert.equal(store.items.size, 0, '教室里电脑是共用的，页面回来以后存储里不留东西');
 });
 
+test('刷新保留长草稿、七个小附件和第六条排队消息', () => {
+  const store = tab();
+  const draft = typed('蓝'.repeat(12000) + '结尾🦊', { uploads: Array.from({ length: 7 }, (_, i) => file(i + '.png', 4)) });
+  const queue = Array.from({ length: 6 }, (_, i) => ({ id: String(i), text: draft.draft + i }));
+  const copy = { shown: { sessionId: 'star', messages: [], queue }, history: [] };
+  putAway(new Map([['star', draft]]), copy, store);
+  const back = takeBack(store);
+  assert.deepEqual(plain(back.drafts), [['star', draft]]);
+  assert.deepEqual(back.copy, copy);
+  assert.equal(back.dropped, false);
+});
+
 test('发出去或清空了的，刷新以后不会再冒出来', () => {
   const store = tab();
   putAway(new Map([['star', typed('旧的', { uploads: [file('a.png', 3000)] })]]), { shown: 1 }, store);

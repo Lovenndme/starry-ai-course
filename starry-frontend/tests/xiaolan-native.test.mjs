@@ -132,7 +132,7 @@ test('提问回执只允许恢复同一条已完成的公开最终正文', async
     [{ ...final, phase: null }],
     [{ ...final, text: '【进度：整理选项】\n下一步再写。' }],
     [{ ...final, questions: [{ title: '继续吗？' }] }],
-    [{ ...final, text: 'a'.repeat(100001) }],
+    [{ ...final, text: '长'.repeat(100001) + '尾' }, {}, '长'.repeat(100001) + '尾'],
     [{ ...final, delivery: 'async' }, {}, ''],
     [{ ...final, phase: 'commentary' }, {}, ''],
     [{ type: 'reasoning', text: 'private' }, {}, ''],

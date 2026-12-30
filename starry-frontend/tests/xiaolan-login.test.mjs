@@ -5,7 +5,7 @@ import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { HomeAgent, userError } from '../scripts/xiaolan/agent.mjs';
-import { CodexClient } from '../scripts/xiaolan/codex.mjs';
+import { CodexClient, launchOptions } from '../scripts/xiaolan/codex.mjs';
 import { LocalLogin, loginRevision } from '../scripts/xiaolan/local-login.mjs';
 import { createXiaolanServer } from '../scripts/xiaolan-codex-server.mjs';
 import { id } from '../scripts/xiaolan/storage.mjs';
@@ -22,7 +22,8 @@ async function fixture(t) {
     origins: [], deepseek: { model: 'deepseek-test', efforts: ['max'], key: 'test' } };
   const agent = new HomeAgent(config);
   agent.login = new LocalLogin(() => loginRevision(file));
-  const clients = [], turns = [], starts = [], modelLists = [];
+  const clients = [], turns = [], starts = [], modelLists = [], checks = [];
+  const account = { online: true };
   const started = Promise.withResolvers(), resume = Promise.withResolvers();
   t.after(async () => {
     resume.resolve();
@@ -34,21 +35,30 @@ async function fixture(t) {
     clients.push(this);
   });
   t.mock.method(CodexClient.prototype, 'rpc', async function (method, params) {
+    if (method === 'account/read') {
+      checks.push(this);
+      if (!account.online) throw Error('workspace routing discovery failed at private-id');
+      return { account: { type: 'chatgpt' } };
+    }
     if (method === 'model/list') {
       modelLists.push(this);
       return { data: [{ model, supportedReasoningEfforts: [{ reasoningEffort: 'max' }] }] };
     }
     if (method === 'thread/start' || method === 'thread/resume') {
       starts.push({ method, client: this });
-      return { thread: { id: params.threadId || id(), ephemeral: false }, model, reasoningEffort: 'max',
+      return { thread: { id: params.threadId || id(), ephemeral: false }, model: params.model, reasoningEffort: 'max',
         sandbox: { type: 'dangerFullAccess' }, approvalPolicy: 'never', approvalsReviewer: 'user' };
     }
-    if (method === 'thread/turns/list' || method === 'thread/list') return { data: [] };
+    if (method === 'thread/turns/list') return { data: turns.filter(turn => turn.thread === params.threadId).reverse() };
+    if (method === 'thread/list') return { data: [] };
     if (method === 'thread/inject_items') return {};
     assert.equal(method, 'turn/start');
     const text = params.input.at(-1).text;
-    turns.push({ text, client: this });
     const turn = { id: id(), status: 'completed' };
+    turns.push({ text, client: this, thread: params.threadId, id: turn.id, items: [
+      { type: 'userMessage', clientId: params.clientUserMessageId, content: [{ type: 'text', text }] },
+      { type: 'agentMessage', phase: 'final_answer', text: '收到' },
+    ] });
     const send = (method, data) => this.receive({ method, params: { threadId: params.threadId, ...data } });
     send('turn/started', { turn });
     if (text === 'hold') { started.resolve(); await resume.promise; }
@@ -65,8 +75,71 @@ async function fixture(t) {
     await writeFile(file + '.new', 'same length');
     await rename(file + '.new', file);
   }
-  return { config, agent, file, change, send, clients, starts, turns, modelLists, started: started.promise, resume: resume.resolve };
+  return { config, agent, file, change, send, clients, starts, turns, modelLists, checks, account,
+    started: started.promise, resume: resume.resolve };
 }
+
+test('普通终端启动读取本机 CA，证书或登录更换只更新 GPT，缺失时不降级且恢复后能重连', async t => {
+  const f = await fixture(t);
+  const { dir } = f.config;
+  const file = path.join(dir, 'desktop CA.pem'), settings = path.join(dir, 'gpt-ca.json');
+  const old = process.env;
+  process.env = { ...old, SSL_CERT_FILE: 'python-bundle.pem' };
+  delete process.env.CODEX_CA_CERTIFICATE;
+  t.after(() => { process.env = old; });
+  await writeFile(settings, JSON.stringify({ path: file }));
+  await writeFile(file, 'first marker');
+  const agent = new HomeAgent({ ...f.config, sourceCodexHome: dir, syncAuth: false });
+  t.after(() => agent.close());
+  const gpt = agent.client, ds = agent.clientFor('full', 'deepseek');
+  const launch = await launchOptions(gpt.options);
+  assert.equal(launch.env.CODEX_CA_CERTIFICATE, file);
+  assert.equal(launch.env.SSL_CERT_FILE, undefined);
+  assert.ok(!launch.args.join(' ').includes(file));
+  assert.ok(launch.args.includes('shell_environment_policy.exclude=["CODEX_CA_CERTIFICATE"]'));
+  for (const mode of ['api', 'deepseek']) {
+    const { env } = await launchOptions({ ...ds.options, mode });
+    assert.equal(env.CODEX_CA_CERTIFICATE, undefined);
+    assert.equal(env.SSL_CERT_FILE, 'python-bundle.pem');
+  }
+  assert.equal(process.env.SSL_CERT_FILE, 'python-bundle.pem');
+  await agent.ready();
+  await f.change();
+  const next = agent.client;
+  assert.notEqual(next, gpt);
+  assert.equal(next.options.codexCa, file);
+  await writeFile(file + '.new', 'other marker');
+  await rename(file + '.new', file);
+  assert.notEqual(agent.client, next);
+  await rm(file);
+  await agent.ready('full', { localOnly: true });
+  await assert.rejects(agent.ready(), error => /证书配置/.test(userError(error)));
+  assert.equal(f.checks.length, 1);
+  await writeFile(file, 'restored');
+  await agent.ready();
+  assert.equal(f.checks.length, 2);
+  await writeFile(settings, '{"path":"relative.pem"}');
+  await assert.rejects(agent.ready(), /local_ca_invalid/);
+  process.env.CODEX_CA_CERTIFICATE = file;
+  await agent.ready();
+  assert.equal(agent.client.options.codexCa, file);
+  assert.equal(agent.clientFor('full', 'deepseek'), ds);
+});
+
+test('工作区验证并发共享，失败后下次显式发送再验证，不会重放', async t => {
+  const f = await fixture(t);
+  f.account.online = false;
+  await Promise.all([f.agent.ready(), f.agent.ready(), f.send('不应送达')].map(job =>
+    assert.rejects(job, error => /工作区.*证书/.test(userError(error)))));
+  assert.equal(f.checks.length, 1);
+  assert.equal(f.starts.length, 0);
+  await f.agent.models();
+  assert.equal(f.checks.length, 1);
+  f.account.online = true;
+  await f.send('主动重试');
+  assert.equal(f.checks.length, 2);
+  assert.deepEqual(f.turns.map(turn => turn.text), ['主动重试']);
+});
 
 test('登录文件等长替换、注销和重新登录，下一轮按需重建连接与模型缓存，原会话只恢复一次', async t => {
   const f = await fixture(t);
@@ -203,6 +276,41 @@ async function gateway(f, exercise) {
     await closed;
   }
 }
+
+test('换号后 GPT 工作区发现失败，新对话、原生历史与 DeepSeek 仍可使用，恢复后接续 GPT', async t => {
+  const f = await fixture(t);
+  const gpt = { provider: 'openai', model, effort: 'max' };
+  const ds = { provider: 'deepseek', model: f.config.deepseek.model, effort: 'max' };
+  await gateway(f, async post => {
+    assert.equal(f.checks.length, 0);
+    await post('turns', { requestId: id(), text: '第一轮' });
+    assert.equal(f.checks.length, 1);
+    await f.change();
+    f.account.online = false;
+    const mixed = await post('sessions', { profile: ds });
+    assert.deepEqual(mixed.messages.map(x => x.text), ['第一轮', '收到']);
+    assert.ok(mixed.models.some(item => item.provider === 'deepseek'));
+    assert.ok(mixed.models.some(item => item.provider === 'openai'));
+    const fresh = await post('sessions', { new: true });
+    assert.deepEqual(fresh.messages, []);
+    assert.notEqual(fresh.sessionId, mixed.sessionId);
+    const changed = await post('sessions', { sessionId: fresh.sessionId, profile: ds });
+    assert.deepEqual((await post('sessions', { new: true })).profile, changed.profile);
+    assert.equal(f.clients.some(client => client.options.mode === 'deepseek'), false);
+    assert.equal((await post('turns', { requestId: id(), text: '第二轮' })).messages.at(-1).status, 'completed');
+    assert.equal(f.checks.length, 1);
+    const restored = await post('sessions', { profile: gpt });
+    assert.deepEqual(restored.messages.map(x => x.text), ['第一轮', '收到', '第二轮', '收到']);
+    const failed = await post('turns', { requestId: id(), text: '不应送达' });
+    assert.match(failed.messages.at(-1).note, /工作区.*证书/);
+    assert.equal(f.checks.length, 2);
+    f.account.online = true;
+    await post('turns', { requestId: id(), text: '第三轮' });
+    assert.deepEqual(f.turns.map(x => x.client.options.mode), ['chatgpt', 'deepseek', 'chatgpt']);
+    assert.equal(f.turns[0].thread, f.turns[2].thread);
+    assert.equal(f.starts.at(-1).method, 'thread/resume');
+  });
+});
 
 test('网关公开授权提示，刷新、watch 和同一请求编号都不重放失败消息', async t => {
   const f = await fixture(t);

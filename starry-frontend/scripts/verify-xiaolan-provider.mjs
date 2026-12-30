@@ -123,8 +123,9 @@ const server = createServer(async (req, res) => {
     send('response.output_text.done', { ...target, content_index: 0, text });
   }
   send('response.output_item.done', { output_index: output.length, item });
+  const inputTokens = probe?.inputTokens ?? 400;
   send('response.completed', { response: { ...base, status: 'completed', output: [...output, item],
-    usage: { input_tokens: 400, output_tokens: 20, total_tokens: 420 } } });
+    usage: { input_tokens: inputTokens, output_tokens: 20, total_tokens: inputTokens + 20 } } });
   res.end();
 });
 
@@ -226,7 +227,7 @@ try {
   assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
   await verifyGateway();
   await verifyDeepseek();
-  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · GPT 与 DeepSeek 原生 update_plan、计划可读、写入被拒、实施后写入成功、同一命令连续五次同错后仍能修复并交付、DeepSeek 报错后明确进度的接续、流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · DeepSeek 1M 窗口与原生自动压缩、GPT 与 DeepSeek 原生 update_plan、执行步骤保存失败仍能完成、计划可读、写入被拒、实施后写入成功、同一命令连续五次同错后仍能修复并交付、DeepSeek 报错后明确进度的接续、流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
 } finally {
   agent.close();
   server.closeAllConnections();
@@ -277,12 +278,49 @@ async function verifyDeepseek() {
     const continued = requests.at(-1).input;
     assert.equal(continued.filter(row => row.role === 'user' && row.content?.some(c => c.text === question)).length, 1);
     assert.equal(continued.filter(row => row.type === 'function_call_output' && JSON.stringify(row.output).includes('12345')).length, 1);
+
+    // Let the actual CLI count the tool result and decide when to compact.
+    // Keep a small margin on either side of 943,718 for that result.
+    for (const [inputTokens, compact] of [[943_000, false], [944_000, true]]) {
+      const windows = new Set(), events = [], reply = [];
+      probes.push({ name: 'update_plan', args: { plan: plans[0] }, inputTokens });
+      if (compact) probes.push({ message: '保留当前计划，回复校验结果。' });
+      probes.push({ message: '校验通过。' });
+      await agent.run({
+        id: id(), cwd: workspace, signal: AbortSignal.timeout(35000),
+        profile: { provider: 'deepseek', model: deepseekModel, effort: 'max' },
+        messages: [{ id: id(), role: 'user', text: '更新计划并回复校验结果', media: [] }],
+        emit(type, value) {
+          if (type === 'usage') windows.add(value.window);
+          if (type === 'progress' && value.label === '压缩上下文') events.push([value.running, !!value.failed]);
+          if (type === 'delta') reply.push(value);
+        },
+      });
+      assert.deepEqual([...windows], [996_147]);
+      assert.deepEqual(events, compact ? [[true, false], [false, false]] : []);
+      assert.equal(reply.join(''), '校验通过。');
+      assert.equal(probes.length, 0);
+    }
   } finally { agent.close(); }
 }
 
 // Use a second, owner-bound thread. The first thread in the same native home
 // must never appear in this browser's history, even when its contents match.
 async function verifyGateway() {
+  // Use the disposable gateway database. The first update_plan write used
+  // to turn into a real turn/interrupt before the command could even run.
+  async function rejectStepWrites(run) {
+    const db = new DatabaseSync(path.join(dir, 'chats.db'));
+    try {
+      db.exec(`CREATE TRIGGER reject_steps BEFORE UPDATE ON chats
+        WHEN NEW.running=1 AND json_extract(NEW.messages, '$[#-1].steps') IS NOT NULL
+        BEGIN SELECT RAISE(ABORT, 'simulate snapshot failure'); END`);
+      return await run();
+    } finally {
+      db.exec('DROP TRIGGER IF EXISTS reject_steps');
+      db.close();
+    }
+  }
   const origin = 'http://127.0.0.1:5173';
   const options = { ...cfg, origins: [origin], sharedWorkspace: true };
   let gateway, cookie = '', backend;
@@ -371,7 +409,8 @@ async function verifyGateway() {
         'const out=(await tools.exec_command({cmd:' + JSON.stringify(probeCommand) + ',login:false})).output;text(out);' +
         (plan ? '' : update(1) + 'if(out.includes("WRITE_OK"))' + update(2)),
       });
-      const result = await post('turns', { sessionId, requestId: id(), permission: 'ask', plan, text: probe });
+      const run = () => post('turns', { sessionId, requestId: id(), permission: 'ask', plan, text: probe });
+      const result = plan ? await run() : await rejectStepWrites(run);
       assert.equal(result.permission, 'ask');
       assert.equal(result.messages.at(-1).runtime.sandbox, plan ? 'readOnly' : 'workspaceWrite');
       assert.equal(backend.live.get(sessionId).threadId, threadId);

@@ -3,7 +3,8 @@ import { copyFile, mkdir, rename, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { loginRejected } from './local-login.mjs';
+import { fileURLToPath } from 'node:url';
+import { desktopCa, loginRejected } from './local-login.mjs';
 
 const allowedEnvironment = /^(userprofile|localappdata|appdata|home|homedrive|homepath|path|pathext|systemroot|windir|comspec|temp|tmp|https?_proxy|no_proxy|all_proxy|programfiles|programdata|username|lang|lc_all|ssl_cert_file)$/i;
 const config = [
@@ -107,8 +108,9 @@ const sandboxPath = value => [
 ].join(';');
 
 // Never load the developer's environment into the web agent. No personal auth in project mode.
-export async function launchOptions({ cli, dir, mode, key, provider = 'openai', baseUrl, reasoning = 'max', workspace, plan = false,
-  permission = 'full', sourceCodexHome, codexHome, syncAuth = true, sharingFlags }) {
+export async function launchOptions(options) {
+  const { cli, dir, mode, key, model, baseUrl, reasoning = 'max', workspace, plan = false,
+    permission = 'full', sourceCodexHome, codexHome, syncAuth = true, sharingFlags, codexCa, autoCompactTokens } = options;
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => allowedEnvironment.test(k)));
   const access = permissionConfig(permission, plan);
   if (process.platform === 'win32' && access.sandbox !== 'danger-full-access') {
@@ -121,10 +123,22 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
   const flags = [...config, 'model_reasoning_effort="' + reasoning + '"',
     'sandbox_mode="' + access.sandbox + '"', 'approval_policy="' + access.approvalPolicy + '"',
     'approvals_reviewer="' + access.reviewer + '"'];
+  // Codex checks the active context before and during turns. Unless the
+  // operator supplies a limit, keep the model's own threshold and reserves.
+  if (autoCompactTokens != null) flags.push('model_auto_compact_token_limit=' + autoCompactTokens);
+  // Provider homes contain many conversations. Only the owner-scoped local
+  // reader enables memories, never the pooled processes serving real turns.
+  flags.push('features.memories=false');
   if (mode === 'api' || mode === 'deepseek') {
     if (!key) throw Error('missing_project_key');
     env.CODEX_HOME = path.join(dir, 'codex-home');
     await mkdir(env.CODEX_HOME, { recursive: true, mode: 0o700 });
+    // Codex caps a window override at the catalog maximum (272k for unknown
+    // models). Scope the versioned catalog to this provider's own process.
+    if (mode === 'deepseek' && model === 'deepseek-v4.1-flash-1214') {
+      const catalog = fileURLToPath(new URL('./deepseek-models.json', import.meta.url));
+      flags.push('model_catalog_json=' + JSON.stringify(catalog.replaceAll('\\', '/')));
+    }
     const name = mode === 'deepseek' ? 'starry_deepseek' : 'starry_openai';
     const secretName = mode === 'deepseek' ? 'STARRY_API_KEY' : 'OPENAI_API_KEY';
     env[secretName] = key;
@@ -141,8 +155,10 @@ export async function launchOptions({ cli, dir, mode, key, provider = 'openai', 
     if (syncAuth) await (syncing = syncing.catch(() => {}).then(() => syncLocalAuth(sourceCodexHome, env.CODEX_HOME)));
     // Desktop workspace discovery may need the host's CA bundle. Forward
     // only the path to the ChatGPT client, never to its shell commands.
-    const ca = process.env.CODEX_CA_CERTIFICATE;
-    if (ca && path.isAbsolute(ca) && !/[\r\n]/.test(ca)) {
+    const ca = codexCa === undefined ? desktopCa(dir) : codexCa;
+    if (ca && path.isAbsolute(ca) && !/[\r\n\0]/.test(ca)) {
+      // An inherited Python environment may carry a different trust bundle.
+      for (const key of Object.keys(env)) if (/^ssl_cert_file$/i.test(key)) delete env[key];
       env.CODEX_CA_CERTIFICATE = ca;
       flags.push('shell_environment_policy.exclude=["CODEX_CA_CERTIFICATE"]');
     }
@@ -173,7 +189,7 @@ export class CodexClient {
     this.epoch = 0;
   }
 
-  async ready() {
+  async ready({ localOnly = false } = {}) {
     if (!this.starting) {
       this.connecting = true;
       this.starting = this.connect().catch(error => {
@@ -181,11 +197,23 @@ export class CodexClient {
         throw error;
       }).finally(() => { this.connecting = false; });
     }
-    return this.starting;
+    await this.starting;
+    // Local, owner-bound history must stay readable when the account service is
+    // unreachable. Generation and health checks still require a verified login.
+    if (localOnly || this.options.mode !== 'chatgpt') return;
+    if (this.options.codexCa === null) throw Error('local_ca_invalid');
+    if (!this.accountCheck) {
+      const check = this.rpc('account/read', { refreshToken: false }).then(({ account }) => {
+        if (account?.type !== 'chatgpt') throw Error('local_login');
+      });
+      this.accountCheck = check;
+      check.catch(() => { if (this.accountCheck === check) this.accountCheck = null; });
+    }
+    return this.accountCheck;
   }
 
   async connect(launch = launchOptions(this.options)) {
-    const { cli, mode } = this.options;
+    const { cli } = this.options;
     const { args, env, cwd } = await launch;
     this.cwd = cwd;
     const child = this.child = spawn(cli, args, { cwd, env, windowsHide: true, stdio: 'pipe' });
@@ -204,16 +232,13 @@ export class CodexClient {
       capabilities: { experimentalApi: true },
     });
     this.send({ method: 'initialized', params: {} });
-    if (mode === 'chatgpt') {
-      const { account } = await this.rpc('account/read', { refreshToken: false });
-      if (account?.type !== 'chatgpt') throw Error('local_login');
-    }
     this.epoch++;
   }
 
   close() {
     const child = this.child;
     this.choices = null;
+    this.accountCheck = null;
     this.child = null;
     this.starting = null;
     if (child) {
@@ -304,6 +329,9 @@ export class CodexClient {
     }
     if (!active) return;
     const turnId = params.turnId || params.turn?.id;
+    // A previous turn can still have buffered notifications on this thread.
+    // In particular its usage or terminal event is not a compact result.
+    if (active.compact && !active.turnId && method !== 'turn/started' && (method !== 'error' || turnId)) return;
     if (turnId && (turnId === active.parentTurnId || turnId === active.rootTurnId)) return;
     if (active.turnId && turnId && active.turnId !== turnId) return;
     if (method === 'turn/started') active.started(turnId);
@@ -331,30 +359,46 @@ export class CodexClient {
     }
   }
 
+  cachedModels() {
+    return this.choices?.expires > Date.now() ? this.choices.resolved : undefined;
+  }
+
   async models() {
     if (this.options.mode !== 'chatgpt') return [];
-    await this.ready();
+    await this.ready({ localOnly: true });
     if (!this.choices || this.choices.expires < Date.now()) {
       const data = this.rpc('model/list', { limit: 100 }, 4000).then(result => modelChoices(result.data));
       this.choices = { data, expires: Date.now() + 300000 };
-      data.catch(() => { if (this.choices?.data === data) this.choices = null; });
+      data.then(models => { if (this.choices?.data === data) this.choices.resolved = models; },
+        () => { if (this.choices?.data === data) this.choices = null; });
     }
     return this.choices.data;
   }
 
   async savedThreads(ids, archived) {
     if (!ids.length) return [];
-    await this.ready();
-    // Never request a user's entire desktop history. Codex uses its index for
-    // this explicit allowlist, even when other projects have huge rollouts.
-    const allowed = new Set(ids);
-    const { data } = await this.rpc('thread/list', { includedThreadIds: ids, limit: ids.length,
-      modelProviders: [], useStateDbOnly: true, archived });
-    return data.filter(t => allowed.has(t.id) && !t.ephemeral);
+    await this.ready({ localOnly: true });
+    // Codex accepts at most 100 includedThreadIds per request. Keep the
+    // authenticated allowlist on every page, even for very large histories.
+    const batchSize = 100, threads = [];
+    for (let i = 0; i < ids.length; i += batchSize) {
+      const includedThreadIds = ids.slice(i, i + batchSize);
+      const remaining = new Set(includedThreadIds);
+      let cursor;
+      do {
+        const page = await this.rpc('thread/list', { includedThreadIds, cursor, limit: includedThreadIds.length,
+          modelProviders: [], useStateDbOnly: true, archived });
+        for (const thread of page.data) {
+          if (!thread.ephemeral && remaining.delete(thread.id)) threads.push(thread);
+        }
+        cursor = page.nextCursor;
+      } while (cursor && remaining.size);
+    }
+    return threads;
   }
 
   async *savedTurns(threadId, limit = 20) {
-    await this.ready();
+    await this.ready({ localOnly: true });
     let cursor;
     do {
       const page = await this.rpc('thread/turns/list', {
@@ -366,7 +410,7 @@ export class CodexClient {
   }
 
   async matches(threadId, searchTerm) {
-    await this.ready();
+    await this.ready({ localOnly: true });
     const page = await this.rpc('thread/searchOccurrences', { threadId, searchTerm, limit: 1 });
     return page.data.length > 0;
   }
@@ -490,16 +534,27 @@ export class CodexClient {
     if (turnId !== active.turnId) throw Error('too_late');
   }
 
-  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, rootTurnId = parentTurnId, effort = this.options.reasoning || 'max',
-    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd, fileInstructions }) {
+  // Manual compaction returns {} before an independent turn begins. Bind it
+  // before sending the RPC, and insist on both the item and the terminal turn.
+  async compact(threadId, { signal, onUsage, plan = false }) {
+    let confirmed = false;
+    await this.trackTurn(threadId, { signal, plan, compact: true, onEvent(method, params) {
+      if (method === 'thread/tokenUsage/updated') onUsage?.(params.tokenUsage);
+      if (method === 'item/completed' && params.item?.type === 'contextCompaction') {
+        const item = params.item;
+        confirmed = !item.error && !item.failure && item.success !== false && (!item.status || item.status === 'completed');
+      }
+    } }, () => this.rpc('thread/compact/start', { threadId }));
+    if (!confirmed) throw Error('compact_unconfirmed');
+  }
+
+  async trackTurn(threadId, { signal, plan, compact, tool, onEvent, onStart, onApproval, parentTurnId, rootTurnId }, start) {
     signal.throwIfAborted();
-    const plan = collaboration === 'plan';
     if (this.options.plan && !plan) throw Error('permission_mismatch');
-    const access = permissionConfig(permission, plan);
     if (this.threads.has(threadId)) throw Error('busy');
     // Notifications, including interruptions, may be delivered before the RPC result.
     const { promise, resolve, reject } = Promise.withResolvers();
-    let cancelSent = false, stopTimeout;
+    let cancelSent = false, stopTimeout, startTimeout;
     const interrupt = () => {
       if (cancelSent || !active.turnId) return;
       cancelSent = true;
@@ -508,12 +563,17 @@ export class CodexClient {
       });
     };
     const aborted = () => {
+      // The compact RPC does not supply a turn ID. Stay subscribed if Stop
+      // arrived before turn/started, so the native task can still be stopped.
+      if (compact) return active.stop(signal.reason || Error('interrupted'));
       interrupt();
       active.finish(signal.reason || Error('interrupted'));
     };
     const active = {
-      signal, plan, tool, onEvent, onApproval, parentTurnId, rootTurnId,
+      signal, plan, compact, tool, onEvent, onApproval, parentTurnId, rootTurnId,
       started: id => {
+        if (!id) return active.finish(Error(compact ? 'compact_unconfirmed' : 'turn_failed'));
+        clearTimeout(startTimeout);
         const first = !active.turnId;
         active.turnId = id;
         if (signal.aborted || active.stopping) interrupt();
@@ -532,6 +592,7 @@ export class CodexClient {
       },
       finish: error => {
         if (this.threads.get(threadId) !== active) return;
+        clearTimeout(startTimeout);
         clearTimeout(stopTimeout);
         this.threads.delete(threadId);
         signal.removeEventListener('abort', aborted);
@@ -542,6 +603,22 @@ export class CodexClient {
     };
     this.threads.set(threadId, active);
     signal.addEventListener('abort', aborted, { once: true });
+    start().then(result => {
+      if (!compact) return active.started(result?.turn?.id);
+      if (!active.turnId && this.threads.get(threadId) === active) {
+        startTimeout = setTimeout(() => active.finish(Error('compact_unconfirmed')), 25000);
+      }
+    }).catch(error => {
+      if (compact && active.turnId && error.message === 'rpc_timeout') return;
+      active.finish(error);
+    });
+    return promise;
+  }
+
+  async run(threadId, input, { signal, tool, onEvent, onStart, onApproval, clientUserMessageId, parentTurnId, rootTurnId = parentTurnId, effort = this.options.reasoning || 'max',
+    model = this.options.model, collaboration, permission = this.options.permission || 'full', cwd = this.cwd, fileInstructions, memoryHint, preferences }) {
+    const plan = collaboration === 'plan';
+    const access = permissionConfig(permission, plan);
     const sandboxPolicy = plan ? { type: 'readOnly', networkAccess: false } : access.sandbox === 'workspace-write'
       ? { type: 'workspaceWrite', writableRoots: [cwd], networkAccess: false,
           // Grant writes to the workspace without adding the user's whole
@@ -557,18 +634,19 @@ export class CodexClient {
         '首次动手或有重要发现时，第一行写【进度：动作和对象】，用自己的具体短标题替换“动作和对象”。第二行可简述已确认的发现。紧接着实际调用工具。直接回答、提问和最终答复均不加进度标题。' +
         (plan ? '' : '清单本身就是进度，不要在每个步骤间另发说明。更新步骤时直接调用 update_plan。') } }),
       ...(parentTurnId && { completion: { kind: 'application', value: '应用只收到了中间进度。沿用原有约束和已确认的结果，核对还缺什么，不重做已完成的部分。根据实际结果判断是否需要继续、复测或换方法。需要工具就直接调用，不要再单独预告。已完成就给出最终答案，无法继续就说明具体阻碍。' } }),
-    } : undefined;
-    this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
-      ...(deepseek && { additionalContext }),
-      ...(deepseek && parentTurnId && { parentTurnId, rootTurnId, turnTrigger: 'xiaolan_progress' }),
-      // Ask every provider for the model's own public progress summaries.
-      // The UI still accepts only a bounded, filtered heading.
-      summary: 'auto',
-      ...(collaboration ? { collaborationMode: { mode: collaboration, settings: {
-        model, reasoning_effort: effort, developer_instructions: null,
-      } } } : {}),
-      approvalsReviewer: access.reviewer, sandboxPolicy })
-      .then(({ turn }) => active.started(turn.id)).catch(active.finish);
-    return promise;
+    } : {};
+    if (preferences) additionalContext.preferences = { kind: 'application', value: preferences };
+    if (memoryHint && !plan && !parentTurnId) additionalContext.memory = { kind: 'application', value: memoryHint };
+    return this.trackTurn(threadId, { signal, plan, tool, onEvent, onStart, onApproval, parentTurnId, rootTurnId },
+      () => this.rpc('turn/start', { threadId, clientUserMessageId, input, effort, approvalPolicy: access.approvalPolicy,
+        ...((deepseek || preferences || memoryHint !== undefined) && { additionalContext }),
+        ...(deepseek && parentTurnId && { parentTurnId, rootTurnId, turnTrigger: 'xiaolan_progress' }),
+        // Ask every provider for the model's own public progress summaries.
+        // The UI still accepts only a bounded, filtered heading.
+        summary: 'auto',
+        ...(collaboration ? { collaborationMode: { mode: collaboration, settings: {
+          model, reasoning_effort: effort, developer_instructions: null,
+        } } } : {}),
+        approvalsReviewer: access.reviewer, sandboxPolicy }));
   }
 }

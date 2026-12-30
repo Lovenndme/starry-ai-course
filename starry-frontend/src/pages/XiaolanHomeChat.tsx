@@ -4,10 +4,12 @@ import { useDropzone } from 'react-dropzone';
 import { foxFaceUrl, Icon } from '../assets/icons';
 import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
+import { CompactNotice } from '../components/XiaolanTimeline';
 import { ExecutionButton, XiaolanExecution } from '../components/XiaolanExecution';
 import { executionView, type ExecutionChoice } from '../lib/xiaolanExecution';
 import { TopicActions, TopicDialog, XiaolanSidebar, type Page } from '../components/XiaolanSidebar';
 import { XiaolanSharing } from '../components/XiaolanSharing';
+import { XiaolanMemories } from '../components/XiaolanMemories';
 import { XiaolanWorks } from '../components/XiaolanWorks';
 import { readUpload, uploadAccept, uploadLimit, XiaolanComposer } from '../components/XiaolanComposer';
 import { XiaolanInspector } from '../components/XiaolanInspector';
@@ -22,7 +24,7 @@ import { groupFiles, versionName, withLive } from '../lib/xiaolanFiles';
 import { commandKey, shortcut } from '../lib/xiaolanKeys';
 import { arrived, blank, composerDraft, join, saveDraft, type Draft } from '../lib/xiaolanPending';
 import { plainPoints } from '../lib/xiaolanPoint';
-import { roomFor, splitQuote, withQuote } from '../lib/xiaolanQuote';
+import { splitQuote, withQuote } from '../lib/xiaolanQuote';
 import { keepFull, marked } from '../lib/xiaolanStep';
 import { drafts, useXiaolan } from '../lib/useXiaolan';
 import { openState, type News } from '../lib/xiaolanTopics';
@@ -39,7 +41,6 @@ function reuse(file: Media): Upload {
 
 /** Why these cannot join what is in the composer already. */
 function tooMuch(there: Upload[], incoming: (File | Media)[]) {
-  if (there.length + incoming.length > 6) return '一次最多添加 6 个附件。';
   if ([...there, ...incoming].reduce((sum, file) => sum + (file.size || 0), 0) > uploadLimit) return '附件总大小不能超过 8 MB。';
 }
 
@@ -388,12 +389,19 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     } catch (e) { setError((e as Error).message); }
     finally { setReading(false); }
   }
+  function compact(command = false) {
+    if (disabled || !api.compact(draft.plan)) return;
+    // A menu action can run while a user is drafting a message. Consume only
+    // the slash command, leaving any files, quote and plan setting alone.
+    if (command || draft.draft.trim().toLowerCase() === '/compact') update({ draft: '' });
+    jump();
+    focus();
+  }
   function submit(enqueue = false) {
     if (blocked || reading || !sessionId || steering || stopping) return;
     const { draft: text, uploads, plan, quote } = draft;
+    if (text.trim().toLowerCase() === '/compact') return compact(true);
     if (!text.trim() && !uploads.length) return;
-    const over = text.trim().length - roomFor(quote);
-    if (over > 0) { setError('这条消息多了 ' + over + ' 字，请删短一点再发。'); return; }
     const message = withQuote({ quote, draft: text.trim() });
     const accepted = () => {
       const latest = drafts.get(sessionId);
@@ -418,8 +426,6 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     }
   }
   function takeQuote(quote: string) {
-    const over = draft.draft.length - roomFor(quote);
-    if (over > 0) { setError('加上这段引用多了 ' + over + ' 字，请先把输入框里的话删短一点。'); return; }
     update({ quote });
     // At once, or a phone keeps its keyboard down.
     field.current?.focus({ preventScroll: true });
@@ -427,7 +433,6 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   function reuseQuestion(question: Message, retry: boolean, plan: boolean) {
     // Sent once more as it was. In the composer only the words can be read.
     const { draft: text, quote } = join(...saidIn(question).map(said => ({ ...blank, ...splitQuote(retry ? said : plainPoints(said)) })));
-    if (text.length > roomFor(quote)) { setError('补充后的消息超过 8000 字，请精简后再发。'); return; }
     const uploads = question.media.map(reuse);
     if (retry) {
       if (disabled) return;
@@ -580,12 +585,14 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                     <span>{q.title}</span>{q.options.map((option, j) => <button key={j} type="button" className="xl-question-option" disabled={blocked}
                       onClick={() => {
                         const text = [draft.draft, q.options.length && m.questions!.length > 1 ? q.title + ' ' + option : option].filter(Boolean).join('\n');
-                        if (text.length > roomFor(draft.quote)) setError('消息请控制在 8000 字内。');
-                        else { update({ draft: text }); focus(); }
+                        update({ draft: text });
+                        focus();
                       }}><i aria-hidden="true">{j + 1}</i><span>{option}</span></button>)}
                   </div>)}
                   <div className="xl-after">
                     {m.note && <span role="status">{m.note}</span>}
+                    {m.memorySaved && <button type="button" className="xl-action" onClick={() => openPage('memories')}>
+                      <ChatIcon name="memory"/>已更新记忆</button>}
                     {m.text && m.status !== 'running' && <CopyButton value={m.text}/>}
                     {m === tail && (m.status === 'failed' || m.status === 'interrupted') && (m.draftFrom || m.media.some(f => f.draft)) &&
                       <button type="button" className="xl-action" disabled={disabled || draft.plan} onClick={() => {
@@ -598,6 +605,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                         <ChatIcon name="retry"/>重新发送
                       </button>}
                   </div>
+                  {m.compaction && <CompactNotice status={m.compaction.status} note={m.compaction.note}/>}
                 </article>)}
           </div>
           <XiaolanQuote scroll={scroll} field={field} take={takeQuote}/>
@@ -605,14 +613,15 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
         {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
-        submit={submit} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
-      {page && <section className="xl-page" aria-label={page === 'works' ? '作品' : '扩展'}>
+        submit={submit} compact={compact} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
+      {page && <section className="xl-page" aria-label={{ works: '作品', extensions: '扩展', memories: '记忆' }[page]}>
         <header className="xl-top">
           {tools()}
           <button type="button" className="xl-action" data-wanted={!!approval} onClick={closePage}><Icon name="left"/>{approval ? '小蓝在等你' : '回到对话'}</button>
         </header>
         {page === 'works' ? <XiaolanWorks open={piece?.work} changes={history.map(row => row.id + row.running + row.title).join()} room={beside + '' + !!work}
           select={work => setPiece(work && { work, file: work.versions.find(file => file.name === piece?.file.name) || work.versions.at(-1)! })} start={() => changeChat()}/>
+          : page === 'memories' ? <XiaolanMemories key={sessionId} sessionId={sessionId} changed={tail?.memorySaved ? tail.id : ''}/>
           : <XiaolanSharing sessionId={sessionId}/>}
       </section>}
     </Glide>

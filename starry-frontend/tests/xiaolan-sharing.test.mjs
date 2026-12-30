@@ -745,6 +745,7 @@ async function gateway(t, options, list) {
     this.epoch++;
   });
   t.mock.method(CodexClient.prototype, 'rpc', async function (method, params) {
+    if (method === 'account/read') return { account: { type: 'chatgpt' } };
     if (method === 'thread/start' || method === 'thread/resume' || method === 'thread/archive') opened.push({ method, client: this });
     slow.get(method)?.begin();
     await slow.get(method)?.over;

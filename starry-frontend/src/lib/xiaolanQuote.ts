@@ -3,8 +3,7 @@ import type { Draft } from './xiaolanPending';
 // What a message is about travels in front of it, written as a Markdown quote. The models read it as it is,
 // and the gateway need not know.
 
-/** As many characters as the gateway takes in one message, and as many of them as may be quoted. */
-export const longest = 8000;
+/** Only clip the selection. The user's own words stay intact. */
 const most = 2000;
 
 type Words = Pick<Draft, 'draft' | 'quote'>;
@@ -19,9 +18,6 @@ export function splitQuote(message: string): Words {
   const quote = lead.replace(/\n$/, '').split('\n').map(line => line.slice(2)).join('\n');
   return quote.trim() ? { quote, draft: message.slice(lead.length).replace(/^\n/, '') } : { draft: message };
 }
-
-/** How long the words may be that go with this quote. */
-export const roomFor = (quote?: string) => longest + 1 - withQuote({ quote, draft: ' ' }).length;
 
 /** What was picked out, without the empty lines around it. Dots stand for what no longer fits. */
 export function clipQuote(text: string) {

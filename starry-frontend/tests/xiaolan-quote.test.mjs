@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { putAway, takeBack } from '../src/lib/xiaolanAway.ts';
 import { blank, moveDraft, saveDraft, settle } from '../src/lib/xiaolanPending.ts';
-import { besideQuote, clipQuote, longest, roomFor, splitQuote, wasClipped, withQuote } from '../src/lib/xiaolanQuote.ts';
+import { besideQuote, clipQuote, splitQuote, wasClipped, withQuote } from '../src/lib/xiaolanQuote.ts';
 
 const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 const quotes = {
@@ -41,11 +41,10 @@ test('引用最多 2000 字，截断了看得出来，不会切坏表情', () =>
   assert.equal(wasClipped('话没说完…'), false);
 });
 
-test('引用加正文正好能写到 8000 字', () => {
-  assert.equal(longest, 8000);
-  assert.equal(roomFor(), 8000);
+test('引用不占正文额度，超长正文发出和移回输入框都能完整保留', () => {
+  const draft = '蓝'.repeat(12000) + '结尾🦊';
   for (const quote of [...Object.values(quotes), clipQuote('一\n'.repeat(3000))])
-    assert.equal(withQuote({ quote, draft: '字'.repeat(roomFor(quote)) }).length, 8000);
+    assert.deepEqual(splitQuote(withQuote({ quote, draft })), { quote, draft });
 });
 
 const asked = { ...blank, draft: '为什么？', quote: '钟敲了十三下' };

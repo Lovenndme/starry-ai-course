@@ -113,7 +113,7 @@ function TopicEnd({ item, chat, day }: { item: HistoryItem; chat: Chat; day?: st
 }
 
 /** What can stand in the chat's place. */
-export type Page = 'works' | 'extensions';
+export type Page = 'works' | 'extensions' | 'memories';
 type SidebarProps = {
   api: Api; close: () => void; searchTick: number; changeChat: (id?: string) => void;
   edit: (edit: Edit) => void; page?: Page; openPage: (page: Page) => void; disabled: boolean; overlay: boolean;
@@ -238,6 +238,8 @@ export function XiaolanSidebar({ api, changeChat, close, edit, page, openPage, d
           </section>)}
     </div>}
     <div className="xl-side-nav xl-side-foot">
+      <button type="button" disabled={!chat.sessionId} aria-current={page === 'memories' ? 'page' : undefined} onClick={() => openPage('memories')}>
+        <ChatIcon name="memory"/>记忆</button>
       {api.sharing && <button type="button" disabled={!chat.sessionId} aria-current={page === 'extensions' ? 'page' : undefined} onClick={() => openPage('extensions')}>
         <ChatIcon name="blocks"/>扩展</button>}
       <button type="button" aria-pressed={archived && !normalized} onClick={() => { stopSearch(); setArchived(!archived); }}>

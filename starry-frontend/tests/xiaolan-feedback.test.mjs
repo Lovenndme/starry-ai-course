@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { commandOutcome, publicActivity, toolDetails } from '../scripts/xiaolan/activity.mjs';
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
-import { outputWriter, trackWorkspace } from '../scripts/xiaolan/workspace.mjs';
+import { outputTool, outputWriter, trackWorkspace } from '../scripts/xiaolan/workspace.mjs';
 import { localWindowsCli } from '../scripts/xiaolan-codex-server.mjs';
 
 test('本机 Windows 网关保留指定 CLI，优先使用绝对 PATH，缺失时才寻找桌面版', () => {
@@ -163,6 +163,32 @@ test('写入工具仅在本轮新建文件，分片重发幂等、拒绝覆盖�
   await assert.rejects(outputWriter(cwd, signal).write(doc), /EEXIST/);
   assert.equal(await readFile(target, 'utf8'), '用户改动');
   await writer.close();
+});
+
+test('直写工具按顺序和字节预算续写，第 65 段仍可去重并交付全文', async t => {
+  const cwd = await mkdtemp(path.join(tmpdir(), 'xl-long-file-'));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  const signal = new AbortController().signal;
+  const collect = await trackWorkspace(cwd);
+  const writer = outputWriter(cwd, signal);
+  t.after(() => writer.close());
+  assert.deepEqual(outputTool.inputSchema.properties.part, { type: 'integer', minimum: 1 });
+  const filename = '长网页.html';
+  const parts = ['<html>', ...Array.from({ length: 70 }, (_, i) => '第' + (i + 2) + '段'), '</html>'];
+  for (const [i, content] of parts.entries()) {
+    const args = { filename, part: i + 1, content };
+    const receipt = await writer.write(args);
+    if (args.part === 65) {
+      assert.equal(await writer.write(args), receipt);
+      await assert.rejects(writer.write({ ...args, part: 67 }), /output_sequence/);
+      await assert.rejects(writer.write({ ...args, content: '替换' }), /output_sequence/);
+    }
+  }
+  assert.equal(writer.incomplete(), false);
+  assert.equal(writer.segments, parts.length);
+  const files = [];
+  assert.equal(await collect(async bytes => files.push(bytes.toString()), signal), 0);
+  assert.deepEqual(files, [parts.join('')]);
 });
 
 test('长作品只提醒同一轮主模型，原文出现在工具之间，提示和回执不会变成模型发言', async t => {

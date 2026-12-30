@@ -411,5 +411,8 @@ test('区分 Codex 工作区余额、模型限流、连接中断，隐藏上游�
   assert.match(userError(Error('Your workspace is out of credits. Add credits to continue.')),/工作区额度不足/);
   assert.match(userError(Error('429 Too many requests')),/过于频繁/);
   assert.match(userError(Error('disconnected')),/连接中断/);
+  const invalid = message => Object.assign(Error(message), { code: -32602 });
+  assert.match(userError(invalid('Input exceeds the maximum length of 1234567 characters.')), /Codex.*1234567.*分段/);
+  assert.doesNotMatch(userError(invalid('Input exceeds the maximum length of 1234567 characters. private-id')), /1234567|private-id/);
   assert.doesNotMatch(userError(Error('out of credits. personal-id-123')),/personal-id/);
 });

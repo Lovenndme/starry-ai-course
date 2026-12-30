@@ -35,6 +35,7 @@ export interface Message {
   media: Media[];
   status?: 'running' | 'interrupted' | 'completed' | 'failed';
   note?: string;
+  memorySaved?: boolean;
   /** Live text from providers that don't classify commentary until their next action. */
   preview?: string;
   progress?: Progress[];
@@ -42,6 +43,7 @@ export interface Message {
   proposal?: string;
   draftFrom?: string;
   usage?: Usage;
+  compaction?: { requestId: string; status: 'running' | 'completed' | 'interrupted' | 'failed'; note?: string };
   questions?: Followup[];
   startedAt?: number;
   durationMs?: number;
@@ -58,6 +60,8 @@ export interface Chat {
   requestId?: string;
   activePlan?: boolean;
   canSteer?: boolean;
+  canCompact?: boolean;
+  compacting?: boolean;
   status?: string;
   liveTitle?: string;
   permission?: PermissionMode;
@@ -78,6 +82,7 @@ export interface Approval {
   detail: string;
   /** Milliseconds until Xiaolan goes on without an answer, when this was sent. */
   left?: number;
+  timeoutMs?: number;
   questions?: Array<{ label: string; options?: string[]; hints?: string[]; type?: string; required?: boolean; free?: boolean }>;
 }
 
@@ -95,6 +100,7 @@ export interface HistoryItem {
   /** Held up until the student answers or allows something. */
   waiting?: 'answer' | 'approval';
   left?: number;
+  timeoutMs?: number;
 }
 
 export interface Session extends Chat {
@@ -121,7 +127,7 @@ export type Work = { chat: string; title: string; name: string; updated: number;
 export type Upload = { name: string; dataUrl: string; mediaName?: string; document?: boolean; size?: number };
 type Attachment = { dataUrl: string; filename?: string; imageName?: string } | { mediaName: string };
 export type Turn = { sessionId: string; requestId: string; text?: string; attachments?: Attachment[]; plan?: boolean;
-  profile?: Profile; permission?: PermissionMode; resume?: boolean; continueDraft?: string };
+  profile?: Profile; permission?: PermissionMode; resume?: boolean; continueDraft?: string; after?: string };
 export type ChatEvent =
   | { type: 'snapshot' | 'done'; data: Chat }
   | { type: 'status' | 'liveTitle' | 'delta' | 'previewDelta' | 'approvalClosed' | 'proposalDelta' | 'proposal'; data: string }
@@ -177,6 +183,17 @@ export async function openSession(sessionId?: string, fresh = false, permission?
 
 export const extensionCatalog = async (sessionId: string): Promise<ExtensionCatalog> =>
   (await post('sharing', { sessionId }, AbortSignal.timeout(15000))).json();
+
+export type MemoryEntry = { id: string; text: string; source: 'openai' | 'deepseek' | 'manual'; updated: number };
+export type MemoryList = { revision: string; entries: MemoryEntry[] };
+type MemoryAction = { action: 'list' } | { action: 'add' | 'edit' | 'delete'; revision: string; entryId?: string; text?: string };
+export async function memories(sessionId: string, change: MemoryAction = { action: 'list' }): Promise<MemoryList> {
+  const response = await post('memories', { sessionId, ...change });
+  const data = await response.json().catch(() => null);
+  if (!Array.isArray(data?.entries) || typeof data.revision !== 'string') throw new ChatError('小蓝的记忆服务尚未连接。');
+  return data;
+}
+
 export const saveExtensions = async (sessionId: string, moved: ReadonlyMap<string, boolean>): Promise<ExtensionCatalog> =>
   (await post('sharing', { sessionId, moved: Object.fromEntries(moved) }, AbortSignal.timeout(60000))).json();
 
@@ -202,7 +219,7 @@ export const approve = async (sessionId: string, approvalId: string, decision: '
 export async function receiveTurn(turn: Turn, watch: boolean, signal: AbortSignal, update: (event: ChatEvent) => void) {
   // A live stream can span long tool runs and queued turns. Only the caller
   // controls its lifetime. Stopping the task is a separate interrupt request.
-  const response = await post(watch ? 'watch' : 'turns', turn, signal);
+  const response = await post(watch ? 'watch' : turn.after ? 'compact' : 'turns', turn, signal);
   if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
     throw new ChatError('小蓝没有返回对话内容。');
   }

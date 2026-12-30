@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { createServer } from 'vite';
 
 const read = file => readFileSync(new URL('../src/' + file, import.meta.url), 'utf8');
 const sheets = readdirSync(new URL('../src/styles/', import.meta.url)).filter(f => /^xiaolan.*\.css$/.test(f));
@@ -11,6 +15,32 @@ const windowFiles = ['components', 'pages'].flatMap(dir => readdirSync(new URL('
 const rules = file => [...read('styles/' + file).replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)]
   .map(([, selector, body]) => [selector.trim().replace(/\s+/g, ' '), body.replace(/\s+/g, ' ')]);
 const bodies = selector => rules('xiaolan.css').filter(([s]) => s.split(', ').includes(selector)).map(([, body]) => body);
+
+test('输入框支持长正文，队列已有六条时仍能补充和继续排队', async t => {
+  const vite = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)), configFile: false,
+    server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true }, esbuild: { jsx: 'automatic' },
+    define: { 'location.hostname': '"localhost"' }
+  });
+  t.after(() => vite.close());
+  const { XiaolanComposer } = await vite.ssrLoadModule('/src/components/XiaolanComposer.tsx');
+  const value = { draft: '蓝'.repeat(12000) + '结尾🦊', plan: false, uploads: [] };
+  const chat = { sessionId: 's', messages: [{ role: 'assistant', text: '好', media: [] }] };
+  const render = (busy, more) => renderToStaticMarkup(createElement(XiaolanComposer, {
+    api: { busy, chat: { ...chat, ...more }, models: [] }, value, field: { current: null }
+  }));
+  const queue = Array.from({ length: 6 }, (_, i) => ({ id: String(i), text: '排队' + i }));
+  const ready = render(false), busy = render(true, { requestId: 'r', canSteer: true, queue });
+  for (const html of [ready, busy]) {
+    assert.ok(html.includes(value.draft));
+    assert.doesNotMatch(html, /<textarea[^>]*maxlength|xl-limit/i);
+  }
+  assert.match(ready, /aria-label="发送"/);
+  assert.match(busy, /aria-label="编辑第 6 条排队消息"/);
+  assert.match(busy, /aria-label="加入队列"/);
+  assert.match(busy, /aria-label="补充要求"/);
+});
 
 test('按钮禁用时变淡，不会让本该藏着的按钮露出来', () => {
   for (const [selector, body] of sheets.flatMap(rules)) {
@@ -65,9 +95,9 @@ test('主应用共用一个聊天入口，切换课程不重复挂载，点开�
   assert.doesNotMatch(app + launcher, /^import (?!type )[^\n]*\/XiaolanHomeChat['"]/m);
 });
 
-test('悬浮球上的倒计时和网关等人的时间一样长', () => {
-  const minutes = file => read(file).match(/const patience = ([^;]+);/)[1];
-  assert.equal(minutes('components/XiaolanNews.tsx'), minutes('../scripts/xiaolan/approvals.mjs'), '只改一边，圈会一开始就缺一块，或者还没走完就跳过了');
+test('悬浮球只有带期限的提问才画倒计时，按本次请求总时长计算', () => {
+  assert.match(read('components/FloatingXiaolan.tsx'), /item\?\.until && item\.timeoutMs && <TimeRing/);
+  assert.match(read('components/XiaolanNews.tsx'), /useTimeLeft\(until\) \/ timeoutMs/);
 });
 
 test('自由对话窗可从两侧调整宽度，并保留可恢复和窄屏边界', () => {

@@ -128,6 +128,14 @@ export class Chats {
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
       const chat = decode(row);
       const last = chat.messages.at(-1);
+      if (last.compaction?.status === 'running') {
+        // Compaction has no assistant reply of its own. Never mark the
+        // previous, already delivered answer as interrupted.
+        last.compaction.status = 'interrupted';
+        last.compaction.note = '服务重启，未确认压缩结果。';
+        this.put(chat);
+        continue;
+      }
       chat.unread = last.status = 'interrupted';
       finishActivity(last);
       last.note = '服务重启，已保留收到的内容。';
@@ -142,8 +150,10 @@ export class Chats {
       "WHERE instr(lower(json_extract(m.value,'$.text')),lower(?))>0 OR instr(lower(json_extract(m.value,'$.proposal')),lower(?))>0 " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.media') f WHERE instr(lower(json_extract(f.value,'$.title')),lower(?))>0) " +
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
-    return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND messages<>'[]'" +
-      filter + ' ORDER BY updated DESC LIMIT 100').all(owner, ...(query ? Array(6).fill(query) : []));
+    // Messages are JSON arrays. SQLite can check their byte length without
+    // loading every transcript to compare it against the empty array.
+    return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND octet_length(messages)>octet_length('[]')" +
+      filter + ' ORDER BY updated DESC').all(owner, ...(query ? Array(6).fill(query) : []));
   }
 
   /** What the launcher speaks of while no window is open: chats at work, and works nobody has seen yet. */
@@ -181,7 +191,7 @@ export class Chats {
   }
 
   bindings(owner) {
-    return this.db.prepare("SELECT id, native, archived, permission, title, opening FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC LIMIT 100")
+    return this.db.prepare("SELECT id, native, archived, permission, title, opening FROM chats WHERE owner=? AND native<>'{}' ORDER BY updated DESC")
       .all(owner).map(row => ({ ...row, native: JSON.parse(row.native) }));
   }
 
@@ -216,7 +226,13 @@ export class Chats {
 
   /** Chats from before works gave them names. Their place in the list stays the same. */
   async nameOlder(owner, openings) {
-    for (const row of this.db.prepare("SELECT * FROM chats WHERE owner=? AND opening IS NULL AND running=0 AND messages<>'[]'").all(owner)) {
+    // Snapshot just the IDs. Load one transcript by primary key at a time,
+    // without holding a SQLite cursor across file reads and title updates.
+    const pending = this.db.prepare("SELECT id FROM chats WHERE owner=? AND opening IS NULL AND running=0 AND octet_length(messages)>octet_length('[]')").all(owner);
+    const read = this.db.prepare('SELECT * FROM chats WHERE id=? AND owner=? AND opening IS NULL AND running=0');
+    for (const { id } of pending) {
+      const row = read.get(id, owner);
+      if (!row) continue;
       const chat = decode(row);
       await this.nameAfterWork(chat, chat.messages[0].text ?? openings.get(chat.id));
     }
@@ -244,6 +260,13 @@ export class Chats {
     chat[key] = value;
   }
 
+  // Reading preferences must not deserialize a potentially very long transcript.
+  requireSession(owner, sessionId) {
+    if (!validId(sessionId) || !this.db.prepare('SELECT 1 FROM chats WHERE owner=? AND id=?').get(owner, sessionId)) {
+      throw missing();
+    }
+  }
+
   get(owner, sessionId) {
     if (!validId(sessionId)) throw missing();
     const row = this.db.prepare('SELECT * FROM chats WHERE owner=? AND id=?').get(owner, sessionId);
@@ -251,11 +274,15 @@ export class Chats {
     return decode(row);
   }
 
+  emptyDraft(owner) {
+    const existing = this.db.prepare("SELECT id FROM chats WHERE owner=? AND octet_length(messages)=octet_length('[]') LIMIT 1").get(owner);
+    return existing ? this.get(owner, existing.id) : null;
+  }
+
   create(owner) {
     // Empty drafts are cheap and hidden from the history until the first message.
-    const existing = this.db.prepare("SELECT id FROM chats WHERE owner=? AND messages='[]' LIMIT 1").get(owner);
-    if (existing) return this.get(owner, existing.id);
-    if (this.list(owner).length >= 100) throw new Problem(409, '对话已满，请先删除一段旧对话。');
+    const existing = this.emptyDraft(owner);
+    if (existing) return existing;
     const chat = { id: id(), owner, title: '新对话', messages: [], permission: 'full', queue: [], native: {} };
     this.put(chat);
     return chat;
@@ -263,7 +290,8 @@ export class Chats {
 
   put(chat) {
     chat.updated = Date.now();
-    chat.running = Number(chat.messages.at(-1)?.status === 'running');
+    const last = chat.messages.at(-1);
+    chat.running = Number(last?.status === 'running' || last?.compaction?.status === 'running');
     this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
       chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
   }

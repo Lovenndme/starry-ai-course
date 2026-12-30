@@ -1,0 +1,38 @@
+.xl-page .xl-memory-head, .xl-memories > * { max-width: 720px; }
+.xl-memory-head { align-items: center; }
+.xl-memory-head .xl-primary { flex: none; min-height: 34px; font-size: 13px; }
+.xl-memories > ul { list-style: none; padding: 0 0 32px; margin-block: 0; }
+.xl-memories li { display: flex; align-items: center; gap: 4px; padding-block: 16px; border-top: 1px solid var(--xl-line); }
+.xl-memories li > div { flex: 1; min-width: 0; padding-right: 16px; overflow-wrap: anywhere; line-height: 1.6; font-size: 15px; }
+.xl-memories small { display: block; color: var(--xl-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.xl-memories li small { margin-top: 4px; }
+.xl-memories li .xl-tool:last-child:hover:not(:disabled) { color: var(--xl-danger); }
+.xl-memory-editor {
+  flex: 1; min-width: 0; padding: 13px 14px 10px; border: 1px solid var(--xl-stroke); border-radius: var(--xl-r3);
+  background: var(--xl-bg); overflow-wrap: anywhere; scroll-margin-block: 12px;
+}
+.xl-memories > .xl-memory-editor { margin-bottom: 16px; }
+.xl-memory-editor:has(textarea:focus) { border-color: var(--xl-edge); }
+.xl-memory-editor textarea {
+  display: block; background: transparent; width: 100%; padding: 0; resize: vertical; min-height: 68px;
+  max-height: 30dvh; border: 0; outline: none; color: inherit; font: inherit; font-size: 15px; line-height: 1.6;
+}
+.xl-memory-editor p { margin-top: 6px; }
+.xl-memory-editor > div { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 10px; }
+.xl-memory-editor small { margin: 0 auto 0 0; }
+.xl-memory-editor .xl-delete, .xl-memory-editor .xl-delete:not(:disabled):hover { color: #fff; background: #b73c32; padding: 6px 12px; }
+.xl-memory-empty { padding-block: clamp(24px, 12dvh, 128px); text-align: center; }
+.xl-memory-empty > svg { width: 36px; height: 36px; color: var(--xl-brand); stroke-width: 1.75; }
+.xl-memory-empty > b { display: block; margin: 10px 0 4px; font-size: 17px; }
+@container xl-chat (max-width: 640px) {
+  .xl-page .xl-memory-head { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+  .xl-memory-head > div { display: contents; }
+  .xl-memory-head p { grid-area: 2 / 1 / auto / -1; font-size: 13px; }
+  .xl-memories li { gap: 0; }
+  .xl-memories li > div { padding-right: 8px; }
+}
+@media (pointer: coarse) {
+  .xl-memories li .xl-tool { width: 40px; height: 40px; }
+  .xl-memory-editor textarea { font-size: 17px; }
+  .xl-memory-editor button, .xl-memory-head button { min-height: 40px; }
+}

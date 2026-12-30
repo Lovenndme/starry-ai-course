@@ -12,7 +12,7 @@ import { createXiaolanServer, configuration } from '../scripts/xiaolan-codex-ser
 import { HomeAgent } from '../scripts/xiaolan/agent.mjs';
 import { CodexClient } from '../scripts/xiaolan/codex.mjs';
 import { id, Chats, normalizeUpload } from '../scripts/xiaolan/storage.mjs';
-import { patience } from '../scripts/xiaolan/approvals.mjs';
+import { approvalTimeoutMs, decide, waitForDecision } from '../scripts/xiaolan/approvals.mjs';
 import { turnProgress } from '../scripts/xiaolan/turn-progress.mjs';
 import { finishEmptyDirectory } from '../scripts/xiaolan/workspace.mjs';
 
@@ -116,8 +116,9 @@ async function fixture(t, options = {}, nativeClient) {
         emit('delta', (await Promise.all(votes)).join(','));
         return;
       }
-      if (m.text === 'questions') {
-        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: { questions: [{ id: 'q', question: '选什么颜色？',
+      if (m.text === 'questions' || m.text === 'timed-question') {
+        const vote = onApproval({ kind: 'item/tool/requestUserInput', params: {
+          autoResolutionMs: m.text === 'timed-question' ? 45000 : null, questions: [{ id: 'q', question: '选什么颜色？',
           options: [{ label: '湖蓝 (Recommended)', description: '像夏天的海' }, { label: '草绿', description: '' }] }] } });
         first.resolve();
         emit('delta', JSON.stringify(await vote));
@@ -238,12 +239,84 @@ test('只允许明确来源，拒绝普通表单和无效输入，不创建模�
   assert.equal(bad.headers.get('access-control-allow-origin'), null);
   assert.equal((await a.request('sessions', {}, { 'content-type': 'text/plain' })).status, 415);
   const { sessionId } = await a.open();
-  for (const input of [{}, { text: ' '.repeat(4) }, { text: 'x'.repeat(8001) }, { attachments: [{}] },
-    { attachments: [{ dataUrl: 'data:image/png;base64,ZmFrZQ==' }] }, { attachments: Array(7).fill({ dataUrl }) }]) {
+  for (const input of [{}, { text: ' '.repeat(4) }, { text: {} }, { attachments: [{}] },
+    { attachments: [{ dataUrl: 'data:image/png;base64,ZmFrZQ==' }] }, { attachments: { dataUrl } }]) {
     assert.equal((await a.request('turns', { sessionId, requestId: id(), ...input })).status, 400);
   }
   assert.equal(app.calls(), 0);
   assert.equal((await a.open({sessionId})).messages.length, 0);
+});
+
+test('同一轮可读取七张图片，长消息、补充和排队都能超过原来的字符数和 32 KB', async t => {
+  const app = await fixture(t), client = app.client();
+  const { sessionId } = await client.open();
+  const attachments = Array.from({ length: 7 }, (_, i) => ({ dataUrl, imageName: i + '.png' }));
+  const send = text => ({ sessionId, requestId: id(), text });
+  const images = (await client.turn({ ...send('read-files'), attachments })).at(-1).data;
+  assert.equal(images.messages[1].text, 'image/webp'.repeat(7));
+  assert.deepEqual(images.messages[0].media.map(f => f.title), attachments.map(f => f.imageName));
+
+  const long = '试'.repeat(12000) + '🌟';
+  await client.turn(send(long));
+  const job = send('wait');
+  const stream = await client.request('turns', job);
+  await app.first;
+  for (const route of ['steer','queue']) {
+    assert.equal((await client.request(route, { ...job, id: id(), text: ' ' })).status, 400);
+    const message = { ...job, id: id(), text: route + long };
+    for (let i = 0; i < 2; i++) assert.equal((await client.request(route, message)).status, 200);
+  }
+  app.resume();
+  const final = parse(await stream.text()).at(-1).data;
+  assert.deepEqual(final.messages.filter(m => m.role === 'user').map(m => m.text), ['read-files', long, 'wait', 'queue' + long]);
+  assert.deepEqual(app.additions.map(a => a.text), ['steer' + long]);
+  assert.equal(app.calls(), 4);
+  await app.restart();
+  assert.deepEqual((await client.open({ sessionId })).messages, final.messages);
+});
+
+test('连续发送超过 16 次后，排队跨过第 80 轮，重开后还能续聊', async t => {
+  const app = await fixture(t), client = app.client();
+  const { sessionId } = await client.open();
+  for (let n = 1; n <= 74; ++n) await client.turn({ sessionId, requestId: id(), text: String(n) });
+  const job = { sessionId, requestId: id(), text: 'wait' };
+  const stream = await client.request('turns', job);
+  await app.first;
+  for (let n = 76; n <= 83; n++) {
+    const r = await client.request('queue', { ...job, id: id(), text: String(n) });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).length, n - 75);
+  }
+  app.resume();
+  const end = parse(await stream.text()).at(-1).data;
+  assert.deepEqual(end.queue, []);
+  assert.equal(end.messages.length, 166);
+  await app.restart();
+  const chat = (await client.turn({ sessionId, requestId: id(), text: '84' })).at(-1).data;
+  assert.deepEqual(chat.messages.filter(m => m.role === 'user').map(m => m.text),
+    Array.from({ length: 84 }, (_, i) => i === 74 ? 'wait' : String(i + 1)));
+  assert.equal(app.calls(), 84);
+});
+
+test('同一身份的五个独立工作区可以同时执行，停一个不影响其余四个', async t => {
+  const app = await fixture(t), client = app.client();
+  const running = [];
+  for (let i = 0; i < 5; i++) {
+    const { sessionId } = await client.open({ new: true });
+    const job = { sessionId, requestId: id(), text: 'wait' };
+    const response = await client.request('turns', job);
+    assert.equal(response.status, 200);
+    running.push({ job, response });
+  }
+  assert.equal(new Set(running.map(({ job }) => job.sessionId)).size, 5);
+  // SSE headers are committed before each workspace finishes preparing.
+  for (let i = 0; i < 200 && app.calls() < 5; ++i) await delay(10);
+  assert.equal(app.calls(), 5);
+  assert.equal((await client.request('interrupt', running[0].job)).status, 200);
+  app.resume();
+  const statuses = await Promise.all(running.map(async ({ response }) => parse(await response.text()).at(-1).data.messages[1].status));
+  assert.deepEqual(statuses, ['interrupted', ...Array(4).fill('completed')]);
+  assert.equal(app.calls(), 5);
 });
 
 test('混合上传按顺序精确读取，坏批次零落盘，复用旧版本不能跨会话', async t => {
@@ -466,6 +539,58 @@ test('分开切换模型和强度后，保存选择，拒绝过期设置，下�
   assert.deepEqual((await client.open({ sessionId, profile: initial })).profile, initial);
 });
 
+test('超长正文、无阶段预览和计划都能跨过旧上限，重开后全文不变', async t => {
+  const client = new CodexClient({});
+  client.ready = async () => {};
+  client.startThread = async () => id();
+  client.savedThreads = async () => [];
+  const calls = [];
+  let kind, text;
+  client.rpc = async (method, { threadId }) => {
+    if (method === 'thread/turns/list') return { data: [] };
+    if (method === 'thread/unsubscribe') return;
+    calls.push(method);
+    if (method !== 'turn/start') return {};
+    const turnId = id(), itemId = id();
+    const send = (method, extra) => client.receive({ method, params: { threadId, turnId, ...extra } });
+    send('turn/started', { turn: { id: turnId } });
+    const item = { id: itemId, type: kind.startsWith('plan') ? 'plan' : 'agentMessage' };
+    if (kind === 'answer') item.phase = 'final_answer';
+    send('item/started', { item });
+    if (kind !== 'plan-final') {
+      for (const delta of [text.slice(0, -3), text.slice(-3, -1), text.slice(-1)]) {
+        send('item/' + item.type + '/delta', { itemId, delta });
+      }
+    }
+    // No second copy to rescue a clipped preview.
+    send('item/completed', { item: { ...item, text: kind === 'preview' ? '' : text } });
+    send('turn/completed', { turn: { id: turnId, status: 'completed' } });
+    return { turn: { id: turnId } };
+  };
+  const app = await fixture(t, {}, client), api = app.client();
+  const sessions = [];
+  for (kind of ['answer', 'preview', 'plan', 'plan-final']) {
+    const { sessionId } = await api.open({ new: true });
+    const plan = kind.startsWith('plan');
+    text = '长'.repeat(plan ? 60000 : 100000) + '💡尾';
+    const events = await api.turn({ sessionId, requestId: id(), text: kind, plan });
+    const last = events.at(-1).data.messages.at(-1);
+    assert.equal(last.status, 'completed', kind + ' ' + last.note);
+    const field = plan ? 'proposal' : 'text';
+    assert.equal(last[field], text);
+    if (kind !== 'plan-final') {
+      const type = kind === 'preview' ? 'previewDelta' : plan ? 'proposalDelta' : 'delta';
+      assert.equal(events.filter(e => e.event === type).map(e => e.data).join(''), text);
+    }
+    sessions.push({ sessionId, field, text });
+  }
+  assert.deepEqual(calls, Array(4).fill('turn/start'));
+  await app.restart();
+  for (const { sessionId, field, text } of sessions) {
+    assert.equal((await api.open({ sessionId })).messages.at(-1)[field], text);
+  }
+});
+
 test('长任务跨过一小时后仍可接回同一轮并完成，保留实际耗时', async t => {
   const app = await fixture(t), a = app.client();
   const { sessionId } = await a.open();
@@ -680,6 +805,212 @@ test('执行步骤变化立即落盘，重连复用同一轮，重复上报和�
   assert.deepEqual((await client.open({ sessionId })).messages.at(-1).steps, events.at(-1).data.messages.at(-1).steps);
 });
 
+test('手动压缩复用原生绑定，刷新和重试只旁听，停止和失败都不覆盖已有答案', { timeout: 15000 }, async t => {
+  const native = new CodexClient({}), threadId = id();
+  native.ready = async () => {};
+  native.savedThreads = async () => [];
+  native.savedTurns = async function* () {};
+  native.startThread = async ({ threadId: resume }) => resume || threadId;
+  let turns = 0, compactions = 0, current;
+  native.run = async (thread, input, { onStart, onEvent }) => {
+    assert.equal(thread, threadId);
+    turns++;
+    onStart(id());
+    onEvent('thread/tokenUsage/updated', { tokenUsage: { last: { totalTokens: 8000 }, modelContextWindow: 9000 } });
+    onEvent('item/completed', { item: { type: 'agentMessage', id: id(), phase: 'final_answer', text: '已保留行程' } });
+  };
+  native.compact = async (thread, { signal, onUsage, plan }) => {
+    assert.equal(thread, threadId);
+    compactions++;
+    const { promise, resolve, reject } = Promise.withResolvers();
+    current = { resolve, reject, plan };
+    onUsage({ last: { totalTokens: 1333 }, modelContextWindow: 9000 });
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    return promise;
+  };
+  const app = await fixture(t, { deepseek: { key: 'test', model: 'deepseek-test', efforts: ['medium'] } }, native);
+  const client = app.client();
+  const { sessionId, canCompact, profile } = await client.open();
+  assert.equal(canCompact, false);
+  const request = { sessionId, requestId: id(), after: id(), plan: true };
+  assert.equal((await client.request('compact', request)).status, 400);
+  const first = (await client.turn({ sessionId, requestId: id(), text: '保留行程' })).at(-1).data;
+  assert.equal(first.canCompact, true);
+  assert.equal((await client.request('compact', request)).status, 409);
+  request.after = first.messages.at(-1).id;
+  assert.equal((await app.client().request('compact', request)).status, 404);
+  const other = await client.open({ sessionId, profile: { provider: 'deepseek', model: 'deepseek-test', effort: 'medium' } });
+  assert.equal(other.canCompact, false);
+  assert.equal((await client.request('compact', request)).status, 400);
+  assert.equal((await client.request('compact', { ...request, profile })).status, 409);
+  assert.equal((await client.open({ sessionId, profile })).canCompact, true);
+  const original = await client.request('compact', request);
+  assert.equal(original.status, 200);
+  assert.equal(current.plan, true);
+  const watched = await client.request('watch', request);
+  const repeated = await client.request('compact', request);
+  assert.equal(compactions, 1);
+  const live = await client.open({ sessionId });
+  assert.equal(live.compacting, true);
+  assert.equal(live.canSteer, false);
+  assert.equal(live.requestId, request.requestId);
+  assert.equal(live.messages.length, 2);
+  assert.equal(live.messages[1].compaction.status, 'running');
+  assert.equal(live.messages[1].usage.used, 8000);
+  assert.equal((await client.request('queue', { ...request, id: id(), text: '下一步' })).status, 409);
+  assert.equal((await client.request('turns', { sessionId, requestId: id(), text: '下一步' })).status, 409);
+  current.resolve();
+  for (const res of [original, watched, repeated, await client.request('compact', request)]) {
+    const done = parse(await res.text()).at(-1);
+    assert.equal(done.event, 'done');
+    assert.equal(done.data.requestId, undefined);
+    assert.equal(done.data.messages[1].usage.used, 1333);
+    assert.equal(done.data.messages[1].compaction.status, 'completed');
+    assert.equal(done.data.messages[1].text, '已保留行程');
+  }
+  assert.equal(compactions, 1);
+  assert.equal((await client.request('compact', { ...request, requestId: id() })).status, 409);
+  await app.restart();
+  const saved = await client.open({ sessionId });
+  assert.equal(saved.messages[1].compaction.requestId, request.requestId);
+  for (const status of ['interrupted', 'failed']) {
+    request.after = request.requestId;
+    request.requestId = id();
+    const res = await client.request('compact', request);
+    assert.equal(res.status, 200);
+    if (status === 'interrupted') await client.request('interrupt', request);
+    else current.reject(Error('compact_unconfirmed'));
+    const reply = parse(await res.text()).at(-1).data.messages[1];
+    assert.equal(reply.compaction.status, status);
+    assert.equal(reply.status, 'completed');
+    assert.equal(reply.text, '已保留行程');
+    assert.equal(reply.usage.used, 1333);
+    if (status === 'failed') assert.match(reply.compaction.note, /压缩完成确认/);
+  }
+  assert.equal(turns, 1);
+  const next = (await client.turn({ sessionId, requestId: id(), text: '下一步' })).at(-1).data;
+  assert.equal(next.messages.length, 4);
+  assert.equal(next.messages[1].compaction.status, 'failed');
+  assert.equal(next.messages[3].status, 'completed');
+  assert.equal(turns, 2);
+});
+
+test('进度写入失败不会触发 turn/interrupt，空闲时补存最新步骤且不重发模型请求', async t => {
+  const native = new CodexClient({});
+  native.ready = async () => {};
+  native.startThread = async () => id();
+  native.savedThreads = async () => [];
+  const calls = [], started = Promise.withResolvers();
+  native.rpc = async (method, { threadId }) => {
+    if (method === 'thread/turns/list') return { data: [] };
+    if (method === 'thread/unsubscribe') return;
+    calls.push(method);
+    if (method !== 'turn/start') return {};
+    const turnId = id();
+    const notify = (method, extra) => native.receive({ method, params: { threadId, turnId, ...extra } });
+    notify('turn/started', { turn: { id: turnId } });
+    notify('turn/plan/updated', { plan: [{ step: '检查', status: 'inProgress' }] });
+    started.resolve({ notify, turnId });
+    return { turn: { id: turnId } };
+  };
+  const app = await fixture(t, {}, native), client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, text: '执行检查', requestId: id() };
+  const db = new DatabaseSync(path.join(app.dir, 'chats.db'));
+  const persisted = () => JSON.parse(db.prepare('SELECT messages FROM chats WHERE id=?').get(sessionId).messages).at(-1);
+  const plan = [{ step: '检查', status: 'completed' }, { step: '交付', status: 'inProgress' }];
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  try {
+    db.exec(`CREATE TRIGGER fail_steps BEFORE UPDATE ON chats
+      WHEN NEW.running = 1 AND json_extract(NEW.messages, '$[#-1].steps') IS NOT NULL
+      BEGIN SELECT RAISE(ABORT,'simulated private details'); END`);
+    const original = await client.request('turns', job);
+    const { notify, turnId } = await started.promise;
+    assert.deepEqual(calls, ['turn/start']);
+    assert.equal(persisted().steps, undefined);
+    t.mock.timers.tick(1000);
+    notify('turn/plan/updated', { plan });
+    assert.deepEqual((await client.open({ sessionId })).messages.at(-1).steps, plan);
+    const watch = await client.request('watch', job);
+    db.exec('DROP TRIGGER fail_steps');
+    t.mock.timers.tick(1999);
+    assert.equal(persisted().steps, undefined);
+    t.mock.timers.tick(1);
+    assert.deepEqual(persisted().steps, plan);
+    notify('item/completed', { item: { id: id(), type: 'agentMessage', phase: 'final_answer', text: '检查通过' } });
+    notify('turn/completed', { turn: { id: turnId, status: 'completed' } });
+    const events = parse(await original.text()), resumed = parse(await watch.text());
+    const last = events.at(-1).data.messages.at(-1);
+    assert.deepEqual(resumed[0].data.messages.at(-1).steps, plan);
+    assert.deepEqual(resumed.at(-1).data, events.at(-1).data);
+    assert.equal(events.filter(e => e.event === 'steps').length, 2);
+    assert.equal(last.status, 'completed');
+    assert.equal(last.text, '检查通过');
+    assert.equal(last.note, undefined);
+    assert.deepEqual(calls, ['turn/start']);
+  } finally { db.close(); }
+  await app.restart();
+  assert.equal((await client.open({ sessionId })).messages.at(-1).text, '检查通过');
+});
+
+test('保存异常时不启动未提交的请求，不重复补充，不把失败的入队带进下一轮', async t => {
+  const app = await fixture(t), client = app.client();
+  const { sessionId } = await client.open();
+  const job = { sessionId, requestId: id(), text: 'wait' };
+  const db = new DatabaseSync(path.join(app.dir, 'chats.db'));
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  try {
+    db.exec(`CREATE TRIGGER fail_start BEFORE UPDATE ON chats WHEN NEW.running = 1
+      BEGIN SELECT RAISE(ABORT,'simulated start failure'); END`);
+    assert.equal((await client.request('turns', job)).status, 500);
+    assert.equal(app.calls(), 0);
+    db.exec('DROP TRIGGER fail_start');
+    const stream = await client.request('turns', job);
+    await app.first;
+    db.exec(`CREATE TRIGGER fail_live BEFORE UPDATE ON chats WHEN NEW.running = 1
+      BEGIN SELECT RAISE(ABORT,'simulated progress failure'); END`);
+    const addition = { ...job, id: id(), text: '只补充一次' };
+    for (let i = 0; i < 2; i++) assert.equal((await client.request('steer', addition)).status, 200);
+    assert.equal(app.additions.length, 1);
+    assert.equal((await client.request('queue', { ...job, id: id(), text: '不得执行' })).status, 500);
+    assert.deepEqual((await client.open({ sessionId })).queue, []);
+    app.resume();
+    const done = parse(await stream.text()).at(-1).data;
+    assert.equal(done.messages[1].status, 'completed');
+    assert.deepEqual(done.messages[0].additions, [{ id: addition.id, text: addition.text }]);
+    db.exec('DROP TRIGGER fail_live');
+    await client.turn({ sessionId, requestId: id(), text: '下一轮' });
+    t.mock.timers.tick(60000);
+    assert.equal(app.calls(), 2);
+    assert.equal((await client.open({ sessionId })).messages.length, 4);
+  } finally { db.close(); }
+});
+
+test('持久写入故障时仍返回真实结果并提示保存失败，手动停止有效', async t => {
+  for (const stop of [false, true]) {
+    const app = await fixture(t), client = app.client();
+    const { sessionId } = await client.open();
+    const job = { sessionId, requestId: id(), text: 'execution-steps' };
+    const db = new DatabaseSync(path.join(app.dir, 'chats.db'));
+    try {
+      db.exec(`CREATE TRIGGER fail_after_start BEFORE UPDATE ON chats WHEN OLD.running = 1
+        BEGIN SELECT RAISE(ABORT, 'private database detail'); END`);
+      const stream = await client.request('turns', job);
+      await app.first;
+      if (stop) assert.equal((await (await client.request('interrupt', job)).json()).stopped, true);
+      else app.resume();
+      const raw = await stream.text();
+      assert.doesNotMatch(raw, /private database detail/);
+      const reply = parse(raw).at(-1).data.messages.at(-1);
+      assert.match(reply.note, /本地保存失败/);
+      assert.equal(reply.status, stop ? 'interrupted' : 'completed');
+      if (stop) assert.match(reply.note, /已停止生成/);
+      else assert.equal(reply.text, '已交付。');
+      assert.equal(app.calls(), 1);
+    } finally { db.close(); }
+  }
+});
+
 test('停止执行后保留已收到的命令和输出，历史中不会继续显示执行中', async t => {
   const app = await fixture(t);
   const client = app.client();
@@ -760,9 +1091,16 @@ test('补充要求仅投递到当轮，去重并保存，不能跨用户、跨�
   assert.equal((await a.request('steer', extra)).status, 200);
   assert.equal((await a.request('steer', extra)).status, 200);
   assert.deepEqual(app.additions, [{ sessionId, messageId: extra.id, text: extra.text }]);
+  const saved = [{ id: extra.id, text: extra.text }];
+  for (let i = 2; i <= 8; i++) {
+    const addition = { id: id(), text: '第 ' + i + ' 条补充' };
+    assert.equal((await a.request('steer', { ...job, ...addition })).status, 200);
+    saved.push(addition);
+  }
+  assert.equal((await a.request('steer', { ...job, ...saved.at(-1) })).status, 200);
+  assert.deepEqual(app.additions, saved.map(({ id: messageId, text }) => ({ sessionId, messageId, text })));
   app.resume();
   const events = parse(await response.text());
-  const saved = [{ id: extra.id, text: extra.text }];
   assert.deepEqual(events.filter(e => e.event === 'snapshot').at(-1).data.messages[0].additions, saved);
   assert.deepEqual(events.at(-1).data.messages[0].additions, saved);
   assert.equal((await a.request('steer', extra)).status, 200);
@@ -978,16 +1316,70 @@ test('窗口关着也问得到谁在做、谁在等、谁做好了，没变化�
   let now = await held;
   assert.deepEqual(states(now), [[sessionId, 'completed']]);
 
-  const job = await leave('questions');
+  const job = await leave('timed-question');
   while (!now.chats[0]?.waiting) now = await news(now.seen);
   assert.deepEqual(states(now), [[sessionId, 'answer']]);
-  const { left } = now.chats[0];
-  assert.ok(left > patience - 10000 && left <= patience, '还剩多少时间：' + left);
+  const { left, timeoutMs } = now.chats[0];
+  assert.equal(timeoutMs, 45000);
+  assert.ok(left > timeoutMs - 10000 && left <= timeoutMs, '还剩多少时间：' + left);
   await delay(20);
   assert.ok((await a.open({ sessionId })).approvals[0].left < left, '晚一点打开窗口，剩下的时间也要跟着少');
   const answered = news(now.seen);
   await a.request('interrupt', job);
   assert.deepEqual((await answered).chats, [], '自己按停的不用再说');
+  const untimed = await leave('questions');
+  now = await news();
+  while (!now.chats[0]?.waiting) now = await news(now.seen);
+  assert.deepEqual(states(now), [[sessionId, 'answer']]);
+  for (const card of [now.chats[0], (await a.open({ sessionId })).approvals[0]]) {
+    assert.equal(card.left, undefined);
+    assert.equal(card.timeoutMs, undefined);
+  }
+  const watch = await a.request('watch', untimed);
+  await a.request('interrupt', untimed);
+  const done = parse(await watch.text()).at(-1);
+  assert.equal(done.event, 'done');
+  assert.deepEqual(done.data.approvals, []);
+  assert.equal(done.data.messages.at(-1).status, 'interrupted');
+});
+
+test('普通提问只用原生期限，未指定时等到作答、跳过或停止，权限仍按时拒绝', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 1000 });
+  const active = { controller: new AbortController(), approvals: new Map() };
+  const ask = params => waitForDecision(active, { kind: 'item/tool/requestUserInput',
+    params: { questions: [{ id: 'q', question: '选什么颜色？' }], ...params } }, () => {});
+  const pending = () => [...active.approvals.values()].map(a => a.view);
+  const plain = ask({ autoResolutionMs: null, isBlocking: true });
+  const skip = ask({ isBlocking: false });
+  const timed = ask({ autoResolutionMs: 9000 });
+  const long = ask({ autoResolutionMs: 600000 });
+  const approval = waitForDecision(active, { kind: 'item/commandExecution/requestApproval', params: {} }, () => {});
+  const [a, b, c, d, e] = pending();
+  assert.equal(a.left, undefined);
+  assert.equal(b.left, undefined);
+  assert.equal(c.timeoutMs, 9000);
+  assert.equal(e.left, approvalTimeoutMs);
+  assert.equal(approvalTimeoutMs, 300000);
+  t.mock.timers.tick(8999);
+  assert.equal(c.left, 1);
+  assert.equal(pending().length, 5);
+  t.mock.timers.tick(1);
+  assert.equal(await timed, 'decline');
+  t.mock.timers.tick(approvalTimeoutMs - 9000);
+  assert.equal(await approval, 'decline');
+  assert.equal(d.left, 300000);
+  t.mock.timers.tick(300000);
+  assert.equal(await long, 'decline');
+  assert.deepEqual(pending(), [a, b]);
+  decide(active, { approvalId: a.approvalId, decision: 'accept', answers: ['蓝色'] });
+  decide(active, { approvalId: b.approvalId, decision: 'decline' });
+  assert.deepEqual(await plain, { decision: 'accept', answers: ['蓝色'] });
+  assert.equal(await skip, 'decline');
+  assert.equal(await ask({ autoResolutionMs: 0 }), 'decline');
+  const stopped = ask({});
+  active.controller.abort();
+  assert.equal(await stopped, 'decline');
+  assert.equal(pending().length, 0);
 });
 
 test('悬浮球带着作品，看过的、收起来的、别人的都不提', async t => {

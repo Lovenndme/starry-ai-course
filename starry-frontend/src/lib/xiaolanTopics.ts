@@ -26,6 +26,7 @@ export interface News {
   state: NonNullable<ReturnType<typeof topicState>>;
   /** When Xiaolan goes on without an answer. */
   until?: number;
+  timeoutMs?: number;
   media: Media[];
 }
 
@@ -44,4 +45,5 @@ const order = ['answer', 'approval', 'done', 'unfinished', 'running'];
 export const newsOf = (rows: (HistoryItem & { media: Media[] })[]) => rows.map((row): News => ({
   id: row.id, title: row.title, media: row.media, state: topicState(row)!,
   until: row.left === undefined ? undefined : Date.now() + row.left,
+  timeoutMs: row.timeoutMs,
 })).sort((a, b) => order.indexOf(a.state) - order.indexOf(b.state));

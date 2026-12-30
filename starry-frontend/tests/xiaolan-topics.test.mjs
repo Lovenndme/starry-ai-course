@@ -31,9 +31,12 @@ test('窗口里这段对话有没有要说的：等人的最要紧，自己停�
 });
 
 test('悬浮球先说最要紧的：等人的，再是做好的，还在做的最后', () => {
-  const rows = [{ running: 1 }, { unread: 'failed' }, { running: 1, waiting: 'approval', left: 2000 }, { unread: 'completed' }, { running: 1, waiting: 'answer', left: 1000 }];
+  const rows = [{ running: 1 }, { unread: 'failed' }, { running: 1, waiting: 'approval', left: 2000, timeoutMs: 300000 }, { unread: 'completed' }, { running: 1, waiting: 'answer' }];
   const news = newsOf(rows.map((more, i) => ({ ...row(more), id: String(i), media: [] })));
   assert.deepEqual(news.map(item => item.state), ['answer', 'approval', 'done', 'unfinished', 'running']);
-  assert.ok(Math.abs(news[0].until - Date.now() - 1000) < 100, '剩下的时间换成这台电脑上的钟点');
+  assert.equal(news[0].until, undefined);
+  assert.equal(news[0].timeoutMs, undefined);
+  assert.equal(news[1].timeoutMs, 300000);
+  assert.ok(Math.abs(news[1].until - Date.now() - 2000) < 100, '剩下的时间换成这台电脑上的钟点');
   assert.equal(news[2].until, undefined);
 });

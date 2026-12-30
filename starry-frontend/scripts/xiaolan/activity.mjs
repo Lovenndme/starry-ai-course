@@ -8,7 +8,7 @@ const actions = {
   mcpToolCall: '调用工具', imageGeneration: '生成图片', imageView: '查看图片',
   collabAgentToolCall: '协作处理', contextCompaction: '压缩上下文', dynamicToolCall: '调用工具',
 };
-const toolNames = { draw_image: '绘制图片', animate_image: '生成动画', render_art: '绘制作品', write_output: '修改文件' };
+const toolNames = { draw_image: '绘制图片', animate_image: '生成动画', render_art: '绘制作品', write_output: '修改文件', remember_preference: '更新记忆' };
 const leaf = value => String(value || '').split(/[\\/]/).pop().replace(/[\u0000-\u001f]/g, '').slice(0, 90);
 const count = n => Number.isSafeInteger(n) && n >= 0 ? n : 0;
 

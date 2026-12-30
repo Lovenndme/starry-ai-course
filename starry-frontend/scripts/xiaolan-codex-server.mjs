@@ -10,7 +10,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { HomeAgent, userError } from './xiaolan/agent.mjs';
+import { HomeAgent, nativeInputError, userError } from './xiaolan/agent.mjs';
 import { publicActivity } from './xiaolan/activity.mjs';
 import { Chats, Problem, id, validId, finishActivity } from './xiaolan/storage.mjs';
 import { openingTitle } from './xiaolan/titles.mjs';
@@ -18,14 +18,15 @@ import { hasEncoder } from './xiaolan/scene.mjs';
 import { liveWorks } from './xiaolan/live.mjs';
 import { parseEnvFile } from './deepseek-html-utils.mjs';
 import { finishEmptyDirectory, linkedDrafts, removeWorkspace, trackWorkspace, workspaceFor } from './xiaolan/workspace.mjs';
-import { MAX_FILES, prepareAttachments } from './xiaolan/attachments.mjs';
+import { prepareAttachments } from './xiaolan/attachments.mjs';
 import { decide, waitForDecision } from './xiaolan/approvals.mjs';
 import { restoreVersion } from './xiaolan/versions.mjs';
 import { DesktopSharing, sharingFlags } from './xiaolan/sharing.mjs';
+import { Memories } from './xiaolan/memories.mjs';
 
 const localOrigins = ['127.0.0.1', 'localhost'].flatMap(host =>
   [5173, 4173].map(port => 'http://' + host + ':' + port));
-const allowedRoutes = new Set(['sessions', 'turns', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'works', 'organize', 'queue', 'restore']);
+const allowedRoutes = new Set(['sessions', 'turns', 'compact', 'interrupt', 'steer', 'watch', 'remove', 'approve', 'history', 'news', 'works', 'organize', 'queue', 'restore']);
 const prefix = '/api/xiaolan/';
 const sha = value => createHash('sha256').update(value).digest();
 const cookieName = 'starry_home_v1';
@@ -48,6 +49,10 @@ export function configuration(env = process.env, local = false, providerFileEnv 
   if (!local && !key) throw Error('请在服务端配置 XIAOLAN_API_KEY。本机个人验收可运行 npm run xiaolan:local。');
   const model = env.XIAOLAN_CODEX_MODEL || 'gpt-6.3-astra';
   const reasoning = env.XIAOLAN_CODEX_REASONING || 'max';
+  const threshold = env.XIAOLAN_AUTO_COMPACT_TOKENS;
+  if (threshold && (!/^[1-9]\d*$/.test(threshold) || !Number.isSafeInteger(Number(threshold)))) {
+    throw Error('XIAOLAN_AUTO_COMPACT_TOKENS 必须为正整数。留空使用模型默认值。');
+  }
   const imageModel = env.XIAOLAN_IMAGE_MODEL || 'gpt-image-2.6-sunburst';
   if (!/^gpt-\d[\w.-]*$/.test(model) || !['low', 'medium', 'high', 'max'].includes(reasoning) ||
       !/^gpt-image-\d[\w.-]*$/.test(imageModel)) throw Error('默认模型必须是 GPT，推理强度只能使用 low、medium、high、max。');
@@ -89,6 +94,7 @@ export function configuration(env = process.env, local = false, providerFileEnv 
   const encoder = env.XIAOLAN_FFMPEG || 'ffmpeg';
   return {
     cli: env.XIAOLAN_CODEX_PATH || 'codex', dir, workspace, sourceCodexHome,
+    ...(threshold && { autoCompactTokens: Number(threshold) }),
     ...(local && { sharingFlags }),
     sharedWorkspace: local && Boolean(env.XIAOLAN_WORKSPACE),
     key, mode, model, reasoning, imageModel, secret, workerUser,
@@ -132,7 +138,7 @@ function json(res, status, payload) {
 
 async function readBody(req, max) {
   if (!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] || '')) throw new Problem(415, '仅接受 JSON 请求。');
-  const tooBig = new Problem(413, '内容过大，请将附件总大小控制在 8 MB 内。');
+  const tooBig = new Problem(413, '请求内容过大，请分开发送。');
   if (Number(req.headers['content-length']) > max) throw tooBig;
   const chunks = [];
   let length = 0;
@@ -157,11 +163,16 @@ function stream(res) {
   res.writeHead(200, { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'private, no-store, no-transform', 'X-Accel-Buffering': 'no' });
   res.flushHeaders();
 }
+function hasCurrentThread(chat) {
+  const ref = chat.native?.[chat.profile?.provider || 'openai'];
+  return Boolean(ref?.id && chat.messages.length && ref.through === chat.messages.length);
+}
 function snapshot(chat, active) {
   return { sessionId: chat.id, title: chat.title, messages: chat.messages.map(publicActivity), requestId: active?.requestId,
     profile: chat.profile, pinned: chat.pinned || 0, archived: chat.archived || 0, queue: chat.queue || [],
     approvals: active ? [...active.approvals.values()].map(a => a.view) : [],
-    live: active?.live?.list(), activePlan: active?.plan,
+    live: active?.live?.list(), activePlan: active?.compact ? undefined : active?.plan,
+    canCompact: hasCurrentThread(chat), compacting: active?.compact,
     status: active?.status, liveTitle: active?.liveTitle || undefined,
     canSteer: Boolean(active?.canSteer), permission: chat.permission || 'full' };
 }
@@ -177,33 +188,27 @@ function sendToListeners(active, type, value) {
   for (const res of active.listeners) sse(res, type, value);
 }
 
-function chargeStart(starts, owner) {
-  const now = Date.now();
-  for (const [key, times] of starts) if (times.at(-1) < now - 60000) starts.delete(key);
-  const recent = (starts.get(owner) || []).filter(ts => ts > now - 60000);
-  if (recent.length >= 16) throw new Problem(429, '小蓝有点忙，请稍后再试。');
-  starts.set(owner, [...recent, now]);
-}
-
-function updateQueue(chats, chat, active, body, starts) {
+function updateQueue(chats, chat, active, body) {
+  if (active?.compact) throw new Problem(409, '请等上下文压缩结束后再发送。');
   if (!validId(body.id)) throw new Problem(400, '排队消息编号无效。');
   const index = chat.queue.findIndex(q => q.id === body.id);
+  const previous = chat.queue;
   if (body.text !== undefined) {
     if (index >= 0 || chat.messages.some(m => m.id === body.id)) return;
     if (!active || active.controller.signal.aborted || active.requestId !== body.requestId) {
       throw new Problem(409, '本轮已结束，请直接发送。');
     }
-    if (typeof body.text !== 'string' || !body.text.trim() || body.text.length > 8000) throw new Problem(400, '请输入 1 到 8000 字。');
-    if (chat.queue.length >= 5 || chat.messages.length + 2 * chat.queue.length >= 160) {
-      throw new Problem(409, '排队消息已满。');
-    }
-    chargeStart(starts, chat.owner);
-    chat.queue.push({ id: body.id, text: body.text.trim(), plan: active.plan });
+    const text = typeof body.text === 'string' && body.text.trim();
+    if (!text) throw new Problem(400, '请输入排队消息。');
+    chat.queue = [...previous, { id: body.id, text, plan: active.plan }];
   } else {
     if (index < 0) throw new Problem(409, '这条消息已发送或已移除。');
-    chat.queue.splice(index, 1);
+    chat.queue = previous.toSpliced(index, 1);
   }
-  chats.put(chat);
+  // Only a committed edit authorizes a later turn. A progress retry must
+  // never resurrect a rejected enqueue or drop a message we failed to remove.
+  try { chats.put(chat); }
+  catch (error) { chat.queue = previous; throw error; }
   if (active) sendToListeners(active, 'queue', chat.queue);
 }
 function terminal(res, chat) {
@@ -221,6 +226,60 @@ function watch(res, active) {
   res.on('close', () => { clearInterval(heartbeat); active.listeners.delete(res); });
 }
 
+// A live turn already belongs to Codex. Throwing out of onStart/onEvent
+// asks the App Server to interrupt it. Retry only this local snapshot, using
+// the latest state so an older write can never undo a newer one.
+function progressWriter(chats, chat) {
+  let savedAt = Date.now(), retry, backoff = 1000, closed = false;
+  function save(immediate = true) {
+    if (closed || retry || (!immediate && Date.now() - savedAt < 3000)) return;
+    try {
+      chats.put(chat);
+      savedAt = Date.now();
+      backoff = 1000;
+    } catch {
+      if (backoff === 1000) console.warn('小蓝暂时无法保存进度，任务继续，稍后重试保存。');
+      retry = setTimeout(() => { retry = undefined; save(); }, backoff).unref();
+      backoff = Math.min(backoff * 2, 30000);
+    }
+  }
+  return { save, close() { closed = true; clearTimeout(retry); } };
+}
+
+// A manual compact uses the same live lock, watch and interrupt paths as a
+// message. Its receipt belongs under the previous reply, outside model input.
+async function executeCompact(active, agent, chats, pending, sharing) {
+  const { chat, controller, cwd } = active;
+  const reply = chat.messages.at(-1);
+  const receipt = reply.compaction;
+  let usage;
+  try {
+    if (chat.profile?.provider === 'deepseek') {
+      if (!active.plan && sharing) await sharing.tidy().catch(() => {});
+    } else await active.forGpt?.last;
+    controller.signal.throwIfAborted();
+    await agent.run({
+      compact: true, id: chat.id, messages: chat.messages, native: chat.native, cwd,
+      memory: active.memories.turn(chat, active),
+      profile: chat.profile, permission: chat.permission, plan: active.plan, signal: controller.signal,
+      emit(type, value) { if (type === 'usage') usage = value; },
+    });
+    receipt.status = 'completed';
+    // A short thread can even grow. Only display what Codex reports.
+    reply.usage = usage;
+  } catch (error) {
+    receipt.status = error.message === 'interrupted' ? 'interrupted' : 'failed';
+    if (receipt.status === 'failed') receipt.note = userError(error);
+  } finally {
+    pending.delete(chat.id);
+    try { chats.put(chat); } catch {
+      receipt.note = '压缩状态未能保存，刷新后请核对。';
+    }
+    sendToListeners(active, 'done', snapshot(chat));
+    for (const res of active.listeners) res.end();
+  }
+}
+
 async function execute(active, agent, chats, pending, sharing) {
   const { controller, chat, listeners, cwd, shared } = active;
   const reply = chat.messages.at(-1);
@@ -229,26 +288,27 @@ async function execute(active, agent, chats, pending, sharing) {
   // Only the App Server can acknowledge a blocking answer. Card dismissal
   // happens earlier and also happens on decline, expiry and cancellation.
   const answers = new Map();
-  let lastFlush = Date.now();
+  const progress = active.progress = progressWriter(chats, chat);
   const emit = (type, value) => {
     if (controller.signal.aborted) return;
+    // The App Server owns the turn. Text size must not interrupt it or
+    // change what a reconnect sees halfway through a streamed answer.
     if (type === 'delta' || type === 'previewDelta') {
+      if (typeof value !== 'string') return;
       const field = type === 'delta' ? 'text' : 'preview';
-      if (typeof value !== 'string' || (reply[field] || '').length + value.length > 100000) return controller.abort(Error('output_limit'));
       if (type === 'delta') delete reply.preview;
       reply[field] = (reply[field] || '') + value;
-      if (Date.now() - lastFlush > 3000) { chats.put(chat); lastFlush = Date.now(); }
+      progress.save(false);
     } else if (type === 'proposalDelta') {
-      if (typeof value !== 'string' || (reply.proposal || '').length + value.length > 60000) return controller.abort(Error('output_limit'));
+      if (typeof value !== 'string') return;
       reply.proposal = (reply.proposal || '') + value;
     } else if (type === 'steps') {
-      // update_plan publishes the whole checklist. Save each change before
-      // streaming it so reconnects and cold opens agree, even between tools.
+      // update_plan publishes the whole checklist. A live reconnect reads
+      // this copy even when the on-disk snapshot is temporarily behind.
       if (!Array.isArray(value) || (reply.steps?.length === value.length &&
           value.every(({ step, status }, i) => step === reply.steps[i].step && status === reply.steps[i].status))) return;
       reply.steps = value;
-      chats.put(chat);
-      lastFlush = Date.now();
+      progress.save();
     } else if (['proposal','usage','questions'].includes(type)) reply[type] = value;
     else if (type === 'status') active.status = value;
     // Only the live turn owns this caption. Reconnects see it, saved replies never do.
@@ -256,8 +316,7 @@ async function execute(active, agent, chats, pending, sharing) {
     else if (type === 'canSteer') active.canSteer = value;
     else if (type === 'runtime') {
       reply.runtime = value;
-      chats.put(chat);
-      lastFlush = Date.now();
+      progress.save();
     }
     else if (type === 'progress') {
       if (value.kind === 'update') delete reply.preview;
@@ -266,7 +325,7 @@ async function execute(active, agent, chats, pending, sharing) {
       if (index < 0) items.push(value);
       else items[index] = value;
       if (items.length > 256) items.shift();
-      if (Date.now() - lastFlush > 3000) { chats.put(chat); lastFlush = Date.now(); }
+      progress.save(false);
     } else if (type === 'resolved') {
       if (answers.get(value) === 'submitted') answers.set(value, 'resolved');
       for (const item of active.approvals.values()) if (item.requestId === value) item.finish('decline');
@@ -284,7 +343,7 @@ async function execute(active, agent, chats, pending, sharing) {
     }
     if (draft) file.draft = true;
     reply.media.push(file);
-    chats.put(chat);
+    progress.save();
     broadcast('media', file);
   };
   const save = (bytes, kind, title, dimensions) => publish(bytes, kind, title, dimensions, controller.signal, false);
@@ -298,13 +357,15 @@ async function execute(active, agent, chats, pending, sharing) {
     if (chat.profile?.provider !== 'deepseek') await active.forGpt?.last;
     controller.signal.throwIfAborted();
     const live = active.live = collect && liveWorks(chat.id, collect, () => listeners.size && !controller.signal.aborted, works => broadcast('live', works));
+    const memory = active.memories.turn(chat, active);
     await agent.run({
       id: chat.id, messages: chat.messages.slice(0, -1), permission: chat.permission || 'full', cwd, emit, signal: controller.signal,
+      memory,
       profile: chat.profile, plan: active.plan,
       native: chat.native,
       onNativeTurn(provider, turnId, parentTurnId, rootTurnId) {
         active.nativeTurn = { provider, turnId, parentTurnId, rootTurnId };
-        chats.put(chat);
+        progress.save();
       },
       async onApproval(request) {
         const choice = await waitForDecision(active, request, broadcast);
@@ -342,6 +403,11 @@ async function execute(active, agent, chats, pending, sharing) {
       if (!confirmed || reply.note || reply.progress?.some(item => item.failed || item.running)) throw Error('empty');
       reply.note = '已提交答案';
     }
+    if (memory.unavailable) reply.note = [reply.note, '本次未能读取小蓝记忆。'].filter(Boolean).join(' ');
+    try { if (memory.finish()) reply.memorySaved = true; }
+    catch (error) {
+      reply.note = [reply.note, error.publicToolError || '记忆未保存，请从侧栏「记忆」重试。'].filter(Boolean).join(' ');
+    }
     reply.status = 'completed';
   } catch (error) {
     // A provider failure can race an in-flight image request or FFmpeg export.
@@ -363,6 +429,7 @@ async function execute(active, agent, chats, pending, sharing) {
       } catch { reply.note += ' 请在工作区检查未完成的文件。'; }
     }
   } finally {
+    progress.close();
     reply.durationMs = Date.now() - started;
     finishActivity(reply);
     for (const item of active.approvals.values()) item.finish('decline');
@@ -387,13 +454,15 @@ async function execute(active, agent, chats, pending, sharing) {
       } catch {
         chat.messages.splice(-2);
         chat.queue.unshift(next);
-        reply.note = '排队消息已暂停，请确认后继续。';
+        reply.note = [reply.note, '排队消息已暂停，请确认后继续。'].filter(Boolean).join(' ');
       }
     }
     pending.delete(chat.id);
     // Whoever watched it end or stopped it by hand knows already.
     chat.unread = listeners.size || active.stopped ? '' : reply.status;
-    try { chats.put(chat); } catch { reply.note = '本地保存失败，刷新前请先复制内容或下载作品。'; }
+    try { chats.put(chat); } catch {
+      reply.note = [reply.note, '本地保存失败，刷新前请先复制内容并检查工作区。'].filter(Boolean).join(' ');
+    }
     broadcast('done', snapshot(chat));
     for (const res of listeners) res.end();
   }
@@ -401,13 +470,13 @@ async function execute(active, agent, chats, pending, sharing) {
 
 export function createXiaolanServer(config = configuration(), agent = new HomeAgent(config)) {
   const chats = new Chats(config.dir);
+  const memories = new Memories(chats.db, config);
   const sharing = config.mode === 'chatgpt' && !config.secret && config.deepseek && config.sharingFlags &&
     new DesktopSharing(config, () => agent.retire?.('deepseek'));
   const forGpt = config.mode === 'chatgpt' && !config.secret && config.sharingFlags &&
     new DesktopSharing(config, () => agent.retire?.('openai'), 'openai');
   const pending = new Map();
   const preparing = new Set();
-  const starts = new Map();
   async function hydrate(chat) {
     if (!chat.messages.some(m => m.text == null)) return chat;
     try { await agent.hydrate(chat); }
@@ -462,7 +531,8 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   // Only a live turn can wait for the user, so this is never stored.
   const withWaiting = rows => rows.map(row => {
     const [first] = pending.get(row.id)?.approvals.values() || [];
-    return first ? { ...row, waiting: first.view.questions?.length ? 'answer' : 'approval', left: first.view.left } : row;
+    return first ? { ...row, waiting: first.view.questions?.length ? 'answer' : 'approval',
+      left: first.view.left, timeoutMs: first.view.timeoutMs } : row;
   });
   const atWork = owner => sha(JSON.stringify([...pending.values()].filter(run => run.chat.owner === owner)
     .map(run => [run.chat.id, ...run.approvals.keys()]))).toString('hex');
@@ -494,11 +564,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
     { model: config.model, efforts: [config.reasoning || 'max'], provider: 'openai' },
     ...(config.deepseek ? [{ model: config.deepseek.model, efforts: config.deepseek.efforts, provider: 'deepseek' }] : []),
   ];
-  const availableModels = async permission => {
+  const availableModels = async (permission, provider) => {
     let models = availableProfiles();
     if (config.mode === 'chatgpt' && agent.models) {
       try {
-        const native = await agent.models(permission);
+        const native = await agent.models(permission, provider === 'deepseek');
         if (native.length) models = [
           ...native.map(item => ({ ...item, provider: 'openai' })),
           ...(config.deepseek ? [{ model: config.deepseek.model, efforts: config.deepseek.efforts, provider: 'deepseek' }] : []),
@@ -511,7 +581,8 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
   // answer and the messages queued behind it keep the process they started with.
   function follow(permission) {
     if (!forGpt || pending.size) return;
-    forGpt.tidy().then(() => permission && !closing && agent.ready?.(permission)).catch(() => {});
+    forGpt.tidy().then(() => permission && !closing &&
+      agent.ready?.(permission, { localOnly: true })).catch(() => {});
   }
   const server = http.createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -531,6 +602,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       if (media && ['HEAD', 'GET'].includes(req.method)) {
         return await chats.serve(req, res, owner, media[1], media[2], url.searchParams);
       }
+      if (route === 'memories' && req.method === 'POST') {
+        const data = await readBody(req, 4096);
+        chats.requireSession(owner, data.sessionId);
+        return json(res, 200, data.action === 'list' ? memories.list(owner) : memories.change(owner, data));
+      }
       if (sharing && route === 'sharing' && req.method === 'POST') {
         if (!req.headers.origin) throw new Problem(403, '请从本机星启首页管理共享。');
         const data = await readBody(req, 32768);
@@ -543,7 +619,9 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
           workspace: config.mode === 'chatgpt' ? config.workspace : undefined, permissions: [...permissions], video: Boolean(config.ffmpeg) });
       }
       if (req.method !== 'POST' || !allowedRoutes.has(route)) throw new Problem(404, '接口不存在。');
-      const body = await readBody(req, route === 'turns' ? MAX_BODY : ['steer','approve','queue'].includes(route) ? 32000 : 1024);
+      // All three message paths accept the same payload, including when a
+      // long draft is moved between the composer and the queue.
+      const body = await readBody(req, ['turns','steer','queue'].includes(route) ? MAX_BODY : route === 'approve' ? 32000 : 1024);
       if (route === 'history') {
         if (typeof body.query !== 'string' || body.query.length > 100) throw new Problem(400, '搜索词请控制在 100 字内。');
         return json(res, 200, withWaiting(await historyFor(owner, body.query.trim())));
@@ -554,17 +632,21 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         if (body.permission !== undefined && !permissions.has(body.permission)) throw new Problem(400, '权限模式无效。');
         const history = await historyFor(owner);
         const sessionId = body.new ? null : body.sessionId || history.find(row => !row.archived)?.id;
-        const existing = sessionId ? chats.get(owner, sessionId) : null;
+        const existing = sessionId ? chats.get(owner, sessionId) : chats.emptyDraft(owner);
         const editing = body.permission !== undefined || body.profile !== undefined;
         if (editing && sessionId && (pending.has(sessionId) || preparing.has(sessionId) || existing?.queue.length)) {
           throw new Problem(409, '请先结束生成和排队消息再切换设置。');
         }
-        // Wait for the requested permission profile, without starting a
-        // full-access process for a workspace-write session.
+        // DeepSeek starts after its extensions are ready on the first turn.
+        // Neither provider needs remote account discovery to read history.
         const selected = body.permission || existing?.permission || 'full';
-        try { await (agent.ready ? agent.ready(selected) : agent.client.ready()); }
-        catch (error) { throw new Problem(503, userError(error)); }
-        const models = await availableModels(selected);
+        const requested = body.profile === undefined ? existing?.profile : body.profile;
+        const provider = requested?.provider === 'deepseek' && config.deepseek ? 'deepseek' : 'openai';
+        if (provider === 'openai') {
+          try { await (agent.ready ? agent.ready(selected, { localOnly: true }) : agent.client.ready({ localOnly: true })); }
+          catch (error) { throw new Problem(503, userError(error)); }
+        }
+        const models = await availableModels(selected, provider);
         if (body.profile !== undefined && !models.some(m =>
           m.model === body.profile?.model && m.provider === (body.profile?.provider || 'openai') &&
           m.efforts.includes(body.profile.effort))) {
@@ -582,7 +664,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         }
         if (!active) await hydrate(chat);
         chats.read(chat);
-        follow(selected);
+        if (provider === 'openai') follow(selected);
         return json(res, 200, { ...snapshot(active?.chat || chat, active), profile: chat.profile || defaultProfile,
           models, history: withWaiting(chats.list(owner)), video: Boolean(config.ffmpeg), deepseek: Boolean(config.deepseek),
           ...(sharing && { sharing: true }) });
@@ -607,7 +689,7 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
           if (active) sendToListeners(active, 'metadata', row);
           return json(res, 200, row);
         }
-        updateQueue(chats, current, active, body, starts);
+        updateQueue(chats, current, active, body);
         return json(res, 200, current.queue);
       }
       if (route === 'restore') {
@@ -654,34 +736,38 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
       }
       if (route === 'steer') {
         const text = typeof body.text === 'string' ? body.text.trim() : '';
-        if (!validId(body.id) || !text || text.length > 8000) throw new Problem(400, '请补充 1 到 8000 字。');
-        const original = chat.messages.find(m => m.id === requestId && m.role === 'user');
+        if (!validId(body.id) || !text) throw new Problem(400, '请输入补充内容。');
+        const original = (active?.chat || chat).messages.find(m => m.id === requestId && m.role === 'user');
         if (original?.additions?.some(a => a.id === body.id)) return json(res, 200, { ok: true });
         const late = new Problem(409, '本轮已经开始制作或结束，请把补充内容作为下一条消息发送。');
         if (!active?.canSteer || active.requestId !== requestId || active.steering || active.controller.signal.aborted) throw late;
         const target = active.chat.messages.at(-2);
-        if ((target.additions?.length || 0) >= 5) throw new Problem(429, '请等这次回复结束后继续。');
         active.steering = true;
         try {
           await agent.steer(chat.id, body.id, text);
           if (pending.get(chat.id) !== active || active.requestId !== requestId) throw late;
           (target.additions ??= []).push({ id: body.id, text });
           delete active.chat.messages.at(-1).questions;
-          chats.put(active.chat);
+          // The native turn already accepted the addition. Don't invite
+          // the browser to send it a second time on a local write failure.
+          active.progress.save();
           for (const stream of active.listeners) sse(stream, 'snapshot', snapshot(active.chat, active));
           return json(res, 200, { ok: true });
-        } catch { throw late; }
+        } catch (error) {
+          const tooLong = nativeInputError(error);
+          if (tooLong) throw new Problem(400, tooLong);
+          throw late;
+        }
         finally { active.steering = false; }
       }
       if (active?.requestId === requestId) return watch(res, active);
       if (route === 'watch' && active && chat.messages.some(m => m.id === requestId && m.role === 'user')) return watch(res, active);
-      if (chat.messages.some(m => m.id === requestId)) {
+      if (chat.messages.some(m => m.id === requestId || m.compaction?.requestId === requestId)) {
         chats.read(chat);
         return terminal(res, active?.chat || await hydrate(chat));
       }
       if (route === 'watch') throw new Problem(404, '这条消息尚未送达。');
       if (active || preparing.has(chat.id)) throw new Problem(409, '小蓝正在回复上一条消息。');
-      if (chat.messages.length >= 160) throw new Problem(409, '这段对话已满，请开启新对话。');
       if (chat.archived) throw new Problem(409, '请先恢复这段对话。');
       const profile = chat.profile || defaultProfile;
       // A saved conversation may outlive a provider configuration change.
@@ -695,13 +781,33 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
           (profile.provider || 'openai') !== (body.profile?.provider || 'openai'))) ||
           (body.permission !== undefined && chat.permission !== body.permission)) throw new Problem(409, '对话设置已变化，请重新连接后确认。');
       if (body.plan !== undefined && typeof body.plan !== 'boolean') throw new Problem(400, '无效的计划模式。');
+      if (route === 'compact') {
+        if (chat.queue.length) throw new Problem(409, '请先处理排队消息。');
+        if (!hasCurrentThread(chat)) throw new Problem(400, '请先用当前模型完成一轮对话。');
+        const tail = chat.messages.at(-1);
+        // A second click from another tab or an old retry must not pay for
+        // a second compaction. Each accepted receipt advances this cursor.
+        if (body.after !== (tail.compaction?.requestId || tail.id)) throw new Problem(409, '对话已有更新，请重新连接后确认。');
+        preparing.add(chat.id);
+        try {
+          await hydrate(chat);
+          const run = { chat, requestId, compact: true, cwd: workspaceFor(config, chat.id), forGpt, memories,
+            plan: !!(body.plan || tail.runtime?.plan), status: '正在压缩上下文', canSteer: false,
+            approvals: new Map(), controller: new AbortController(), listeners: new Set() };
+          tail.compaction = { requestId, status: 'running' };
+          chats.put(chat);
+          pending.set(chat.id, run);
+          watch(res, run);
+          run.done = executeCompact(run, agent, chats, pending, sharing);
+        } finally { preparing.delete(chat.id); }
+        return;
+      }
       const next = chat.queue[0];
       if (body.resume ? !next || next.id !== requestId : next) throw new Problem(409, '请先检查暂停的排队消息。');
       const text = next?.text || (typeof body.text === 'string' ? body.text.trim() : '');
-      const attachments = body.attachments || [];
-      if (!Array.isArray(attachments) || attachments.length > MAX_FILES || (next && attachments.length)) {
-        throw new Problem(400, '每次最多可以添加 ' + MAX_FILES + ' 个附件。');
-      }
+      const attachments = body.attachments ?? [];
+      if (!Array.isArray(attachments)) throw new Problem(400, '附件格式不正确。');
+      if (next && attachments.length) throw new Problem(400, '继续排队消息时不能添加附件。');
       if (!text && !attachments.length) throw new Problem(400, '请先输入消息或添加附件。');
       let draftFrom;
       if (body.continueDraft !== undefined) {
@@ -713,13 +819,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         draftFrom = tail.media.some(f => f.draft) ? tail.id : tail.draftFrom;
         if (!draftFrom) throw new Problem(409, '没有可继续的草稿。');
       }
-      if (text.length > 8000) throw new Problem(400, '消息请控制在 8000 字内。');
       // In an explicitly shared local folder both turns would compare the
       // same outputs/ snapshot and could deliver each other's files.
       if (config.sharedWorkspace && (pending.size || preparing.size)) {
         throw new Problem(429, '另一个对话正在使用这个文件夹，请等它完成后再发送。');
       }
-      if (pending.size + preparing.size >= 4) throw new Problem(429, '小蓝有点忙，请稍后再试。');
       preparing.add(chat.id);
       try {
         await hydrate(chat);
@@ -728,13 +832,11 @@ export function createXiaolanServer(config = configuration(), agent = new HomeAg
         if (!chat.messages.length) chat.title = openingTitle(text, files);
         if (next) chat.queue.shift();
         chat.profile = profile;
-        const run = { chat, cwd, shared: config.sharedWorkspace, forGpt, listeners: new Set(),
+        const run = { chat, cwd, shared: config.sharedWorkspace, forGpt, memories, listeners: new Set(),
           ...appendTurn(chat, requestId, text, files, next ? next.plan : body.plan === true) };
         if (draftFrom) chat.messages.at(-1).draftFrom = draftFrom;
-        try {
-          if (!next) chargeStart(starts, owner);
-          chats.put(chat);
-        } catch (error) { await rollback(); throw error; }
+        try { chats.put(chat); }
+        catch (error) { await rollback(); throw error; }
         pending.set(chat.id, run);
         watch(res, run);
         run.done = execute(run, agent, chats, pending, sharing);
@@ -787,7 +889,9 @@ export function localWindowsCli(env, installed = () => execFileSync(
   throw Error('未找到 Codex CLI，请安装 Codex 或用 XIAOLAN_CODEX_PATH 指定 codex.exe 的绝对路径。');
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// The project can be opened through a Windows junction. argv may use the
+// alias even though the module URL always points at the resolved directory.
+if (import.meta.main ?? (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))) {
   const config = configuration(process.env, process.argv.includes('--local'));
   if (config.mode === 'chatgpt' && process.platform === 'win32') config.cli = localWindowsCli(process.env);
   const server = createXiaolanServer(config);

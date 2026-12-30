@@ -32,6 +32,16 @@ test('认得出哪些标题是照第一句话起的，别的都当有人起过',
   for (const title of ['我的摇摇车', '秦始皇骑摇摇车', '创建一个网页']) assert.ok(!isOpening(title, long, photo), title);
 });
 
+test('长文标题按字符截取，保留第 32 个双码元字符之后的断句判断', () => {
+  const first = '🪐'.repeat(32), rest = '后文 '.repeat(50000);
+  for (const separator of ['。', '\n  .\t']) {
+    const source = first + separator + rest;
+    assert.equal(openingTitle(source, []), first);
+    assert.ok(isOpening(first, source, []));
+  }
+  assert.equal(openingTitle(first + rest, []), '🪐'.repeat(31) + '…');
+});
+
 test('按本地的零点分成今天、昨天、更早，置顶的不看日子，归档的不列', () => {
   const chat = (id, ...at) => ({ id, updated: +new Date(2026, ...at) });
   const days = (rows, ...now) => Object.fromEntries(topicDays(rows, +new Date(2026, ...now)).map(([name, list]) => [name, list.map(item => item.id)]));

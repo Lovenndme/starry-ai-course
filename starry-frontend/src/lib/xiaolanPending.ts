@@ -64,7 +64,8 @@ export function standIn(shown: Chat, id: string | undefined, fresh: boolean,
   const copy = fresh ? undefined : (id || '') === shown.sessionId ? shown : seen.chats.get(id || '');
   // Stop, steer, approve and queue only make sense against a live turn.
   if (copy) return { ...copy, pending: copy.pending === 'new' || copy.pending === 'unknown' ? copy.pending : 'copy',
-    requestId: undefined, activePlan: undefined, canSteer: undefined, status: undefined, liveTitle: undefined, approvals: undefined, queue: undefined,
+    requestId: undefined, activePlan: undefined, canSteer: undefined, compacting: undefined, canCompact: undefined,
+    status: undefined, liveTitle: undefined, approvals: undefined, queue: undefined,
     // Their addresses may be gone by now.
     live: copy.live?.map(work => ({ ...work, url: '' })) };
   const row = fresh ? undefined : seen.history.find(item => item.id === id);

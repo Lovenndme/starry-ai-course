@@ -124,14 +124,13 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
         emit('delta', delta);
       } else {
         const sent = part.body.length;
-        const chunk = delta.slice(0, 100001 - part.text.length);
         // Once body text starts, later chunks cannot change the first line.
         if (sent) {
-          part.text += chunk;
-          part.body = part.heading ? part.body + chunk : part.text;
-        } else setText(part, part.text + chunk, true);
+          part.text += delta;
+          part.body = part.heading ? part.body + delta : part.text;
+        } else setText(part, part.text + delta, true);
         if (part.kind === 'pending') {
-          const visible = sent ? chunk : part.body;
+          const visible = sent ? delta : part.body;
           if (visible) emit('previewDelta', visible);
         } else if (part.body && Date.now() - part.sentAt >= 90) {
           update(part);
@@ -259,6 +258,11 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
     }
     const action = describeAction(merged);
     if (!action) return;
+    if (merged.type === 'contextCompaction') {
+      if (start) clearTitle();
+      if (merged.error || (!start && merged.status && merged.status !== 'completed')) action.failed = true;
+      emit('canSteer', !start);
+    }
     if (!previous && merged.type !== 'contextCompaction') {
       if (provider !== 'deepseek') clearTitle();
       commit(false, true);

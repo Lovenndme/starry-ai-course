@@ -157,7 +157,7 @@ export function FloatingXiaolan({ onNotice }: { onNotice: (message: string) => v
           <svg className="xl-ring" viewBox="0 0 66 66" aria-hidden="true" data-on={news.some(chat => chat.state === 'running') && !item?.until || undefined}>
             <circle cx="33" cy="33" r="31.5" pathLength="100" />
           </svg>
-          {item?.until && <TimeRing until={item.until} />}
+          {item?.until && item.timeoutMs && <TimeRing until={item.until} timeoutMs={item.timeoutMs} />}
           <svg className="xl-badge" viewBox="0 0 28 28" aria-hidden="true">
             <path d="M14 2C6 2 1 6.5 1 13c0 3.7 2 6.8 5.3 8.8L5 26l6.6-2.2L14 24c7.5 0 13-4.4 13-11S21.5 2 14 2Z"
               stroke="white" strokeWidth="2" strokeLinejoin="round" />

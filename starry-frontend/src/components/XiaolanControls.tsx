@@ -6,14 +6,14 @@ import { ChatIcon } from './XiaolanReply';
 import { FileCover } from './XiaolanCover';
 import { XiaolanMenu } from './XiaolanMenu';
 import { TimeLeft } from './XiaolanNews';
-import { XiaolanTimeline } from './XiaolanTimeline';
+import { autoCompactedLabel, compactionTool, XiaolanTimeline } from './XiaolanTimeline';
 import { ExecutionButton } from './XiaolanExecution';
 import { hasExecution } from '../lib/xiaolanExecution';
 import { Morph } from './XiaolanTransitions';
 import { canInspect, fileSize } from '../lib/xiaolanFiles';
 import { shortcut } from '../lib/xiaolanKeys';
 
-export type Selector = 'permission' | 'model' | 'effort';
+export type Selector = 'permission' | 'model' | 'effort' | 'context';
 type SelectorProps = {
   disabled: boolean; active: Selector | 'add' | undefined; toggle: (menu?: Selector) => void;
 };
@@ -288,7 +288,9 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview, onShow
   // Keep the timer separate while its toggle is focused or open.
   const inGroup = !!((waiting || (toolRunning && !speaking && !specificStatus)) && liveTitle &&
     !message.preview && !open && !focused &&
-    last && typeof last !== 'string' && last.kind === 'tool');
+    last && typeof last !== 'string' && last.kind === 'tool' && last.label !== compactionTool);
+  const autoCompacted = !live && !open && progress.some(t => typeof t !== 'string' && t.kind === 'tool' &&
+    t.label === compactionTool && !t.running && !t.failed);
   const timeline = <>
     {(progress.length > 0 || (live && message.preview)) &&
       <XiaolanTimeline progress={progress} running={running} preview={live ? message.preview : undefined} onPreview={onPreview}
@@ -304,7 +306,7 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview, onShow
       </span> : specificStatus ? <span role="status">{status}</span> : toolRunning || speaking ? <span>本轮用时</span>
         : <span role="status" className="xl-run-live-text">{status || '正在连接小蓝'}</span>}
       {!heading && !!since && <Timer startedAt={since}/>}</>
-    : <span>{time ? '已用时 ' + time : '工作过程'}{runtime?.rerouted && ' · 已切换模型'}</span>;
+    : <span>{time ? '已用时 ' + time : '工作过程'}{runtime?.rerouted && ' · 已切换模型'}{autoCompacted && ' · ' + autoCompactedLabel}</span>;
   return <div className="xl-execution xl-run" onFocus={e => { if (live) reader.current = e.target; }}
     onBlur={e => { if (e.relatedTarget) reader.current = null; }} onKeyDown={e => {
     if (!open || e.key !== 'Escape' || e.nativeEvent.isComposing) return;

@@ -1,6 +1,21 @@
-import { statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
+
+// A terminal that starts the gateway need not have inherited the desktop CA.
+// Only use an explicit per-user setting, never a certificate found by scanning
+// a workspace, a plugin or the repository. Keep the system TLS policy intact.
+export function desktopCa(dir, env = process.env) {
+  const valid = file => typeof file === 'string' && path.isAbsolute(file) && !/[\r\n\0]/.test(file);
+  if (env.CODEX_CA_CERTIFICATE) return valid(env.CODEX_CA_CERTIFICATE) ? env.CODEX_CA_CERTIFICATE : null;
+  if (!dir) return;
+  try {
+    const file = JSON.parse(readFileSync(path.join(dir, 'gpt-ca.json'), 'utf8')).path;
+    return valid(file) ? file : null;
+  } catch (error) {
+    if (error.code !== 'ENOENT') return null;
+  }
+}
 
 // launchOptions strips CODEX_HOME for the personal CLI. Watch the same default
 // profile, without opening auth.json or storing account IDs or credentials.
@@ -52,7 +67,7 @@ export class LocalLogin {
     } catch (error) {
       // A token can be revoked after dispatch, or live only in the OS keyring.
       // Discard this generation on the NEXT request. Never replay a turn.
-      if (loginRejected(error)) {
+      if (client.options.mode === 'chatgpt' && loginRejected(error)) {
         client.loginRejected = true;
         throw Error('local_login_changed');
       }

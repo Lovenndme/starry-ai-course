@@ -1,10 +1,12 @@
 import { memo, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '../assets/icons';
-import { mediaUrl, type Media, type Progress } from '../lib/xiaolan';
+import { mediaUrl, type Media, type Message, type Progress } from '../lib/xiaolan';
 import { ChatIcon, CopyButton, XiaolanReply } from './XiaolanReply';
 import '../styles/xiaolan-timeline.css';
 
 type Tool = Extract<Progress, { kind: 'tool' }>;
+export const compactionTool = '压缩上下文';
+export const autoCompactedLabel = '上下文已自动压缩';
 type Preview = (file: Media) => void;
 type Block = { key: string; text: string } | { key: string; category: string; tools: Tool[] };
 const noFiles: Media[] = [];
@@ -20,9 +22,9 @@ function blocks(progress: Progress[]) {
       list.push({ key, text: typeof item === 'string' ? item : item.text });
       return;
     }
-    const category = ['查看图片', '协作处理'].includes(item.label) ? item.label : 'tools';
+    const category = ['查看图片', '协作处理', compactionTool].includes(item.label) ? item.label : 'tools';
     const last = list.at(-1);
-    if (last && 'tools' in last && last.category === category) last.tools.push(item);
+    if (last && 'tools' in last && last.category === category && category !== compactionTool) last.tools.push(item);
     else list.push({ key, category, tools: [item] });
   });
   return list;
@@ -204,13 +206,25 @@ function ToolGroup({ tools, running, onPreview, liveTitle, details }: LiveHeadin
   </div>;
 }
 
+export function CompactNotice({ status, note, automatic }: Pick<NonNullable<Message['compaction']>, 'status' | 'note'> & { automatic?: boolean }) {
+  const label = status === 'running' ? '正在压缩上下文' : status === 'interrupted' ? '上下文压缩已停止'
+    : status === 'failed' ? '上下文压缩未完成' : automatic ? autoCompactedLabel : '上下文已压缩';
+  return <div role="status" className="xl-compaction">
+    <ChatIcon name="compact"/><span className={status === 'running' ? 'xl-run-live-text' : undefined}>{label}</span>
+    {note && <span>{note}</span>}
+  </div>;
+}
+
 export const XiaolanTimeline = memo(function XiaolanTimeline({ progress, running, preview, onPreview, liveTitle, details }: LiveHeading & {
   progress: Progress[]; running: boolean; preview?: string; onPreview?: Preview;
 }) {
   const groups = blocks(progress);
   return <div className="xl-timeline" role="group" aria-label="工作过程">
     {groups.map((block, index) => 'tools' in block
-      ? <ToolGroup key={block.key} tools={block.tools} running={running} onPreview={onPreview}
+      ? block.category === compactionTool
+        ? <CompactNotice key={block.key} automatic status={block.tools[0].failed ? 'failed' :
+          block.tools[0].running ? (running ? 'running' : 'interrupted') : 'completed'}/>
+        : <ToolGroup key={block.key} tools={block.tools} running={running} onPreview={onPreview}
           liveTitle={index === groups.length - 1 ? liveTitle : undefined}
           details={index === groups.length - 1 ? details : undefined}/>
       : <div key={block.key} className="xl-update" aria-live={running ? 'polite' : undefined}>

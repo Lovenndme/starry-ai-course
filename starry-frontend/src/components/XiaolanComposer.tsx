@@ -5,7 +5,7 @@ import type { Media, Upload } from '../lib/xiaolan';
 import { fileSize, groupFiles } from '../lib/xiaolanFiles';
 import { blank, join, type Draft } from '../lib/xiaolanPending';
 import { plainPoints } from '../lib/xiaolanPoint';
-import { longest, roomFor, splitQuote } from '../lib/xiaolanQuote';
+import { splitQuote } from '../lib/xiaolanQuote';
 import { canCall, isCalling } from '../lib/xiaolanNotify';
 import { ChatIcon } from './XiaolanReply';
 import { ApprovalBar, PermissionMenu, ProfileMenu, type Selector } from './XiaolanControls';
@@ -35,6 +35,7 @@ export function readUpload(file: File): Promise<Upload> {
 
 const commands = [
   { id: 'plan', label: '计划模式', icon: 'plan' },
+  { id: 'compact', label: '压缩上下文', icon: 'compact' },
   { id: 'attach', label: '添加图片或文件', icon: 'attach' },
   { id: 'model', label: '模型', icon: 'settings' },
   { id: 'effort', label: '思考强度', icon: 'settings' },
@@ -67,6 +68,7 @@ type ComposerProps = {
   api: Api; value: Draft; update: (value: Partial<Draft>) => void; field: RefObject<HTMLTextAreaElement | null>;
   add: (files: FileList | File[] | Media) => Promise<boolean | undefined>; reading: boolean; submit: (queue?: boolean) => void;
   newChat: () => void; search: () => void; inspect: () => void; focus: () => void; open: () => void;
+  compact: (command?: boolean) => void;
 };
 
 const wordsOf = (text: string) => splitQuote(plainPoints(text)).draft;
@@ -87,10 +89,9 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
   </div>;
 }
 
-export function XiaolanComposer({ api, value, update, field, add, reading, submit, newChat, search, inspect, focus, open }: ComposerProps) {
-  const { chat, busy, connecting, lost, error, stopping, steering, approval, models, select, setError } = api;
+export function XiaolanComposer({ api, value, update, field, add, reading, submit, newChat, search, inspect, focus, open, compact }: ComposerProps) {
+  const { chat, busy, connecting, lost, error, stopping, steering, approval, models, select } = api;
   const { draft, uploads, plan, quote } = value;
-  const room = roomFor(quote);
   const [menu, setMenu] = useState<Selector | 'add'>();
   const [dismissed, setDismissed] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -102,6 +103,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const [group, setGroup] = useState(0);
   const changeIdeas = useCallback(() => setGroup(i => (i + 1) % ideas.length), []);
   const plus = useRef<HTMLButtonElement>(null);
+  const context = useRef<HTMLButtonElement>(null);
   const listId = useId();
   const ideasId = useId();
   const sessionId = chat?.sessionId;
@@ -112,14 +114,16 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const lock = blocked || busy || reading || paused;
   const pendingText = !!draft.trim();
   const canSend = !lock && (pendingText || !!uploads.length);
-  const canQueue = !blocked && busy && chat?.requestId && !stopping && !reading && !uploads.length && pendingText && (chat.queue?.length || 0) < 5;
-  const canSteer = !blocked && busy && chat?.canSteer && !stopping && !approval && !reading && !uploads.length;
+  const reserved = draft.trim().toLowerCase() === '/compact';
+  const canQueue = !blocked && busy && chat?.requestId && !chat.compacting && !reserved && !stopping && !reading && !uploads.length && pendingText;
+  const canSteer = !blocked && busy && chat?.canSteer && !reserved && !stopping && !approval && !reading && !uploads.length;
   // A question takes the place of the composer, but never in the middle of a sentence.
   const asked = typing ? undefined : approval;
   const suggest = !lock && !dismissed && !menu && !composing;
-  const keyword = draft.slice(1).toLowerCase();
-  const matches = suggest && /^\/[\w-]*$/.test(draft) ? commands.filter(c => {
+  const keyword = suggest && /^\/[\w-]*$/.test(draft) ? draft.slice(1).toLowerCase() : null;
+  const matches = keyword !== null ? commands.filter(c => {
     if (c.id === 'permission' && plan && keyword !== c.id) return false;
+    if (c.id === 'compact' && !chat.canCompact && keyword !== c.id) return false;
     if ((c.id === 'model' || c.id === 'effort') && (!models.length || !chat?.profile)) return false;
     if (c.id === 'effort' && !models.some(m => m.model === chat?.profile?.model &&
       (m.provider || 'openai') === (chat?.profile?.provider || 'openai') && m.efforts.length)) return false;
@@ -130,7 +134,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   // Only offer media that this thread already owns. A partial newer output
   // should not hide its most recent completed version.
   const available = useMemo(() => {
-    if (busy || !chat?.messages.length || uploads.length >= 6) return [];
+    if (busy || !chat?.messages.length) return [];
     const remaining = uploadLimit - uploads.reduce((n, f) => n + (f.size || 0), 0);
     const titles = new Set<string>();
     const duplicates = new Set<string>();
@@ -153,8 +157,10 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const references = mention ? available.filter(f => f.title.toLowerCase().includes(mention[1].toLowerCase())).slice(0, 40) : [];
   const count = matches.length || references.length;
   const chosen = Math.min(cursor, count - 1);
-  const usage = chat?.messages.at(-1)?.usage;
+  const usage = chat.canCompact || busy ? chat.messages.at(-1)?.usage : undefined;
   const percent = usage && usage.window ? Math.min(100, Math.round(usage.used * 100 / usage.window)) : undefined;
+  const contextLabel = percent === undefined ? '上下文' : '上下文已用 ' + percent + '%';
+  const stopLabel = chat.compacting ? '停止压缩' : '停止生成';
   const measure = () => {
     const el = field.current;
     if (el) {
@@ -210,7 +216,6 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     setMenu(undefined);
     const pos = field.current?.selectionStart ?? draft.length;
     const trigger = pos && /[\w.@＠%+-]/.test(draft[pos - 1]) ? ' @' : '@';
-    if (draft.length + trigger.length > room) { setError('消息请控制在 8000 字内。'); return; }
     const next = pos + trigger.length;
     update({ draft: draft.slice(0, pos) + trigger + draft.slice(pos) });
     setDismissed(false);
@@ -235,6 +240,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     if (id === 'permission' && plan) return;
     setMenu(undefined);
     setDismissed(true);
+    if (id === 'compact') return compact(true);
     update({ draft: '', ...(id === 'plan' ? { plan: !plan } : {}) });
     if (id === 'new') newChat();
     else if (id === 'search') search();
@@ -246,19 +252,15 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   }
   function combined(text: string) {
     const { draft: words, quote: about } = join(value, { ...blank, ...splitQuote(plainPoints(text)) });
-    if (words.length <= roomFor(about)) return { draft: words, quote: about };
-    setError('合并后的消息超过 8000 字，请先精简输入框的内容。');
+    return { draft: words, quote: about };
   }
   function restore(text: string) {
-    const result = combined(text);
-    if (!result) return;
-    update(result);
+    update(combined(text));
     focus();
   }
   async function changeQueue(id: string, text?: string) {
     if (blocked || steering || stopping) return;
     const result = text === undefined ? undefined : combined(text);
-    if (text !== undefined && !result) return;
     const source = field.current;
     setEditingQueue(true);
     // The server may remove the item just before a thread switch detaches
@@ -304,7 +306,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           <ChatIcon name="plan"/>计划模式<Icon name="close"/>
         </button>}
         {quote && <Quoting key={quote} quote={quote} drop={() => { update({ quote: undefined }); focus(); }}/>}
-        <textarea ref={field} rows={1} value={draft} maxLength={room} aria-label="输入消息"
+        <textarea ref={field} rows={1} value={draft} aria-label="输入消息"
           aria-controls={count ? listId : undefined} aria-activedescendant={count ? listId + chosen : undefined}
           aria-autocomplete="list"
           placeholder={uploads.length ? '想让小蓝怎样处理附件？' : canSteer ? '补充要求，或按 Tab 排到下一轮' : busy ? '可以先写下一条消息…' :
@@ -370,6 +372,10 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
               onClick={() => { setMenu(undefined); update({ plan: !plan }); focus(); }}>
               <ChatIcon name="plan"/>计划模式{plan && <Icon name="tick"/>}
             </button>
+            {chat.canCompact && <button role="menuitem" type="button" disabled={lock}
+              onClick={() => { setMenu(undefined); compact(); }}>
+              <ChatIcon name="compact"/>压缩上下文<kbd>/compact</kbd>
+            </button>}
             <button role="menuitem" type="button" disabled={lock || !!draft}
               onClick={() => { setMenu(undefined); setDismissed(false); setCursor(0); update({ draft: '/' }); focus(); }}>
               <ChatIcon name="slash"/>快捷命令<kbd>/</kbd>
@@ -378,14 +384,21 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           <PermissionMenu {...menuProps} value={chat?.permission || 'full'} plan={plan}
             onSelect={permission => { void select(sessionId, false, permission); focus(); }}/>
           <div className="xl-fill"/>
-          {draft.length >= room - 500 && <span className="xl-limit">{longest - room + draft.length}/{longest}</span>}
-          {percent !== undefined && <span className="xl-usage" tabIndex={0} data-xl-tip={'上下文已用 ' + percent + '%'} aria-label={'上下文已用 ' + percent + '%'}>
-            <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+          {(chat.canCompact || percent !== undefined) && <button type="button" ref={context} className="xl-tool xl-usage"
+            data-xl-tip={contextLabel} aria-label={contextLabel} aria-haspopup="menu" aria-expanded={menu === 'context'}
+            onClick={() => setMenu(menu === 'context' ? undefined : 'context')}>
+            {percent === undefined ? <ChatIcon name="compact"/> : <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
               <circle cx="10" cy="10" r="7" fill="none" stroke="var(--xl-line)" strokeWidth="1.9"/>
               <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" strokeWidth="1.9" pathLength="100"
                 strokeDasharray={percent + ' 100'} transform="rotate(-90 10 10)"/>
-            </svg>
-          </span>}
+            </svg>}
+          </button>}
+          {menu === 'context' && <XiaolanMenu anchor={context} label="上下文" align="end" className="xl-context-menu" close={() => setMenu(undefined)}>
+            <div className="xl-menu-head"><span>{contextLabel}</span><span>接近上限时自动压缩</span></div>
+            <button type="button" role="menuitem" disabled={lock || !chat.canCompact} onClick={() => { setMenu(undefined); compact(); }}>
+              <ChatIcon name="compact"/>压缩上下文<kbd>/compact</kbd>
+            </button>
+          </XiaolanMenu>}
           {chat?.profile && <ProfileMenu {...menuProps} value={chat.profile} models={models}
             onSelect={profile => { void select(sessionId, false, undefined, profile); focus(); }}/>}
           {canQueue && <button type="button" className="xl-tool xl-queue-add" aria-label="加入队列" data-xl-tip="加入队列 (Tab)"
@@ -393,7 +406,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
           {canSteer && pendingText && <button type="submit" className="xl-tool xl-steer" aria-label="补充要求" data-xl-tip="补充要求 (Enter)"
             disabled={steering}>{steering ? <i className="xl-spinner"/> : <ChatIcon name="steer"/>}</button>}
           {busy
-            ? <button type="button" className="xl-send xl-stop" aria-label="停止生成" data-xl-tip="停止生成" disabled={stopping || !chat?.requestId}
+            ? <button type="button" className="xl-send xl-stop" aria-label={stopLabel} data-xl-tip={stopLabel} disabled={stopping || !chat?.requestId}
                 onClick={e => {
                   // The second click of a double-click on the button that was here before.
                   if (e.detail > 1) return;

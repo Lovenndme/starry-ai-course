@@ -360,6 +360,9 @@
 .xl-mode-list button span, .xl-model-list button span, .xl-effort-list button span, .xl-commands button > code { margin-right: auto; }
 .xl-add-menu button > svg + svg { margin-left: auto; }
 .xl-chat .xl-mode-list { width: 330px; }
+.xl-chat .xl-context-menu { width: 266px; }
+.xl-context-menu .xl-menu-head { gap: 8px; flex-wrap: wrap; padding-bottom: 8px; }
+.xl-context-menu .xl-menu-head > :first-child { color: var(--xl-ink); }
 .xl-chat .xl-commands { width: 280px; }
 .xl-chat .xl-references { width: 360px; }
 .xl-references button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: auto; }
@@ -491,6 +494,9 @@
   color: var(--xl-dim); background: var(--xl-popover); border: 1px solid var(--xl-stroke); border-radius: 50%; box-shadow: var(--xl-shadow);
 }
 .xl-execution { color: var(--xl-dim); font-size: 13px; line-height: 1.6; margin-bottom: 12px; }
+.xl-compaction { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--xl-dim); font-size: 14px; line-height: 1.6; }
+.xl-reply > .xl-compaction { margin-top: 14px; }
+.xl-compaction span + span { color: var(--xl-quiet); font-size: 13px; }
 .xl-process { padding: 2px 0; text-align: left; }
 .xl-process time, .xl-activity time { font-size: 12px; font-variant-numeric: tabular-nums; color: var(--xl-quiet); white-space: nowrap; }
 .xl-process svg { transition: transform .15s ease-out; }
@@ -597,7 +603,8 @@
 .xl-controls .xl-effort, .xl-controls .xl-permission { flex: none; }
 .xl-profile-pair { display: inline-flex; align-items: center; min-width: 0; gap: 2px; }
 .xl-profile-pair .xl-model { max-width: 220px; }
-.xl-controls .xl-usage { display: flex; align-items: center; margin: 0 6px; color: var(--xl-dim); }
+.xl-controls .xl-usage { display: flex; align-items: center; color: var(--xl-dim); }
+.xl-chat .xl-usage svg { width: 16px; height: 16px; }
 .xl-controls .xl-plus:disabled { color: var(--xl-dim); }
 .xl-controls button:disabled:is(.xl-permission,.xl-model,.xl-effort) { opacity: .72; }
 .xl-controls .xl-permission[data-mode=read-only]:disabled { color: var(--xl-dim); opacity: 1; }
@@ -607,7 +614,6 @@
   .xl-controls button:disabled:is(.xl-plus,.xl-permission,.xl-model,.xl-effort) { opacity: 1; }
   .xl-controls button:disabled:is(.xl-permission:not([data-mode=full]),.xl-model,.xl-effort) { color: var(--xl-dim); }
 }
-.xl-limit { color: var(--xl-dim); font-size: 12px; }
 .xl-chat .xl-send {
   width: 32px; height: 32px; flex: none; margin-left: 6px; color: var(--xl-bg); background: var(--xl-ink); border-radius: 50%;
 }
@@ -751,7 +757,7 @@
   .xl-user { max-width: 90%; }
   .xl-footer { width: calc(100% - 4px); padding-bottom: max(14px,env(safe-area-inset-bottom)); }
   .xl-controls :is(.xl-model,.xl-effort,.xl-permission) { gap: 2px; padding: 0 6px; }
-  .xl-controls .xl-usage, .xl-limit { display: none; }
+  .xl-controls .xl-usage { display: none; }
 }
 @container xl-chat (max-width: 475px) {
   .xl-ideas { display: grid; grid-template-columns: auto auto; }

@@ -21,12 +21,11 @@ export function TimeLeft({ until }: { until: number }) {
   return <time>{seconds < 60 ? seconds + ' 秒' : Math.round(seconds / 60) + ' 分钟'}</time>;
 }
 
-/** As long as the gateway waits for an answer. */
-const patience = 5 * 60000;
 /** Empties round the ball as the time to answer runs out. */
-export function TimeRing({ until }: { until: number }) {
+export function TimeRing({ until, timeoutMs }: { until: number; timeoutMs: number }) {
+  const percent = Math.min(100, useTimeLeft(until) / timeoutMs * 100);
   return <svg className="xl-ring is-time" viewBox="0 0 66 66" aria-hidden="true">
-    <circle cx="33" cy="33" r="31.5" pathLength="100" style={{ strokeDasharray: useTimeLeft(until) / patience * 100 + ' 100' }}/>
+    <circle cx="33" cy="33" r="31.5" pathLength="100" style={{ strokeDasharray: percent + ' 100' }}/>
   </svg>;
 }
 

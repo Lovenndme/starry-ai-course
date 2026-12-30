@@ -89,7 +89,7 @@ export const outputTool = {
     type: 'object', additionalProperties: false,
     properties: {
       filename: { type: 'string', description: '例如 index.html，不含目录' },
-      part: { type: 'integer', minimum: 1, maximum: 64 },
+      part: { type: 'integer', minimum: 1 },
       content: { type: 'string', description: '这一段完整原文，不加 Markdown 围栏' },
     },
     required: ['filename', 'part', 'content'],
@@ -101,7 +101,7 @@ export function outputWriter(cwd, signal) {
   let tail = Promise.resolve(), closed = false, total = 0, segments = 0;
   async function write({ filename, part, content } = {}) {
     if (!validName(filename) || !/\.(?:html?|svg|css|[cm]?js|ts|md|txt|json|csv|xml|ya?ml|py)$/i.test(filename) ||
-        typeof content !== 'string' || !content || !Number.isInteger(part) || part < 1 || part > 64) {
+        typeof content !== 'string' || !content || !Number.isSafeInteger(part) || part < 1) {
       throw Error('output_format');
     }
     const file = files.get(filename);

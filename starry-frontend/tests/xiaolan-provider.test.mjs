@@ -1,10 +1,27 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, readdir, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { configuration } from '../scripts/xiaolan-codex-server.mjs';
 import { launchOptions } from '../scripts/xiaolan/codex.mjs';
+
+test('通过项目目录别名启动网关仍会进入主程序，导入模块时不启动监听', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'xl-entry-'));
+  const alias = path.join(dir, 'scripts');
+  t.after(async () => {
+    await unlink(alias).catch(error => { if (error.code !== 'ENOENT') throw error; });
+    await rmdir(dir);
+  });
+  await symlink(path.resolve(import.meta.dirname, '../scripts'), alias, 'junction');
+  // Deliberately stop at the production guard, before any listener or database.
+  const result = spawnSync(process.execPath, [path.join(alias, 'xiaolan-codex-server.mjs'), '--local'], {
+    env: { ...process.env, NODE_ENV: 'production' }, encoding: 'utf8', windowsHide: true, timeout: 10000,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /生产环境禁止桌面登录/);
+});
 
 test('本机配置保留 GPT 默认并公开已配置的 DeepSeek 选项', () => {
   const cfg = configuration({
@@ -53,6 +70,7 @@ test('本机 ChatGPT provider 使用独立 CODEX_HOME，登录凭据来源仍是
   assert.match(opts.env.CODEX_HOME, /openai-codex-home$/);
   assert.doesNotMatch(opts.env.CODEX_HOME, /Users[\\/]tester[\\/]\.codex$/);
   assert.match(opts.args.join(' '), /--forced-login-method chatgpt/);
+  assert.doesNotMatch(opts.args.join(' '), /model_catalog_json=|model_context_window=|model_auto_compact_token_limit=/);
   assert.match(opts.args.join(' '), /features\.default_mode_request_user_input=true/);
   assert.ok(opts.args.includes('tools.update_plan.enabled=true'));
 });

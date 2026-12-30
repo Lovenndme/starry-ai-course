@@ -73,8 +73,9 @@ export function useXiaolan(first?: string) {
       if (document.hidden) return;
       try {
         const rows = await findSessions('', controller.signal);
-        if (!controller.signal.aborted) setHistory(prev => prev.map(row =>
-          row.id === chat?.sessionId ? row : rows.find(item => item.id === row.id) || row));
+        if (controller.signal.aborted) return;
+        const byId = new Map(rows.map(row => [row.id, row]));
+        setHistory(prev => prev.map(row => row.id === chat?.sessionId ? row : byId.get(row.id) ?? row));
       } catch { /* A failed background refresh must not interrupt the foreground stream. */ }
     };
     const timer = window.setInterval(refresh, 6000);
@@ -162,7 +163,7 @@ export function useXiaolan(first?: string) {
     } catch (e) {
       if (signal.aborted) return;
       if (e instanceof ChatError && e.status && e.status < 500) {
-        if (!watch) {
+        if (!watch && !turn.after) {
           // Turned down before it began. The text goes back into the composer.
           settle(drafts, { sessionId: turn.sessionId, messages: [] });
           setChat(dropSent);
@@ -270,6 +271,22 @@ export function useXiaolan(first?: string) {
       profile: chat.profile, permission: chat.permission }, ctrl, false);
     return id;
   }
+  function compact(plan: boolean) {
+    if (locked.current || !chat || lost || chat.archived || chat.queue?.length || chat.requestId) return false;
+    const tail = chat.messages.at(-1);
+    const after = tail?.compaction?.requestId || tail?.id;
+    if (!chat.canCompact || !after) {
+      setError('请先用当前模型完成一轮对话，再压缩上下文。');
+      return false;
+    }
+    locked.current = true;
+    setError('');
+    connection.current?.abort();
+    const ctrl = connection.current = new AbortController();
+    void stream({ sessionId: chat.sessionId, requestId: requestId(), after, plan,
+      profile: chat.profile, permission: chat.permission }, ctrl, false);
+    return true;
+  }
   function resumeQueue() {
     const item = chat?.queue?.[0];
     if (locked.current || !chat || !item || chat.archived || lost) return;
@@ -281,7 +298,7 @@ export function useXiaolan(first?: string) {
       profile: chat.profile, permission: chat.permission }, ctrl, false);
   }
   async function queue(text: string, accepted: () => void) {
-    if (!chat?.requestId || !text.trim() || stopping || lost || queuing.current) return;
+    if (!chat?.requestId || chat.compacting || !text.trim() || stopping || lost || queuing.current) return;
     const signal = connection.current?.signal;
     queuing.current = true;
     try {
@@ -376,5 +393,5 @@ export function useXiaolan(first?: string) {
   }
 
   return { chat, visit, history, video, sharing, models, error, setError, busy, connecting, stopping, steering, lost, approval,
-    decideApproval, select, send, stop, steer, remove, queue, unqueue, resumeQueue, organize, restore, search: findSessions };
+    decideApproval, select, send, compact, stop, steer, remove, queue, unqueue, resumeQueue, organize, restore, search: findSessions };
 }

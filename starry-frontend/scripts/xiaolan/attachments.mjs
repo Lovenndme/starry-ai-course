@@ -1,7 +1,6 @@
 import { decodeDocument, placeUpload, undoUpload, validName } from './workspace.mjs';
 import { normalizeUpload, Problem } from './storage.mjs';
 
-export const MAX_FILES = 6;
 const limit = 8 * 1024 * 1024;
 const invalid = () => new Problem(400, '请上传受支持的文件或选择当前对话中的附件。');
 const imageExt = /\.(?:jpe?g|png|webp)$/i;
@@ -15,14 +14,21 @@ function imageCopyName(title, mime) {
 // placed from the saved immutable version, never from a browser-supplied path.
 export async function prepareAttachments(chats, chat, cwd, attachments) {
   const staged = [], reused = new Set();
-  const previous = chat.messages.flatMap(m => m.media);
-  let total = 0;
+  let total = 0, previous;
   for (const input of attachments) {
     if (!input || typeof input !== 'object' || input.imageName !== undefined &&
         (input.filename !== undefined || input.mediaName !== undefined || typeof input.imageName !== 'string')) throw invalid();
     let bytes, original, title, image = false;
     if (input.mediaName !== undefined) {
-      original = previous.find(f => f.name === input.mediaName);
+      // Most turns don't reuse a file. For a batch, index the saved versions
+      // once and keep the original entry even if a file was reused earlier.
+      if (!previous) {
+        previous = new Map();
+        for (const message of chat.messages) for (const file of message.media) {
+          if (!previous.has(file.name)) previous.set(file.name, file);
+        }
+      }
+      original = previous.get(input.mediaName);
       if (!original || reused.has(original.name) || original.draft || input.dataUrl !== undefined || input.filename !== undefined ||
           !['upload','image','vector','attachment','file'].includes(original.kind)) throw invalid();
       reused.add(original.name);

@@ -1,7 +1,8 @@
 import { id, Problem } from './storage.mjs';
 
-// How long a question or an operation waits for the student.
-export const patience = 5 * 60000;
+// Permissions and external forms expire closed. A native question only
+// expires when the App Server supplies a deadline for that request.
+export const approvalTimeoutMs = 5 * 60000;
 
 function describe({ kind, params: p }) {
   if (kind === 'item/tool/requestUserInput') {
@@ -40,13 +41,23 @@ export function waitForDecision(active, request, broadcast) {
     broadcast('status', '此操作需要其他授权方式，已拒绝');
     return 'decline';
   }
+  const requested = request.kind === 'item/tool/requestUserInput' ? request.params.autoResolutionMs : approvalTimeoutMs;
+  const timeoutMs = Number.isSafeInteger(requested) && requested >= 0 ? requested : undefined;
+  if (timeoutMs === 0) return 'decline';
   const approvalId = id();
-  const until = Date.now() + patience;
+  const until = timeoutMs === undefined ? undefined : Date.now() + timeoutMs;
   // Worked out whenever it is sent: a window opened later shows the time that is left by then.
-  const view = { approvalId, kind: request.kind, ...prompt, get left() { return until - Date.now(); } };
+  const view = { approvalId, kind: request.kind, ...prompt, timeoutMs,
+    get left() { return until === undefined ? undefined : Math.max(0, until - Date.now()); } };
   return new Promise(resolve => {
     const decline = () => finish('decline');
-    const timer = setTimeout(decline, patience).unref();
+    let timer;
+    // Node turns delays above the signed 32-bit range into a 1 ms timer.
+    const schedule = ms => {
+      timer = ms > 0x7fffffff
+        ? setTimeout(() => schedule(view.left), 0x7fffffff).unref()
+        : setTimeout(decline, ms).unref();
+    };
     const finish = (decision, answers) => {
       if (!active.approvals.delete(approvalId)) return;
       clearTimeout(timer);
@@ -56,6 +67,7 @@ export function waitForDecision(active, request, broadcast) {
     };
     active.approvals.set(approvalId, { view, requestId: request.requestId, finish });
     active.controller.signal.addEventListener('abort', decline, { once: true });
+    if (timeoutMs !== undefined) schedule(timeoutMs);
     broadcast('approval', view);
   });
 }

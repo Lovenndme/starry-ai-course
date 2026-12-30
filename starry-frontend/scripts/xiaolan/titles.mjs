@@ -2,8 +2,21 @@
 const collapse = text => text.replace(/\s+/g, ' ').trim();
 const wordless = '看图聊聊';
 
+// Avoid expanding a whole pasted document to an array of code points just
+// to name the chat or check whether the opening title is still in use.
+function beginning(text, length) {
+  let prefix = '';
+  for (const [word] of text.matchAll(/\S+/g)) {
+    if (prefix) prefix += ' ';
+    prefix += word.slice(0, length - prefix.length);
+    if (prefix.length >= length) break;
+  }
+  return prefix;
+}
+
 export function openingTitle(text, files) {
-  const title = collapse(text || files[0]?.title || wordless);
+  // Allow two UTF-16 units per character, plus a space and punctuation.
+  const title = beginning(text || files[0]?.title || wordless, 32 * 2 + 4);
   const chars = [...title];
   if (chars.length <= 32) return title;
   // Prefer a complete opening request to a fragment of the next sentence.
@@ -14,7 +27,7 @@ export function openingTitle(text, files) {
 
 /** Whether a title is still the start of the first message, wherever that was cut. Any other was chosen by somebody. */
 export const isOpening = (title, text, files) => [text, files[0]?.title, wordless]
-  .some(source => source && collapse(source).startsWith(title.replace(/…$/, '')));
+  .some(source => source && beginning(source, title.length).startsWith(title.replace(/…$/, '')));
 
 // Words that say nothing about a work, alone or strung together. The names of untitled pictures are made of them too.
 const plain = '(?:index|main|home|page|app|web|site|title|demo|test|example|sample|output|result|final|draft|new|my|untitled|' +
