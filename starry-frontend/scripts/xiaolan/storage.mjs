@@ -22,6 +22,20 @@ const invalidImage = () => new Problem(400, '请上传有效的 PNG、JPG 或 We
 
 // Also used for an interrupted turn recovered after a gateway restart.
 export function finishActivity(message) {
+  for (const agent of message.agents || []) {
+    delete agent.canStop;
+    delete agent.channel;
+    delete agent.caption;
+    delete agent.retrying;
+    if (['starting', 'running', 'waiting', 'stopping'].includes(agent.status)) {
+      // A gateway restart is not confirmation that the native child stopped.
+      agent.status = 'unknown';
+      agent.endedAt = Date.now();
+    }
+    for (const item of agent.activity || []) {
+      if (item.running) { item.running = false; item.stopped = true; }
+    }
+  }
   if (message.preview) {
     (message.progress ??= []).push({ kind: 'update', text: message.preview.slice(0, 4096) });
     delete message.preview;
@@ -74,7 +88,7 @@ function webMessages(chat) {
 
 function decode(row) {
   return { ...row, messages: JSON.parse(row.messages), profile: JSON.parse(row.profile),
-    queue: JSON.parse(row.queue), native: JSON.parse(row.native) };
+    queue: JSON.parse(row.queue), native: JSON.parse(row.native), branch: JSON.parse(row.branch) ?? undefined };
 }
 
 /** Sets the headers for a file that Xiaolan or the student made. If it goes out as a page, returns what to do to it first. */
@@ -109,6 +123,8 @@ export class Chats {
       ' messages TEXT NOT NULL, updated INTEGER NOT NULL, running INTEGER NOT NULL,' +
       " permission TEXT NOT NULL DEFAULT 'full');" +
       'CREATE TABLE IF NOT EXISTS empty_workspaces (id TEXT PRIMARY KEY, identity TEXT NOT NULL);' +
+      'CREATE TABLE IF NOT EXISTS fork_history (owner TEXT, provider TEXT, thread TEXT, parent TEXT, permission TEXT,' +
+      ' PRIMARY KEY(owner,provider,thread));' +
       'CREATE INDEX IF NOT EXISTS chat_history ON chats (owner, updated DESC);');
     const columns = this.db.prepare('PRAGMA table_info(chats)').all().map(row => row.name);
     if (!columns.includes('permission')) this.db.exec("ALTER TABLE chats ADD COLUMN permission TEXT NOT NULL DEFAULT 'full'");
@@ -118,11 +134,11 @@ export class Chats {
       // How the last reply ended, if nobody had the chat open.
       unread: "TEXT NOT NULL DEFAULT ''",
       // The words it opened with, once the title is something else. From then on only a person renames it.
-      opening: 'TEXT',
+      opening: 'TEXT', branch: 'TEXT',
     })) {
       if (!columns.includes(key)) this.db.exec('ALTER TABLE chats ADD COLUMN ' + key + ' ' + schema);
     }
-    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread,opening) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
+    this.write = this.db.prepare('INSERT INTO chats (id,owner,title,messages,updated,running,permission,profile,queue,native,unread,opening,branch) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET ' +
       'title=excluded.title,messages=excluded.messages,updated=excluded.updated,running=excluded.running,permission=excluded.permission,' +
       'profile=excluded.profile,queue=excluded.queue,native=excluded.native,unread=excluded.unread,opening=excluded.opening WHERE owner=excluded.owner');
     for (const row of this.db.prepare('SELECT * FROM chats WHERE running=1').all()) {
@@ -152,8 +168,12 @@ export class Chats {
       "OR EXISTS (SELECT 1 FROM json_each(m.value,'$.additions') a WHERE instr(lower(json_extract(a.value,'$.text')),lower(?))>0)))" : '';
     // Messages are JSON arrays. SQLite can check their byte length without
     // loading every transcript to compare it against the empty array.
-    return this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND octet_length(messages)>octet_length('[]')" +
+    const rows = this.db.prepare("SELECT id,title,updated,running,pinned,archived,unread FROM chats WHERE owner=? AND octet_length(messages)>octet_length('[]')" +
       filter + ' ORDER BY updated DESC').all(owner, ...(query ? Array(6).fill(query) : []));
+    const parents = new Set(this.db.prepare("SELECT DISTINCT json_extract(branch,'$.sessionId') AS source FROM chats " +
+      'WHERE owner=? AND branch IS NOT NULL').all(owner).map(row => row.source));
+    for (const row of rows) if (parents.has(row.id)) row.hasBranches = true;
+    return rows;
   }
 
   /** What the launcher speaks of while no window is open: chats at work, and works nobody has seen yet. */
@@ -293,7 +313,8 @@ export class Chats {
     const last = chat.messages.at(-1);
     chat.running = Number(last?.status === 'running' || last?.compaction?.status === 'running');
     this.write.run(chat.id, chat.owner, chat.title, JSON.stringify(webMessages(chat)), chat.updated, chat.running, chat.permission || 'full',
-      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null);
+      chat.profile ? JSON.stringify(chat.profile) : null, JSON.stringify(chat.queue || []), JSON.stringify(chat.native || {}), chat.unread || '', chat.opening ?? null,
+      chat.branch ? JSON.stringify(chat.branch) : null);
   }
 
   /** A put() together with a step outside the database, or neither. The step answers with the way back from it.
@@ -326,7 +347,30 @@ export class Chats {
     this.db.prepare('DELETE FROM empty_workspaces WHERE id=?').run(id);
   }
 
-  remove(owner, sessionId, emptyDirectory) {
+  // Codex refuses thread/delete while a fork uses that rollout. Keep only
+  // native IDs required to retry, never a second copy of the conversation.
+  hasFork(owner, provider, thread) {
+    return !!this.db.prepare("SELECT 1 FROM chats, json_each(chats.native) ref WHERE owner=? AND branch IS NOT NULL " +
+      "AND ref.key=? AND json_extract(ref.value,'$.parent')=? UNION ALL " +
+      'SELECT 1 FROM fork_history WHERE owner=? AND provider=? AND parent=? LIMIT 1')
+      .get(owner, provider, thread, owner, provider, thread);
+  }
+
+  releasedHistory() {
+    return this.db.prepare('SELECT * FROM fork_history').all()
+      .filter(row => !this.hasFork(row.owner, row.provider, row.thread));
+  }
+
+  forgetHistory({ owner, provider, thread }) {
+    this.db.prepare('DELETE FROM fork_history WHERE owner=? AND provider=? AND thread=?').run(owner, provider, thread);
+  }
+
+  retainHistory(chat, provider, ref) {
+    this.db.prepare('INSERT OR IGNORE INTO fork_history (owner,provider,thread,parent,permission) VALUES (?,?,?,?,?)')
+      .run(chat.owner, provider, ref.id, ref.parent ?? null, chat.permission);
+  }
+
+  remove(owner, sessionId, emptyDirectory, retained = {}) {
     const chat = this.get(owner, sessionId);
     if (chat.running) throw new Problem(409, '请先停止生成再删除。');
     rmSync(path.join(this.root, sessionId), { recursive: true, force: true });
@@ -335,6 +379,7 @@ export class Chats {
       if (emptyDirectory) {
         this.db.prepare('INSERT INTO empty_workspaces (id,identity) VALUES (?,?)').run(sessionId, emptyDirectory);
       }
+      for (const [provider, ref] of Object.entries(retained)) this.retainHistory(chat, provider, ref);
       this.db.prepare('DELETE FROM chats WHERE owner=? AND id=?').run(owner, sessionId);
       this.db.exec('COMMIT');
     } catch (error) {

@@ -405,6 +405,16 @@
 .xl-after { flex-wrap: wrap; margin: 8px 0 0 -6px; }
 .xl-after > span { padding-left: 6px; }
 .xl-after:empty { display: none; }
+.xl-fork-point {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px;
+  margin: 18px 0 4px; color: var(--xl-dim); font-size: 12px; white-space: nowrap;
+}
+.xl-fork-point::before, .xl-fork-point::after { content: ""; height: 1px; flex: 1; background: var(--xl-line); margin-inline: 4px; }
+.xl-fork-point > svg { width: 14px; height: 14px; }
+.xl-fork-point > span { order: 1; flex-basis: 100%; text-align: center; }
+.xl-chat .xl-fork-point .xl-action { font-size: 12px; color: var(--xl-ink); padding: 2px 5px; gap: 2px; }
+.xl-fork-point button svg { width: 12px; height: 12px; }
+.xl-chat .xl-fork[aria-busy=true] { opacity: 1; }
 .xl-markdown { overflow-wrap: anywhere; }
 .xl-markdown :where(p,ul,ol,blockquote,.xl-table,.xl-code,hr) { margin: 12px 0; }
 .xl-markdown h3 { font-size: 15px; line-height: 24px; font-weight: 700; margin: 20px 0 4px; }

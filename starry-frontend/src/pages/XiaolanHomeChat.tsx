@@ -6,7 +6,8 @@ import { ChatIcon, CopyButton, XiaolanReply } from '../components/XiaolanReply';
 import { ExecutionDetails, FileResult } from '../components/XiaolanControls';
 import { CompactNotice } from '../components/XiaolanTimeline';
 import { ExecutionButton, XiaolanExecution } from '../components/XiaolanExecution';
-import { executionView, type ExecutionChoice } from '../lib/xiaolanExecution';
+import { executionView, subagentView, type ExecutionChoice } from '../lib/xiaolanExecution';
+import { AgentsButton, XiaolanSubagents } from '../components/XiaolanSubagents';
 import { TopicActions, TopicDialog, XiaolanSidebar, type Page } from '../components/XiaolanSidebar';
 import { XiaolanSharing } from '../components/XiaolanSharing';
 import { XiaolanMemories } from '../components/XiaolanMemories';
@@ -101,6 +102,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const brought = useRef(false);
   const [inspector, setInspector] = useState<Media | 'list'>();
   const [executionChoice, setExecutionChoice] = useState<ExecutionChoice>();
+  const agentDrafts = useRef(new Map<string, string>());
   const returnToPlan = useRef<HTMLElement | null>(null);
   const lastWork = useRef<Media | 'list'>('list');
   if (inspector) lastWork.current = inspector;
@@ -124,6 +126,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   const versions = useMemo(() => new Map(groupFiles(messages).filter(group => group.length > 1)
     .flatMap(group => group.map((file, i) => [file.name, versionName(group, i)] as const))), [messages]);
   const current = history.find(h => h.id === sessionId);
+  const parent = chat.branch && history.find(h => h.id === chat.branch?.sessionId);
   const wanted = history.some(h => h.id !== sessionId && !h.archived && (h.waiting || h.unread));
   const draft = composerDraft(drafts, chat);
   // Let a sent message or a changed setting reach the gateway first.
@@ -133,10 +136,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
   // The work belongs to the chat. It steps aside with it.
   const work = page ? piece?.file : inspector;
   const execution = executionView(messages, narrow, executionChoice);
-  const planPanel = !work && !page ? execution.panel : undefined;
+  const agentsPanel = !work && !page ? subagentView(messages, narrow, executionChoice) : undefined;
+  const planPanel = !work && !page && !agentsPanel ? execution.panel : undefined;
+  const progressPanel = agentsPanel || planPanel;
   const proposal = planPanel && messages[messages.indexOf(planPanel) - 2];
   const { overlay, sidebar, covered } = arrange({
-    columns: planPanel ? planColumns : columns, work: !!(work || planPanel), docked, drawer,
+    columns: progressPanel ? planColumns : columns, work: !!(work || progressPanel), docked, drawer,
   });
   const beside = sidebar && !overlay;
   const workButton = work ? '收起作品' : narrow ? '对话文件' : '显示作品';
@@ -292,12 +297,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     focus();
     return item;
   }
-  function openExecution(selected: string) {
+  function openExecution(selected: string, team = false) {
     if (!tail) return;
     returnToPlan.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setDrawer(false);
     setInspector(undefined);
-    setExecutionChoice({ turn: tail.id, selected, narrow });
+    setExecutionChoice({ turn: tail.id, ...(team ? { agents: selected } : { selected }), narrow });
   }
   function hideExecution(focusTarget?: HTMLElement) {
     if (!tail) return;
@@ -397,10 +402,32 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     jump();
     focus();
   }
+  async function fork(reply = tail, command = false) {
+    if (!reply) { setError('先完成一轮对话，再从这里分叉。'); return; }
+    if (blocked || switchingDisabled || reply.status === 'running' || reply.compaction?.status === 'running') return;
+    const target = await api.fork(reply.id);
+    if (!target) return;
+    // Keep unsent text, files and quotes with the source chat.
+    if ((command || draft.draft.trim().toLowerCase() === '/fork') && drafts.get(sessionId)?.draft === draft.draft) {
+      update({ draft: '' });
+    }
+    setExecutionChoice(undefined);
+    await changeChat(target);
+  }
+  function forkAction(reply: Message | undefined, question = false) {
+    if (!reply || reply.pending || reply.status === 'running' || reply.compaction?.status === 'running' || chat.archived) return null;
+    const copying = api.forking === reply.id;
+    const label = copying ? '正在创建分支' : question ? '从这轮结束处分叉' : '从这里分叉到新对话';
+    return <button type="button" className="xl-action xl-fork" disabled={blocked || switchingDisabled} aria-busy={copying}
+      aria-label={label} data-xl-tip={label} onClick={() => void fork(reply)}>
+      {copying ? <i className="xl-spinner"/> : <ChatIcon name="fork"/>}
+    </button>;
+  }
   function submit(enqueue = false) {
     if (blocked || reading || !sessionId || steering || stopping) return;
     const { draft: text, uploads, plan, quote } = draft;
     if (text.trim().toLowerCase() === '/compact') return compact(true);
+    if (text.trim().toLowerCase() === '/fork') { void fork(tail, true); return; }
     if (!text.trim() && !uploads.length) return;
     const message = withQuote({ quote, draft: text.trim() });
     const accepted = () => {
@@ -477,7 +504,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     if (overlay && sidebar) closeSidebar();
     else if (work) dismissPreview();
     else if (page) closePage();
-    else if (planPanel) hideExecution();
+    else if (progressPanel) hideExecution();
     else onClose();
   }
   const tools = (face?: ReactNode) => <div className="xl-top-tools" inert={beside}><div>
@@ -504,7 +531,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
     onKeyDown={e => {
       // Don't exit a lesson preview or control the game behind the modal.
       if (e.key === 'Escape' || e.code === 'Space' || e.code === 'ArrowUp') e.stopPropagation();
-      if (edit || (planPanel && narrow) || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
+      if (edit || (progressPanel && narrow) || e.nativeEvent.isComposing || !commandKey(e) || e.altKey) return;
       const key = e.key.toLowerCase();
       if (key === 'b') {
         e.preventDefault();
@@ -526,6 +553,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
         {current && <TopicActions key={current.id} item={current} api={api} edit={setEdit} header/>}
         {execution.current && planPanel !== execution.current && <ExecutionButton reply={execution.current}
           open={() => openExecution(execution.current!.id)}/>}
+        {!!tail?.agents?.length && agentsPanel !== tail && <AgentsButton agents={tail.agents}
+          open={() => openExecution(tail.id, true)}/>}
       </header>
       {!welcome && <div className="xl-body">
         {!messages.length ? !lost && <div className="xl-content"><Waiting label="正在打开对话" lines={6}/></div> : <div className="xl-scroll" ref={scroll} onClickCapture={event => {
@@ -552,7 +581,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
           if (bottom.current) readingStep.current = null;
           setAway(!bottom.current);
         }}>
-          <div className="xl-content">
+          <div className="xl-content" key={sessionId}>
             {messages.map((m, i) => m.role === 'user'
               ? <article key={m.id} className="xl-user" aria-label="我" inert={m.pending}>
                   {m.media.length > 0 && <div className={'xl-user-files' + (m.media.length > 1 ? ' is-many' : '')}>
@@ -564,6 +593,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                     {m.text && <CopyButton value={saidIn(m).map(plainPoints).join('\n')} label="复制消息"/>}
                     <button type="button" className="xl-action" disabled={blocked || reading} data-xl-tip="放入输入框修改" aria-label="重用消息"
                       onClick={() => reuseQuestion(m, false, !!messages[i + 1]?.runtime?.plan)}><ChatIcon name="edit"/></button>
+                    {forkAction(messages[i + 1], true)}
                   </div>
                 </article>
               // The gateway names a reply only once it begins. Keyed by its question, it stays the same element.
@@ -572,6 +602,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                     onShowSteps={m !== tail && m.steps?.length ? () => openExecution(m.id) : undefined}
                     status={pendingAction || chat?.status ||
                     (m.text || m.proposal ? '正在回复' : undefined)}/>
+                  {!!m.agents?.length && (m !== tail || narrow) && <AgentsButton agents={m.agents}
+                    inline open={() => openExecution(m.id, true)}/>}
                   {m === tail && <CallOffer since={m.status === 'running' ? m.startedAt : undefined}/>}
                   {m.text && <XiaolanReply text={m.text} files={m.media} open={setInspector}/>}
                   {m.proposal && <section className="xl-proposal" id={'xl-proposal-' + m.id} tabIndex={-1} aria-label="计划">
@@ -594,6 +626,7 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                     {m.memorySaved && <button type="button" className="xl-action" onClick={() => openPage('memories')}>
                       <ChatIcon name="memory"/>已更新记忆</button>}
                     {m.text && m.status !== 'running' && <CopyButton value={m.text}/>}
+                    {forkAction(m)}
                     {m === tail && (m.status === 'failed' || m.status === 'interrupted') && (m.draftFrom || m.media.some(f => f.draft)) &&
                       <button type="button" className="xl-action" disabled={disabled || draft.plan} onClick={() => {
                         jump();
@@ -606,6 +639,12 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
                       </button>}
                   </div>
                   {m.compaction && <CompactNotice status={m.compaction.status} note={m.compaction.note}/>}
+                  {chat.branch?.messageId === m.id && <div className="xl-fork-point">
+                    <ChatIcon name="fork"/>从这里分叉
+                    {chat.branch.limited && <span>仅恢复已留存的文件</span>}
+                    {parent && <button type="button" className="xl-action" disabled={switchingDisabled}
+                      data-xl-tip={parent.title} onClick={() => changeChat(parent.id)}>查看原对话<Icon name="right"/></button>}
+                  </div>}
                 </article>)}
           </div>
           <XiaolanQuote scroll={scroll} field={field} take={takeQuote}/>
@@ -613,7 +652,8 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
         {away && <button className="xl-jump" type="button" aria-label="回到最新消息" onClick={jump}><ChatIcon name="arrowDown"/></button>}
       </div>}
       <XiaolanComposer key={visit} api={api} value={draft} update={update} add={add} reading={reading} open={open}
-        submit={submit} compact={compact} newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
+        submit={submit} compact={compact} fork={command => void fork(tail, command)}
+        newChat={() => changeChat()} search={search} inspect={() => setInspector('list')} field={field} focus={focus}/>
       {page && <section className="xl-page" aria-label={{ works: '作品', extensions: '扩展', memories: '记忆' }[page]}>
         <header className="xl-top">
           {tools()}
@@ -625,6 +665,15 @@ export default function XiaolanHomeChat({ onClose, first, still, tell, change }:
           : <XiaolanSharing sessionId={sessionId}/>}
       </section>}
     </Glide>
+    <Linger>{agentsPanel && <XiaolanSubagents key={agentsPanel.id} agents={agentsPanel.agents!}
+      sessionId={sessionId} narrow={narrow} history={agentsPanel !== tail} drafts={agentDrafts.current}
+      request={agentsPanel === tail && agentsPanel.status === 'running' && !blocked ? chat.requestId : undefined}
+      source={messages[messages.indexOf(agentsPanel) - 1]?.text} close={() => hideExecution()}
+      retry={disabled || draft.plan || draft.draft || draft.quote || draft.uploads.length ? undefined : text => {
+        setExecutionChoice({ turn: tail!.id, narrow });
+        update({ draft: text });
+        focus();
+      }}/>}</Linger>
     <Linger>{planPanel && <XiaolanExecution reply={planPanel} narrow={narrow} history={planPanel !== tail}
       close={() => hideExecution()} showProposal={proposal?.proposal ? readProposal : undefined}/>}</Linger>
     <Linger>{work && <XiaolanInspector selection={work} select={page ? file => setPiece({ ...piece!, file: file as Media }) : setInspector}

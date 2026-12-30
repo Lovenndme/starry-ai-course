@@ -36,6 +36,8 @@ export function readUpload(file: File): Promise<Upload> {
 const commands = [
   { id: 'plan', label: '计划模式', icon: 'plan' },
   { id: 'compact', label: '压缩上下文', icon: 'compact' },
+  { id: 'fork', label: '分叉到新对话', icon: 'fork' },
+  { id: 'agents', label: '委派给子智能体', icon: 'agents' },
   { id: 'attach', label: '添加图片或文件', icon: 'attach' },
   { id: 'model', label: '模型', icon: 'settings' },
   { id: 'effort', label: '思考强度', icon: 'settings' },
@@ -69,6 +71,7 @@ type ComposerProps = {
   add: (files: FileList | File[] | Media) => Promise<boolean | undefined>; reading: boolean; submit: (queue?: boolean) => void;
   newChat: () => void; search: () => void; inspect: () => void; focus: () => void; open: () => void;
   compact: (command?: boolean) => void;
+  fork: (command?: boolean) => void;
 };
 
 const wordsOf = (text: string) => splitQuote(plainPoints(text)).draft;
@@ -89,7 +92,7 @@ function Queue({ api, pending, change }: { api: Api; pending: boolean; change: (
   </div>;
 }
 
-export function XiaolanComposer({ api, value, update, field, add, reading, submit, newChat, search, inspect, focus, open, compact }: ComposerProps) {
+export function XiaolanComposer({ api, value, update, field, add, reading, submit, newChat, search, inspect, focus, open, compact, fork }: ComposerProps) {
   const { chat, busy, connecting, lost, error, stopping, steering, approval, models, select } = api;
   const { draft, uploads, plan, quote } = value;
   const [menu, setMenu] = useState<Selector | 'add'>();
@@ -114,7 +117,7 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const lock = blocked || busy || reading || paused;
   const pendingText = !!draft.trim();
   const canSend = !lock && (pendingText || !!uploads.length);
-  const reserved = draft.trim().toLowerCase() === '/compact';
+  const reserved = ['/compact', '/fork'].includes(draft.trim().toLowerCase());
   const canQueue = !blocked && busy && chat?.requestId && !chat.compacting && !reserved && !stopping && !reading && !uploads.length && pendingText;
   const canSteer = !blocked && busy && chat?.canSteer && !reserved && !stopping && !approval && !reading && !uploads.length;
   // A question takes the place of the composer, but never in the middle of a sentence.
@@ -124,6 +127,8 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
   const matches = keyword !== null ? commands.filter(c => {
     if (c.id === 'permission' && plan && keyword !== c.id) return false;
     if (c.id === 'compact' && !chat.canCompact && keyword !== c.id) return false;
+    if (c.id === 'fork' && empty) return false;
+    if (c.id === 'agents' && (plan || busy)) return false;
     if ((c.id === 'model' || c.id === 'effort') && (!models.length || !chat?.profile)) return false;
     if (c.id === 'effort' && !models.some(m => m.model === chat?.profile?.model &&
       (m.provider || 'openai') === (chat?.profile?.provider || 'openai') && m.efforts.length)) return false;
@@ -241,6 +246,12 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
     setMenu(undefined);
     setDismissed(true);
     if (id === 'compact') return compact(true);
+    if (id === 'fork') return fork(true);
+    if (id === 'agents') {
+      update({ draft: '请开两个子智能体并行处理以下任务，等它们完成后汇总结果。\n' });
+      focus();
+      return;
+    }
     update({ draft: '', ...(id === 'plan' ? { plan: !plan } : {}) });
     if (id === 'new') newChat();
     else if (id === 'search') search();
@@ -372,6 +383,10 @@ export function XiaolanComposer({ api, value, update, field, add, reading, submi
               onClick={() => { setMenu(undefined); update({ plan: !plan }); focus(); }}>
               <ChatIcon name="plan"/>计划模式{plan && <Icon name="tick"/>}
             </button>
+            {!empty && <button role="menuitem" type="button" disabled={lock}
+              onClick={() => { setMenu(undefined); fork(); }}>
+              <ChatIcon name="fork"/>分叉到新对话<kbd>/fork</kbd>
+            </button>}
             {chat.canCompact && <button role="menuitem" type="button" disabled={lock}
               onClick={() => { setMenu(undefined); compact(); }}>
               <ChatIcon name="compact"/>压缩上下文<kbd>/compact</kbd>

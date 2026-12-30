@@ -298,6 +298,9 @@ export function turnProgress({ emit, config, provider, cwd, media, task, signal 
   const hasActiveStep = () => !!checklist?.some(row => row.status === 'inProgress');
   return { message, summary, steps, tool, finish, dispose, hasActiveStep,
     boundary() { blocked = true; clearTitle(); commit(); },
+    // Delegation closes the progress paragraph, but unlike a proposal it
+    // still needs an answer after the children have reported their results.
+    delegated() { clearTitle(); commit(); needsAnswer = true; },
     continueIfNeeded() {
       if (provider !== 'deepseek' || disposed || blocked || awaitingProgress || tools.size || !needsAnswer) return false;
       if (lastMessage?.kind === 'pending' && !lastMessage.tagged && lastMessage.text.trim()) return false;

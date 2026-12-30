@@ -82,6 +82,22 @@ test('最新执行清单在宽屏自动展开，窄屏等待点开，新问题�
   assert.equal(executionView([{ ...task, steps: [] }], false).panel, undefined);
 });
 
+test('子智能体列表独立显示步骤和停止状态，历史或失联时隐藏所有运行控制', async () => {
+  const { XiaolanSubagents } = await vite.ssrLoadModule('/src/components/XiaolanSubagents.tsx');
+  const agents = [
+    { id: 'alpha', name: 'Euclid', startedAt: Date.now(), status: 'running', canStop: true,
+      task: '准备材料', activity: [], steps: [{ step: '准备清单', status: 'inProgress' }] },
+    { id: 'bravo', name: 'Tesla', startedAt: 10, endedAt: 1000, status: 'interrupted', task: '整理预算', activity: [] },
+  ];
+  const panel = props => renderToStaticMarkup(createElement(XiaolanSubagents, { agents, sessionId: 'user', drafts: new Map(), ...props }));
+  const live = panel({ request: 'now' });
+  assert.match(live, /Euclid.*准备清单.*步骤 0 \/ 1.*Tesla.*已停止/);
+  assert.match(live, /全部停止/);
+  assert.match(panel({ agents: [{ ...agents[0], retrying: true }] }), /正在重试/);
+  assert.doesNotMatch(panel({ narrow: true, history: true, request: 'now' }), /全部停止|停止子任务|直接发送/);
+  assert.doesNotMatch(panel({}), /全部停止/);
+});
+
 test('卡片上的计数只来自原生完成项，停止、失败、提前回复都不伪造完成或保留转圈', () => {
   for (const [status, state] of Object.entries({ running: '进行中', interrupted: '未完成', completed: '未完成', failed: '执行失败' })) {
     const reply = { ...task, status };

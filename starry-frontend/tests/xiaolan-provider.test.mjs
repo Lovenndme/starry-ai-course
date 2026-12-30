@@ -29,9 +29,35 @@ test('本机配置保留 GPT 默认并公开已配置的 DeepSeek 选项', () =>
     XIAOLAN_DATA_DIR: 'C:/temp/starry-provider-test',
   }, true);
   assert.equal(cfg.model, 'gpt-6.3-astra');
+  assert.equal(cfg.preferUltra, true);
   assert.equal(cfg.deepseek.model, 'deepseek-v4.1-flash-1214');
+  assert.ok(cfg.deepseek.efforts.includes('ultra'));
   assert.match(cfg.deepseek.baseUrl, /wincode\.winning\.com\.cn\/ai\/v1$/);
   assert.notEqual(cfg.deepseek.key, '');
+});
+
+test('自动选择 Ultra 只适用于没有指定默认强度的本机配置，不替换未知中转的能力', () => {
+  const env = { STARRY_API_KEY: 'test', XIAOLAN_DEEPSEEK_MODEL: 'another-model' };
+  const cfg = configuration({ ...env, XIAOLAN_CODEX_REASONING: 'max' }, true);
+  assert.equal(cfg.preferUltra, false);
+  assert.equal(cfg.deepseek.efforts.includes('ultra'), false);
+  assert.equal(configuration({ XIAOLAN_API_KEY: 'test' }).preferUltra, false);
+  assert.equal(configuration({ XIAOLAN_CODEX_REASONING: 'ultra' }, true).reasoning, 'ultra');
+});
+
+test('双模型每个会话最多两个原生子线程，计划进程关闭两代协作工具', async t => {
+  const dir = await mkdtemp(path.join(tmpdir(), 'xl-parallel-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const mode of ['chatgpt', 'api', 'deepseek']) {
+    const options = { dir, mode, syncAuth: false, reasoning: 'ultra', key: 'test' };
+    const { args } = await launchOptions(options);
+    assert.ok(args.includes('agents.max_concurrent_threads_per_session=2'));
+    assert.ok(args.includes('agents.max_depth=1'));
+    const plan = await launchOptions({ ...options, plan: true });
+    for (const setting of ['agents.enabled=false', 'features.multi_agent=false', 'features.multi_agent_v2=false']) {
+      assert.ok(plan.args.includes(setting));
+    }
+  }
 });
 
 test('本机配置优先使用 .env.local 的 DeepSeek 网关，避免旧环境令牌串线', () => {

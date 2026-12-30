@@ -1,0 +1,86 @@
+/* Share the plan rail and mobile overlay. The transcript never moves for a
+   change of selection, and long assignments scroll independently of actions. */
+.xl-top .xlp-show + .xla-show { margin-left: 2px; }
+@container xl-chat (width <= 720px) { .xl-top .xla-show span { display: none; } }
+.xla-show.is-history > svg:last-child { width: 12px; height: 12px; }
+.xla-panel > header:has(> button:first-child) { padding-left: 6px; gap: 4px; }
+.xla-panel h3, .xla-head > b, .xla-info > span, .xla-meta > span:last-child {
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.xla-panel > header { border-bottom: 1px solid var(--xl-line); }
+.xla-panel > header > span { white-space: nowrap; }
+.xla-body { min-height: 0; overflow: auto; overscroll-behavior: contain; overflow-wrap: anywhere; font-size: 13px; line-height: 1.6; }
+.xla-body :is(p, ul, ol, h4, pre) { margin: 0; }
+.xla-body > section, .xla-caption { padding: 0 16px 16px; }
+.xla-body > section > p, .xla-source > p, .xla-log p { color: var(--xl-list); white-space: pre-wrap; }
+.xla-body > section > h4 { font-size: 13px; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }
+.xla-body h4 span { color: var(--xl-quiet); font-weight: 400; font-size: 12px; }
+.xla-body > section > small, .xla-source, .xla-body .xla-caption { font-size: 12px; color: var(--xl-quiet); }
+.xla-source { margin-top: 4px; }
+.xla-source[open] > p { margin-top: 4px; }
+.xla-panel details > summary { cursor: pointer; }
+.xla-panel details > summary:hover { color: var(--xl-ink); }
+.xla-panel details > summary:focus-visible, .xla-panel textarea:focus { outline: 2px solid var(--xl-blue); outline-offset: 1px; }
+.xla-body .xl-steps { margin: 0; max-height: none; overflow: visible; padding: 0; line-height: 1.5; font-size: 13px; color: var(--xl-dim); list-style: none; }
+.xla-body .xl-steps > .xl-task { --xl-box: 14px; }
+.xla-list { padding: 0 6px; list-style: none; }
+.xla-list > li { padding: 6px 0; }
+.xla-list > li + li { border-top: 1px solid var(--xl-line); }
+.xla-list button {
+  display: flex; flex-direction: column; align-items: stretch; width: 100%; padding: 10px;
+  text-align: left; gap: 4px; border-radius: var(--xl-r2);
+}
+.xla-list button:hover { background: var(--xl-hover); }
+.xla-list button:active { background: var(--xl-active); }
+.xla-head, .xla-meta, .xla-info, .xla-state { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.xla-head > b { font-size: 14px; margin-right: auto; }
+.xla-head > svg { flex: none; color: var(--xl-off); width: 12px; height: 12px; }
+.xla-state, .xla-info, .xla-meta, .xla-log time {
+  color: var(--xl-quiet); font-size: 12px; font-variant-numeric: tabular-nums;
+}
+.xla-meta { padding: 12px 16px; }
+.xla-meta > span:last-child { margin-left: auto; }
+.xla-info { margin-top: 2px; }
+.xla-info > span:last-child:not(:first-of-type) { margin-left: auto; }
+.xla-info time, .xla-meta time { flex: none; }
+.xla-state { flex: none; gap: 4px; }
+.xla-state .xl-spinner, .xla-state > svg { width: 12px; height: 12px; }
+.xla-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.xla-state:is([data-status=starting], [data-status=running]) { color: var(--xl-ink); }
+.xla-state[data-wanted=true] { color: var(--xl-blue); }
+.xla-state[data-status=unknown] { color: var(--xl-warn); }
+.xla-state[data-status=failed], .xla-log [data-failed=true], .xl-chat .xla-panel .xla-danger { color: var(--xl-danger); }
+.xla-preview {
+  color: var(--xl-list); font-size: 13px; line-height: 1.55; overflow: hidden; display: -webkit-box;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+}
+.xla-preview[data-error=true] { color: var(--xl-dim); }
+.xla-log { list-style: none; padding: 0; }
+.xla-log > li { position: relative; padding: 4px 0 8px 16px; color: var(--xl-list); }
+.xla-log > li::before { content: ''; position: absolute; left: 0; top: 10px; width: 6px; height: 6px; border-radius: 50%; background: var(--xl-stroke); }
+.xla-log > li:not(:last-child)::after { content: ''; position: absolute; top: 19px; left: 2px; bottom: -6px; border-left: 1px solid var(--xl-line); }
+.xla-log > :is([data-kind=direct], [data-kind=relay])::before { background: var(--xl-dim); }
+.xla-log b { font-size: 12px; font-weight: 400; color: var(--xl-dim); margin-left: 8px; }
+.xla-log li span, .xla-log small { color: var(--xl-quiet); font-size: 12px; }
+.xla-log li span { margin-left: 8px; }
+.xla-log pre { border-radius: var(--xl-r1); margin: 4px 0; background: var(--xl-soft); font: 12px/1.6 var(--xl-mono); padding: 8px; white-space: pre-wrap; }
+.xla-result h4 .xl-tool { width: 24px; height: 24px; }
+.xla-result > .xl-markdown { font-size: 13px; line-height: 1.6; }
+.xla-panel > footer, .xla-confirm { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.xla-panel > footer { flex: none; padding: 8px 10px; border-top: 1px solid var(--xl-line); }
+.xla-panel textarea {
+  flex-basis: 100%; width: 100%; min-width: 0; min-height: 56px; resize: none; padding: 8px; color: var(--xl-ink);
+  font: inherit; font-size: 13px; background: var(--xl-bg); border: 1px solid var(--xl-stroke); border-radius: var(--xl-r2);
+}
+.xla-panel textarea::placeholder { color: var(--xl-off); }
+.xla-unsent { display: flex; align-items: center; gap: 4px; margin-left: auto; font-size: 12px; color: var(--xl-quiet); }
+.xla-confirm { width: 100%; justify-content: flex-end; font-size: 13px; }
+.xla-confirm > span { margin-right: auto; }
+.xl-chat .xla-panel .xla-send { margin-left: auto; padding-inline: 10px; color: var(--xl-bg); background: var(--xl-ink); }
+.xl-chat .xla-panel .xla-send:hover:not(:disabled) { background: var(--xl-list); color: var(--xl-bg); }
+.xl-chat .xla-panel .xla-stop:hover:not(:disabled) { color: var(--xl-danger); }
+@container xl-chat (width <= 480px) {
+  .xl-top .xla-show { padding-inline: 4px; gap: 2px; }
+  .xla-panel textarea { font-size: 15px; }
+  .xla-panel .xl-action, .xla-panel .xl-tool { min-height: 36px; }
+}

@@ -77,6 +77,7 @@ export function TopicDialog({ target, close, submit, error }: {
       {rename
         ? <input ref={input} value={title} readOnly={pending} aria-label="对话标题" maxLength={80} placeholder="输入对话标题" onChange={e => setTitle(e.target.value)}/>
         : <p>将一并删除「{target.item.title}」及其作品，无法撤销。</p>}
+      {!rename && target.item.hasBranches && <p>已有分支仍可使用。删除最后一个相关分支后，系统才会清理它们引用的原生历史。</p>}
       {failed && <p role="alert" className="xl-danger">{error || '操作失败，请重试。'}</p>}
       <div><button type="button" disabled={pending} onClick={close}>取消</button>
         <button type="submit" className={rename ? 'xl-primary' : 'xl-delete'} disabled={pending || (rename && !title.trim())}>

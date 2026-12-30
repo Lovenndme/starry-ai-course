@@ -131,6 +131,21 @@ async function fixture(t, options = {}, nativeClient) {
         emit('delta','已写入');
         return;
       }
+      if (m.text === 'v1' || m.text === 'v2') {
+        const sub = path.join(cwd, 'src', 'layout');
+        await mkdir(sub, { recursive: true });
+        await writeFile(path.join(cwd, 'outputs', 'index.html'), m.text);
+        await writeFile(path.join(sub, 'theme.css'), m.text);
+        await writeFile(path.join(sub, 'empty.js'), m.text === 'v1' ? 'filled' : '');
+        await writeFile(path.join(sub, '.private.json'), 'unrelated');
+        if (m.text === 'v1') await writeFile(path.join(cwd, 'notes.md'), 'old');
+        else {
+          await rm(path.join(cwd, 'notes.md'));
+          await writeFile(path.join(cwd, 'outputs', 'later.txt'), 'later');
+        }
+        emit('delta', '好了');
+        return;
+      }
       if (m.text.startsWith('<title>')) {
         await writeFile(path.join(cwd, 'outputs', 'index.html'), m.text);
         emit('delta', '做好了');
@@ -212,6 +227,111 @@ async function fixture(t, options = {}, nativeClient) {
   }
   return { client, dir, additions, first: first.promise, resume: gate.resolve, calls: () => calls, restart: async () => { await close(); await listen(); } };
 }
+
+test('按用户消息或答复分叉，恢复当时版本、附件和私有依赖，不串号、不沿用较晚的工作区', async t => {
+  const app = await fixture(t);
+  const one = app.client(), stranger = app.client();
+  const { sessionId } = await one.open({ permission: 'ask' });
+  const turn = async (text, attachments) =>
+    (await one.turn({ sessionId, requestId: id(), text, attachments })).at(-1).data;
+  const first = await turn('v1', [{ filename: 'note.txt', dataUrl: 'data:text/plain;base64,QUJD' }]);
+  const version = first.messages[1].media.find(f => f.title === 'index.html');
+  const second = await turn('v2', [{ mediaName: version.name }]);
+  const at = (session, key) => path.join(app.dir, 'work', session, key);
+  const read = (session, key) => readFile(at(session, key), 'utf8');
+  const absent = (session, key) => assert.rejects(read(session, key), { code: 'ENOENT' });
+  const cut = { sessionId, messageId: first.messages[0].id };
+  assert.equal((await stranger.request('fork', cut)).status, 404);
+  assert.equal((await one.request('fork', { sessionId, messageId: id() })).status, 404);
+  const earlier = await (await one.request('fork', { ...cut, permission: 'full', cwd: app.dir })).json();
+  const copy = await one.open(earlier);
+  assert.equal(copy.permission, 'ask');
+  assert.equal(copy.branch.sessionId, sessionId);
+  assert.equal(copy.branch.messageId, first.messages[1].id);
+  assert.equal(copy.history.find(r => r.id === sessionId).hasBranches, true);
+  assert.equal(copy.messages.length, 2);
+  assert.doesNotMatch(JSON.stringify(copy.messages), /workDelta|workSaved|later.txt|theme.css/);
+  const child = earlier.sessionId;
+  assert.notEqual(child, sessionId);
+  const upload = copy.messages[0].media[0];
+  assert.equal(await read(child, upload.relativePath), 'ABC');
+  assert.equal(await read(child, 'outputs/index.html'), 'v1');
+  assert.equal(await read(child, 'notes.md'), 'old');
+  assert.equal(await read(child, 'src/layout/theme.css'), 'v1');
+  await absent(child, 'outputs/later.txt');
+  await absent(child, 'src/layout/.private.json');
+  const ownFile = copy.messages[1].media.find(f => f.title === 'index.html');
+  assert.notEqual(ownFile.name, version.name);
+  assert.equal((await stranger.get(ownFile.url)).status, 404);
+  assert.equal((await one.get(ownFile.url.replace(child, sessionId))).status, 404);
+  assert.equal(await (await one.get(ownFile.url)).text(), 'v1');
+  const db = new DatabaseSync(path.join(app.dir, 'chats.db'), { readOnly: true });
+  const raw = JSON.parse(db.prepare('SELECT messages FROM chats WHERE id=?').get(child).messages);
+  db.close();
+  const css = raw[1].workDelta.find(([key]) => key.endsWith('theme.css'))[1];
+  assert.equal((await one.get('/api/xiaolan/media/' + child + '/' + css)).status, 404);
+  await writeFile(at(child, 'src/layout/theme.css'), 'changed in child');
+  assert.equal(await read(sessionId, 'src/layout/theme.css'), 'v2');
+  const restored = await one.request('restore', { sessionId, name: version.name });
+  assert.equal(restored.status, 200);
+  const latest = await (await one.request('fork', { sessionId, messageId: second.messages[3].id })).json();
+  assert.equal(await read(latest.sessionId, 'outputs/index.html'), 'v1');
+  assert.equal(await read(latest.sessionId, 'src/layout/empty.js'), '');
+  assert.equal(await read(latest.sessionId, 'src/layout/theme.css'), 'v2');
+  assert.equal(await read(latest.sessionId, 'outputs/later.txt'), 'later');
+  await absent(latest.sessionId, 'notes.md');
+  const all = (await one.open(latest)).messages;
+  const v1 = all[1].media.find(f => f.title === 'index.html');
+  assert.equal(all[2].media[0].name, v1.name);
+  assert.equal(all[3].media.at(-1).from, v1.name);
+  assert.equal(await read(latest.sessionId, all[2].media[0].relativePath), 'v1');
+  assert.equal((await one.request('remove', { sessionId })).status, 200);
+  await app.restart();
+  assert.deepEqual((await one.open(earlier)).messages, copy.messages);
+  assert.equal(await (await one.get(ownFile.url)).text(), 'v1');
+  assert.equal((await one.request('remove', earlier)).status, 200);
+  await absent(child, 'outputs/index.html');
+  assert.equal(await read(latest.sessionId, 'outputs/index.html'), 'v1');
+  assert.equal(app.calls(), 2);
+});
+
+test('原对话进行中只能分叉已结束的轮次，不复制队列，不打断原任务', async t => {
+  const app = await fixture(t);
+  const user = app.client();
+  const { sessionId } = await user.open();
+  const first = id(), second = id();
+  await user.turn({ sessionId, requestId: first, text: 'hello' });
+  const pending = user.turn({ sessionId, requestId: second, text: 'wait' });
+  await app.first;
+  try {
+    const queued = { sessionId, requestId: second, id: id(), text: '原对话独有的排队消息' };
+    assert.equal((await user.request('queue', queued)).status, 200);
+    assert.equal((await user.request('fork', { sessionId, messageId: second })).status, 409);
+    const answer = await user.request('fork', { sessionId, messageId: first });
+    assert.equal(answer.status, 200);
+    const copy = await user.open(await answer.json());
+    assert.equal(copy.messages.length, 2);
+    assert.deepEqual(copy.queue, []);
+    assert.equal(copy.requestId, undefined);
+    const original = await user.open({ sessionId });
+    assert.equal(original.requestId, second);
+    assert.equal(original.queue[0].id, queued.id);
+    assert.equal((await user.request('queue', { sessionId, id: queued.id })).status, 200);
+  } finally { app.resume(); }
+  assert.equal((await pending).at(-1).data.messages.at(-1).status, 'completed');
+  assert.equal(app.calls(), 2);
+});
+
+test('分叉发现版本丢失时不复制现有工作区，不留下空分支或损坏父会话', async t => {
+  const app = await fixture(t), user = app.client();
+  const { sessionId } = await user.open();
+  const { messages } = (await user.turn({ sessionId, requestId: id(), text: 'v1' })).at(-1).data;
+  const file = messages[1].media[0];
+  await rm(path.join(app.dir, 'media', sessionId, file.name));
+  assert.equal((await user.request('fork', { sessionId, messageId: messages[1].id })).status, 409);
+  for (const part of ['media', 'work']) assert.deepEqual(await readdir(path.join(app.dir, part)), [sessionId]);
+  assert.equal((await user.open({ sessionId })).history.length, 1);
+});
 
 test('项目模式缺密钥、非 GPT 模型、生产使用个人登录均拒绝启动', () => {
   assert.throws(() => configuration({}), /XIAOLAN_API_KEY/);
@@ -458,6 +578,24 @@ test('搜索标题与正文，重命名、置顶、归档、恢复按所有者�
   assert.equal(old.title,'颜色 2026');
   assert.equal(old.pinned,1);
   assert.equal(old.archived,0);
+});
+
+test('本机新对话只用模型列出的 Ultra，保留手选、重开及继承的强度', async t => {
+  const efforts = ['low', 'max', 'ultra'];
+  const app = await fixture(t, { preferUltra: true }, {
+    async ready() {}, close() {},
+    async models() { return [{ model: 'gpt-test', efforts }]; },
+  });
+  const a = app.client();
+  const { sessionId, profile } = await a.open({ new: true });
+  assert.equal(profile.effort, 'ultra');
+  const max = { ...profile, effort: 'max' };
+  assert.deepEqual((await a.open({ sessionId, profile: max })).profile, max);
+  assert.deepEqual((await a.open({ sessionId })).profile, max);
+  assert.deepEqual((await a.open({ new: true })).profile, max);
+  assert.deepEqual((await app.client().open({ new: true, profile: max })).profile, max);
+  efforts.pop();
+  assert.deepEqual((await app.client().open({ new: true })).profile, max);
 });
 
 test('拒绝未提供的模型与过期权限，独立计划事件可以完成并在重启后读取', async t => {
@@ -893,6 +1031,85 @@ test('手动压缩复用原生绑定，刷新和重试只旁听，停止和失�
   assert.equal(next.messages[1].compaction.status, 'failed');
   assert.equal(next.messages[3].status, 'completed');
   assert.equal(turns, 2);
+});
+
+test('子智能体按当前用户、对话、请求和子任务四项校验，刷新与重启只恢复公开进度', async t => {
+  const native = new CodexClient({});
+  native.ready = async () => {};
+  native.startThread = async () => 'parent-id';
+  native.savedThreads = async () => [];
+  const started = Promise.withResolvers(), steered = [];
+  native.rpc = async (method, { threadId, expectedTurnId }) => {
+    if (method === 'thread/turns/list') return { data: [] };
+    if (method === 'thread/read') return { thread: {
+      id: threadId, parentThreadId: 'parent-id', agentNickname: 'Euler', canAcceptDirectInput: true,
+    } };
+    if (method === 'turn/steer') {
+      steered.push(threadId);
+      return { turnId: expectedTurnId };
+    }
+    if (method !== 'turn/start') return {};
+    const send = (threadId, method, extra) => native.receive({ method, params: { threadId, ...extra } });
+    send(threadId, 'turn/started', { turn: { id: 'main-turn' } });
+    send(threadId, 'item/completed', { item: { type: 'collabAgentToolCall', id: 'call',
+      tool: 'spawnAgent', status: 'completed', senderThreadId: threadId,
+      receiverThreadIds: ['child-id'], prompt: '查清问题' } });
+    send('child-id', 'turn/started', { turn: { id: 'child-turn' } });
+    send('child-id', 'turn/plan/updated', { plan: [{ step: '查看详情', status: 'inProgress' }] });
+    started.resolve(() => {
+      for (const [tid, turn, text] of [['child-id', 'child-turn', '子任务完成'], [threadId, 'main-turn', '总结']]) {
+        send(tid, 'item/completed', { item: { type: 'agentMessage', id: id(), phase: 'final_answer', text } });
+        send(tid, 'turn/completed', { turn: { id: turn, status: 'completed' } });
+      }
+    });
+    return { turn: { id: 'main-turn' } };
+  };
+  const app = await fixture(t, {}, native), api = app.client();
+  const { sessionId } = await api.open();
+  const requestId = id();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: Date.now() });
+  const response = await api.request('turns', { sessionId, requestId, text: '请委派任务' });
+  const finish = await started.promise;
+  const read = async () => (await api.open({ sessionId })).messages.at(-1);
+  try {
+    const reply = await read();
+    const agent = reply.agents[0];
+    assert.equal(agent.name, 'Euler');
+    assert.equal(agent.steps[0].step, '查看详情');
+    const db = new DatabaseSync(path.join(app.dir, 'chats.db'), { readOnly: true });
+    try {
+      const saved = () => JSON.parse(db.prepare('SELECT messages FROM chats WHERE id=?').get(sessionId).messages).at(-1);
+      t.mock.timers.tick(2999);
+      assert.equal(saved().agents, undefined);
+      t.mock.timers.tick(1);
+      assert.deepEqual(saved().agents, reply.agents);
+    } finally { db.close(); }
+    assert.equal(reply.steps, undefined);
+    const op = { sessionId, requestId, agentId: agent.id, action: 'message', id: id(), text: '检查遗漏' };
+    const run = async change => (await api.request('subagents', { ...op, ...change })).status;
+    assert.equal((await app.client().request('subagents', op)).status, 404);
+    assert.equal(await run({ requestId: id() }), 409);
+    assert.equal(await run({ agentId: id() }), 409);
+    assert.equal(await run({ sessionId: id() }), 404);
+    assert.equal(await run({ agentId: 'child-id' }), 400);
+    assert.equal(await run({ action: 'arbitrary_rpc' }), 400);
+    assert.equal(await run({ text: 'x'.repeat(4001) }), 400);
+    assert.equal(await run({ text: '   ' }), 400);
+    assert.equal(await run(), 200);
+    assert.equal(await run(), 200);
+    assert.deepEqual(steered, ['child-id']);
+    assert.equal((await read()).agents[0].activity[0].text, op.text);
+  } finally { finish(); }
+  const raw = await response.text();
+  assert.doesNotMatch(raw, /parent-id|child-id|main-turn|child-turn|senderThreadId|receiverThreadIds/);
+  assert.ok(parse(raw).some(e => e.event === 'subagent' && e.data.status === 'completed'));
+  const reply = await read();
+  assert.equal(reply.text, '总结');
+  assert.equal(reply.agents[0].result, '子任务完成');
+  assert.equal(reply.agents[0].channel, undefined);
+  assert.equal((await api.request('subagents', { sessionId, requestId, action: 'stopAll' })).status, 409);
+  await app.restart();
+  assert.deepEqual((await read()).agents, reply.agents);
 });
 
 test('进度写入失败不会触发 turn/interrupt，空闲时补存最新步骤且不重发模型请求', async t => {

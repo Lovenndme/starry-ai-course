@@ -59,6 +59,54 @@ test('仅有已完成工具或明确进度时最多接续一次，第二次仍�
   }
 });
 
+test('只在子任务结束且主对话缺少汇总时接续一次，不重发任务、带入隐藏内容或重复补答', async t => {
+  for (const mode of ['missing', 'answered', 'unknown', 'question', 'again']) {
+    const f = fixture(t, (opts, n) => {
+      if (n > 1) {
+        assert.equal(n, 2);
+        assert.deepEqual(opts.outcomes.map(a => [a.status, a.result]), [['completed', '304.8'], ['interrupted', '']]);
+        assert.doesNotMatch(JSON.stringify(opts.outcomes), /hidden-data|private-prompt|child-thread/);
+        return finish(opts, mode === 'again' ? note : { ...note, text: '一项完成，另一项已停止。' });
+      }
+      const item = { type: 'collabAgentToolCall', id: 'dispatch', senderThreadId: 'thread',
+        tool: 'spawnAgent', prompt: 'private-prompt', status: 'completed', receiverThreadIds: ['child-thread', 'other'] };
+      opts.onEvent('item/started', { item });
+      finish(opts, item);
+      const team = opts.team;
+      const one = team.children.get('child-thread'), two = team.children.get('other');
+      team.event(two, 'item/completed', { item: { ...note, text: 'hidden-data', display: { mode: 'hide' } } });
+      team.finish(two, 'interrupted');
+      // The child can finish after the parent. No summary until that point.
+      setImmediate(() => team.finish(one, mode === 'unknown' ? 'unknown' : 'completed', '304.8'));
+      if (mode === 'answered') finish(opts, { ...note, text: '这是原答复。' });
+      else if (mode === 'question') finish(opts, { ...note, text: '【进度：询问偏好】\n需要继续吗？' });
+      else finish(opts, note);
+    });
+    Object.assign(f.agent.client, { threads: new Map(), subagents: new Map(), async rpc() { return {}; } });
+    await f.run();
+    const repair = mode === 'missing' || mode === 'again';
+    assert.equal(f.calls.length, repair ? 2 : 1);
+    if (repair) {
+      assert.equal(f.calls[1].opts.parentTurnId, 'turn1');
+      assert.deepEqual(f.calls[1].input, []);
+    }
+    assert.deepEqual(f.values('delta'), mode === 'answered' ? ['这是原答复。'] :
+      mode === 'missing' ? ['一项完成，另一项已停止。'] : []);
+    assert.equal(f.agent.client.subagents.size, 0);
+  }
+});
+
+test('未确认创建子线程时，不接续、不以汇总为由重复派发', async t => {
+  const f = fixture(t, opts => {
+    opts.onEvent('item/started', { item: { type: 'collabAgentToolCall', tool: 'spawnAgent', senderThreadId: 'thread' } });
+    finish(opts, note);
+  });
+  f.agent.client.subagents = new Map();
+  await f.run();
+  assert.equal(f.calls.length, 1);
+  assert.deepEqual(f.values('delta'), []);
+});
+
 const nonzero = { ...command, status: 'failed', exitCode: 1, aggregatedOutput: 'SAMPLE_MISS' };
 test('DeepSeek 命令非零退出后明确发出下一步进度，仍可在原线程接续，不代替模型重试', async t => {
   for (const progress of [note, { ...note, phase: 'commentary', text: '接下来换算毫米。' }]) {

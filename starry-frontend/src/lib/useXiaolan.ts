@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  ChatError, approve, changeQueue, findSessions, interrupt, openSession, receiveTurn, removeSession, requestId, restoreVersion, reviseSession, steerTurn,
+  ChatError, approve, changeQueue, findSessions, forkSession, interrupt, openSession, receiveTurn, removeSession, requestId, restoreVersion, reviseSession, steerTurn,
   type Change, type Chat, type ChatEvent, type HistoryItem, type ModelChoice, type PermissionMode, type Profile, type Progress, type Turn, type Upload,
 } from './xiaolan';
 import { keepWhileAway, takeBack } from './xiaolanAway';
@@ -53,7 +53,9 @@ export function useXiaolan(first?: string) {
   const stopping = !!stoppingId && stoppingId === chat?.requestId;
   const [steering, setSteering] = useState(false);
   const [lost, setLost] = useState(false);
-  const connecting = !!chat.pending && !lost;
+  const [forking, setForking] = useState<string>();
+  const forkLock = useRef(false);
+  const connecting = (!!chat.pending || !!forking) && !lost;
   const approval = chat?.approvals?.[0];
   const connection = useRef<AbortController | null>(null);
   const locked = useRef(false);
@@ -137,7 +139,7 @@ export function useXiaolan(first?: string) {
       } else if (event.type === 'canSteer') {
         setChat(c => c && ({ ...c, canSteer: event.data }));
       } else if (event.type === 'media' || event.type === 'runtime' || event.type === 'progress' || event.type === 'usage' ||
-        event.type === 'questions' || event.type === 'steps' || event.type === 'proposal') {
+        event.type === 'questions' || event.type === 'steps' || event.type === 'subagent' || event.type === 'proposal') {
         if (event.type === 'proposal') proposal = '';
         const committed = event.type === 'progress' && typeof event.data !== 'string' && event.data.kind === 'update';
         if (committed) preview = '';
@@ -145,6 +147,14 @@ export function useXiaolan(first?: string) {
           if (!c) return c;
           const messages = c.messages.slice();
           const last = messages[messages.length - 1];
+          if (event.type === 'subagent') {
+            if (last?.role !== 'assistant' || last.status !== 'running') return c;
+            const agents = last.agents?.slice() ?? [];
+            const index = agents.findIndex(a => a.id === event.data.id);
+            agents[index < 0 ? agents.length : index] = event.data;
+            messages[messages.length - 1] = { ...last, agents };
+            return { ...c, messages };
+          }
           messages[messages.length - 1] = event.type === 'media' ? { ...last, media: [...last.media, event.data] }
             : event.type === 'progress' ? { ...last, preview: committed ? undefined : last.preview,
                 progress: updateProgress(last.progress, event.data) }
@@ -201,6 +211,7 @@ export function useXiaolan(first?: string) {
     connection.current = controller;
     const { shown } = seen;
     const next = standIn(shown, id, fresh, seen);
+    setForking(undefined);
     const changed = fresh ? undefined : permission ? { permission } : profile && { profile };
     if (fresh || next.sessionId !== shown.sessionId) setVisit(n => n + 1);
     setChat(changed ? { ...next, ...changed, pending: 'saving' } : next);
@@ -330,6 +341,23 @@ export function useXiaolan(first?: string) {
       return true;
     } catch (e) { if (!signal?.aborted) setError(failure(e)); return false; }
   }
+  async function fork(messageId: string) {
+    const signal = connection.current?.signal;
+    if (!signal || signal.aborted || forkLock.current || connecting || lost || chat.archived ||
+        (locked.current && !chat.requestId)) return;
+    forkLock.current = true;
+    setForking(messageId);
+    setError('');
+    try {
+      const result = await forkSession(chat.sessionId, messageId);
+      // The user may have picked a different conversation during the copy.
+      if (!signal.aborted) return result.sessionId;
+    } catch (e) { if (!signal.aborted) setError(failure(e)); }
+    finally {
+      forkLock.current = false;
+      if (!signal.aborted) setForking(undefined);
+    }
+  }
   /** Makes an older version of a work the newest again and returns it. Until that is done nothing can be sent. */
   async function restore(name: string, id = chat.sessionId) {
     // The student may have gone elsewhere while the chat it belongs to was opened.
@@ -393,5 +421,5 @@ export function useXiaolan(first?: string) {
   }
 
   return { chat, visit, history, video, sharing, models, error, setError, busy, connecting, stopping, steering, lost, approval,
-    decideApproval, select, send, compact, stop, steer, remove, queue, unqueue, resumeQueue, organize, restore, search: findSessions };
+    decideApproval, select, send, compact, fork, forking, stop, steer, remove, queue, unqueue, resumeQueue, organize, restore, search: findSessions };
 }

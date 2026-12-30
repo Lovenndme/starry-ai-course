@@ -27,6 +27,7 @@ const marks = {
   globe: <><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5.2 5.5 5.2 12.5 0 18-5.2-5.5-5.2-12.5 0-18Z"/></>,
   arrowDown: <path d="M12 4v16m-7-7 7 7 7-7"/>,
   compact: <path d="M6 3h12M6 21h12M3 12h18M9 6l3 3 3-3M9 18l3-3 3 3"/>,
+  fork: <><path d="M6 3v13.5M6 14c0-6 12-1.5 12-8M15 7l3-3 3 3"/><circle cx="6" cy="19" r="2.5"/></>,
   queue: <path d="M4 6h13M4 12h9M4 18h6M18 11v9m-4.5-4.5L18 20l4.5-4.5"/>,
   steer: <path d="M5 19v-3a7 7 0 0 1 7-7h7m-5-5 5 5-5 5"/>,
   code: <path d="m7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16"/>,
@@ -52,6 +53,7 @@ const marks = {
   quote: <path d="M4 5v14M9 7h11M9 12h11M9 17h7"/>,
   bell: <><path d="M4 17s2-1.8 2-7a6 6 0 0 1 12 0c0 5.2 2 7 2 7Z"/><path d="M10 20.5a2.3 2.3 0 0 0 4 0"/></>,
   halt: <><circle cx="12" cy="12" r="9"/><rect x="9" y="9" width="6" height="6" rx="1" fill="currentColor" stroke="none"/></>,
+  agents: <><rect x="8.5" y="2.5" width="7" height="6" rx="2"/><path d="M12 8.5V12m-6.5 3v-1.5A1.5 1.5 0 0 1 7 12h10a1.5 1.5 0 0 1 1.5 1.5V15"/><rect x="2" y="15" width="7" height="6" rx="2"/><rect x="15" y="15" width="7" height="6" rx="2"/></>,
 };
 
 // Size and line weight come from xiaolan.css, so an icon looks the same wherever it is used.

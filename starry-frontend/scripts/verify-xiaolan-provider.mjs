@@ -40,6 +40,7 @@ const probeCommand = `node -e "const fs=require('fs'); console.log(fs.readFileSy
 // One probe per model response. Each new request must include the previous
 // tool result even when both the command and the failure are identical.
 const probes = [];
+let delegationProbe;
 const guide = (await readFile(new URL('./xiaolan/AGENTS.md', import.meta.url), 'utf8')).trim();
 const server = createServer(async (req, res) => {
   if (req.url !== '/v1/responses' || req.method !== 'POST' || req.headers.authorization !== 'Bearer ' + key) {
@@ -55,7 +56,9 @@ const server = createServer(async (req, res) => {
     id: 'resp_' + index, object: 'response', model: body.model, created_at: Math.floor(Date.now() / 1000),
     status: 'in_progress', output: [],
   };
-  const probe = probes.shift();
+  const probe = delegationProbe
+    ? await delegationProbe(body, Boolean(req.headers['x-openai-subagent']))
+    : probes.shift();
   const text = probe?.message ?? '本机测试' + index;
   const part = { type: 'output_text', text, annotations: [] };
   const direct = !!probe?.args;
@@ -64,6 +67,7 @@ const server = createServer(async (req, res) => {
   // native command and render a PNG inside the same tool call.
   const item = direct ? {
     id: 'fc_' + index, call_id: 'fn_' + index, type: 'function_call', name: probe.name,
+    ...(probe.namespace && { namespace: probe.namespace }),
     arguments: JSON.stringify(probe.args), status: 'completed',
   } : probe?.input ? {
     id: 'ctc_' + probe.name, call_id: 'call_' + probe.name, type: 'custom_tool_call', name: 'exec', namespace: 'functions',
@@ -227,12 +231,59 @@ try {
   assert.equal(files[0].bytes.toString('ascii', 1, 4), 'PNG');
   await verifyGateway();
   await verifyDeepseek();
-  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · DeepSeek 1M 窗口与原生自动压缩、GPT 与 DeepSeek 原生 update_plan、执行步骤保存失败仍能完成、计划可读、写入被拒、实施后写入成功、同一命令连续五次同错后仍能修复并交付、DeepSeek 报错后明确进度的接续、流式短标题、进程重启、原生历史、工具上下文、网页隔离和归档删除。');
+  for (const provider of ['openai', 'deepseek']) await verifyDelegation(provider);
+  console.log('通过 · 真实 Codex CLI + 模拟 Responses 上游 · DeepSeek 1M 窗口与原生自动压缩、GPT 与 DeepSeek 原生 update_plan、执行步骤保存失败仍能完成、计划可读、写入被拒、实施后写入成功、同一命令连续五次同错后仍能修复并交付、DeepSeek 报错后明确进度的接续、流式短标题、进程重启、原生历史、按轮分叉与独立工作区、工具上下文、网页隔离和归档删除。');
 } finally {
   agent.close();
   server.closeAllConnections();
   server.close();
   await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 220 });
+}
+
+// Deliberately overbook a real CLI, holding both children open until all
+// four calls have returned. This checks enforcement, not model initiative.
+async function verifyDelegation(provider) {
+  const deepseek = provider === 'deepseek';
+  const config = deepseek ? { ...cfg, mode: 'deepseek', model: deepseekModel } : cfg;
+  const agent = new HomeAgent(config, new LoopbackClient(config));
+  const gate = Promise.withResolvers(), rows = new Map(), replies = [];
+  const signal = AbortSignal.timeout(35000);
+  signal.addEventListener('abort', gate.resolve, { once: true });
+  let sent = 0, children = 0, first;
+  delegationProbe = async (req, child) => {
+    if (child) {
+      children++;
+      await gate.promise;
+      return { message: 'child done' };
+    }
+    first ??= req;
+    const reply = req.input.findLast(i => i.type === 'function_call_output');
+    if (reply) replies.push(JSON.stringify(reply.output));
+    if (sent < 4) {
+      return { namespace: 'collaboration', name: 'spawn_agent',
+        args: { task_name: 'work_' + ++sent, message: 'Reply with a number.' } };
+    }
+    gate.resolve();
+    return { message: 'finished' };
+  };
+  try {
+    await agent.run({
+      id: id(), cwd: workspace, signal, profile: { provider, model: config.model, effort: 'ultra' },
+      messages: [{ id: id(), role: 'user', text: '原生并发上限验证', media: [] }],
+      emit(type, row) { if (type === 'subagent') rows.set(row.id, row.status); },
+    });
+    assert.ok(visibleTools(first).some(t => t.name === 'spawn_agent'));
+    if (deepseek) assert.equal(first.reasoning.effort, 'max');
+    assert.equal(replies.filter(s => /agent thread limit reached/i.test(s)).length, 2);
+    assert.equal(children, 2);
+    assert.deepEqual([...rows.values()], ['completed', 'completed']);
+    console.log(provider, 'Ultra · 4 次调度请求，2 个子任务完成，原生限制拦下 2 次。');
+  } finally {
+    gate.resolve();
+    signal.removeEventListener('abort', gate.resolve);
+    delegationProbe = undefined;
+    agent.close();
+  }
 }
 
 async function verifyDeepseek() {
@@ -387,6 +438,38 @@ async function verifyGateway() {
     assert.equal(backend.live.get(sessionId).threadId, threadId);
     assert.equal(after.messages.length, 4);
     assert.equal(JSON.stringify(requests.at(-1).input).split(userText).length, 2);
+    // Even an explicitly shared project forks into an independent directory.
+    // Use an earlier turn, with forged protocol fields that must be ignored.
+    const count = requests.length;
+    const futureName = 'Rename after the cutoff';
+    await post('organize', { sessionId, change: { title: futureName } });
+    const branch = await post('fork', { sessionId, messageId: first.messages[1].id,
+      threadId: native.openai.id, lastTurnId: 'never-use-this', cwd: workspace });
+    assert.notEqual(branch.sessionId, sessionId);
+    assert.equal(requests.length, count);
+    const forked = await post('sessions', branch);
+    assert.equal(forked.title, branch.title);
+    assert.ok(forked.title.startsWith('分支 · '));
+    assert.equal(forked.history.find(row => row.id === sessionId).title, futureName);
+    assert.deepEqual(forked.messages, first.messages);
+    assert.equal(forked.branch.sessionId, sessionId);
+    assert.equal(forked.canCompact, true);
+    const child = await post('turns', { sessionId: branch.sessionId, requestId: id(), text: 'branch-only' });
+    const forkId = backend.live.get(branch.sessionId).threadId;
+    assert.notEqual(forkId, threadId);
+    const fork = await backend.client.rpc('thread/read', { threadId: forkId, includeTurns: false });
+    assert.equal(fork.thread.forkedFromId, threadId);
+    assert.equal(fork.thread.name, branch.title);
+    assert.equal(path.relative(path.join(dir, 'work', branch.sessionId), fork.thread.cwd), '');
+    const sent = JSON.stringify(requests.at(-1).input);
+    assert.equal(sent.split(userText).length, 2);
+    assert.ok(!sent.includes('continue after restart') && sent.includes('branch-only'));
+    await stop();
+    await listen();
+    assert.deepEqual((await post('sessions', branch)).messages, child.messages);
+    assert.deepEqual((await post('sessions', { sessionId })).messages, after.messages);
+    await post('remove', branch);
+    assert.equal((await backend.client.savedThreads([threadId], false)).length, 1);
     const change = change => post('organize', { sessionId, change });
     await change({ title: 'Native smoke' });
     await change({ archived: true });
@@ -423,6 +506,15 @@ async function verifyGateway() {
       if (plan) {
         assert.match(output, /WRITE_(?:EACCES|EPERM|EROFS)/);
         await assert.rejects(readFile(target), { code: 'ENOENT' });
+        const planned = await post('fork', { sessionId, messageId: result.messages.at(-1).id });
+        const preview = await post('sessions', planned);
+        assert.equal(preview.permission, 'ask');
+        assert.equal(preview.messages.at(-1).runtime.sandbox, 'readOnly');
+        await assert.rejects(readFile(path.join(dir, 'work', planned.sessionId, 'probe.txt')), { code: 'ENOENT' });
+        const applied = await post('turns', { sessionId: planned.sessionId, requestId: id(), text: 'apply in branch' });
+        assert.equal(applied.messages.at(-1).runtime.sandbox, 'workspaceWrite');
+        assert.equal(backend.live.get(sessionId).threadId, threadId);
+        await post('remove', planned);
       } else {
         assert.match(output, /WRITE_OK/);
         assert.equal(await readFile(target, 'utf8'), 'OK');

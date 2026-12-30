@@ -18,6 +18,13 @@ export function workspaceFor(config, sessionId) {
   return config.sharedWorkspace ? root : path.join(root, sessionId);
 }
 
+// A user-specified project directory belongs to the original chats only.
+// Forks always use a private directory we can also safely remove.
+export function forBranch(config, branch) {
+  return branch && config.sharedWorkspace
+    ? { ...config, sharedWorkspace: false, workspace: path.join(config.dir, 'work') } : config;
+}
+
 // Only remove a gateway-owned, direct child of the default work folder.
 // An explicit project folder can contain unrelated files. Never remove it.
 async function ownedDirectory(config, sessionId) {
@@ -66,7 +73,7 @@ export async function finishEmptyDirectory(config, sessionId, identity) {
   });
 }
 
-async function ensureFolder(root, ...segments) {
+export async function ensureFolder(root, ...segments) {
   await mkdir(root, { recursive: true, mode: 0o700 });
   const base = await realpath(root);
   if ((await lstat(root)).isSymbolicLink() || path.relative(path.resolve(root), base)) throw Error('workspace');
@@ -175,21 +182,43 @@ export async function undoUpload(cwd, relativePath) {
   await rmdir(path.dirname(target));
 }
 
-async function inventory(cwd, shared) {
+export const validFolder = name => typeof name === 'string' && name.length > 0 && name.length <= 160 &&
+  !/^[. ]|[. ]$|[<>:"/\\|?*\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/u.test(name) &&
+  !/^(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$)/i.test(name);
+
+async function inventory(cwd, shared, checkpoint) {
   const files = new Map();
-  for (const sub of (shared ? ['outputs'] : ['outputs', ''])) {
+  const folders = shared ? ['outputs'] : ['outputs', ''];
+  // Only inspect project sources in a private workspace. Live polling still
+  // visits just outputs/. Ignore caches, package trees and original uploads.
+  let extra = 0;
+  async function scan(sub) {
     const dir = path.join(cwd, sub);
     const stat = await lstat(dir).catch(() => null);
-    if (!stat?.isDirectory() || stat.isSymbolicLink() || path.relative(dir, await realpath(dir))) continue;
+    if (!stat?.isDirectory() || stat.isSymbolicLink() || path.relative(dir, await realpath(dir))) return;
     let count = 0;
     for await (const entry of await opendir(dir)) {
-      if (++count > 256) break;
-      if (!entry.isFile() || !validName(entry.name) || /^(?:handoff|agents|claude)\.md$/i.test(entry.name)) continue;
+      if (++count > 256 || (sub && sub !== 'outputs' && ++extra > 512)) {
+        checkpoint?.limited();
+        break;
+      }
+      if (checkpoint && entry.isDirectory() && validFolder(entry.name) &&
+          !/^(?:node_modules|__pycache__|venv)$/i.test(entry.name) && (sub || !/^(?:inputs|outputs)$/i.test(entry.name))) {
+        if (folders.length < 64) folders.push(path.join(sub, entry.name));
+        else checkpoint.limited();
+      }
+      if (!entry.isFile() || entry.name.startsWith('.') || /^(?:handoff|agents|claude)\.md$/i.test(entry.name)) continue;
+      if (!validName(entry.name)) { checkpoint?.limited(); continue; }
       const key = path.join(sub, entry.name);
       const info = await lstat(path.join(cwd, key)).catch(() => null);
-      if (info?.isFile() && info.nlink === 1 && info.size > 0)
+      if (info?.isFile() && info.nlink === 1 && (checkpoint || info.size > 0))
         files.set(key, { dev: info.dev, ino: info.ino, size: info.size, mtimeMs: info.mtimeMs, ctimeMs: info.ctimeMs });
+      else checkpoint?.limited();
     }
+  }
+  for (const sub of folders) {
+    if (!sub || sub === 'outputs') await scan(sub);
+    else await scan(sub).catch(() => checkpoint.limited());
   }
   return files;
 }
@@ -253,7 +282,7 @@ export async function stageFile(cwd, relativePath, bytes, shared = false) {
   return { current, place, clear };
 }
 
-export async function trackWorkspace(root, shared = false, plan = false) {
+export async function trackWorkspace(root, shared = false, plan = false, checkpoint) {
   // A new chat needs a valid cwd even when it starts read-only. Do not
   // create outputs/ or publish unrelated edits made while drafting a plan.
   if (plan) {
@@ -262,20 +291,34 @@ export async function trackWorkspace(root, shared = false, plan = false) {
   }
   await ensureFolder(root, 'outputs');
   const cwd = await realpath(root);
-  const before = await inventory(cwd, shared);
+  const privateFiles = shared ? undefined : checkpoint;
+  const before = await inventory(cwd, shared, privateFiles);
   const same = (key, info) => JSON.stringify(before.get(key)) === JSON.stringify(info);
   async function collect(save, signal, linked) {
-    const after = await inventory(cwd, shared);
+    const after = await inventory(cwd, shared, privateFiles);
     let count = 0, total = 0, omitted = 0;
+    const extras = [];
     for (const [key, info] of after) {
       const relativePath = key.split(path.sep).join('/');
       const unchanged = same(key, info);
       const original = unchanged && linked?.get(relativePath);
       if (unchanged && !original) continue;
       signal.throwIfAborted();
-      if (count >= 12 || total + info.size > maxTransfer) { omitted++; continue; }
+      if (privateFiles && (!info.size || !['.', 'outputs'].includes(path.dirname(key)))) {
+        extras.push([key, info]);
+        continue;
+      }
+      if (count >= 12 || total + info.size > maxTransfer) {
+        if (privateFiles) extras.push([key, info]);
+        omitted++;
+        continue;
+      }
       const bytes = await readListed(path.join(cwd, key), info).catch(() => null);
-      if (!bytes) { omitted++; continue; }
+      if (!bytes) {
+        if (privateFiles) { privateFiles.limited(); await privateFiles.save(relativePath, null); }
+        omitted++;
+        continue;
+      }
       if (original) {
         const draft = await original().catch(() => null);
         if (!draft || !bytes.equals(draft.bytes)) { omitted++; continue; }
@@ -283,6 +326,20 @@ export async function trackWorkspace(root, shared = false, plan = false) {
       await save(bytes, 'file', path.basename(key), { relativePath });
       count++;
       total += bytes.length;
+    }
+    if (privateFiles) {
+      // Reuse the immutable media records above for ordinary deliveries.
+      // Store deletions, empty files and changes outside the public delivery.
+      for (const key of before.keys()) if (!after.has(key)) await privateFiles.save(key.split(path.sep).join('/'), null);
+      let size = 0;
+      for (const [key, info] of extras) {
+        signal.throwIfAborted();
+        const bytes = size + info.size <= maxTransfer && await readListed(path.join(cwd, key), info).catch(() => null);
+        // An older version would be misleading if we missed a change.
+        if (!bytes) privateFiles.limited();
+        await privateFiles.save(key.split(path.sep).join('/'), bytes || null);
+        if (bytes) size += bytes.length;
+      }
     }
     return omitted;
   }

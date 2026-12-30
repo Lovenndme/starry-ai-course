@@ -37,6 +37,12 @@ function describe({ kind, params: p }) {
 export function waitForDecision(active, request, broadcast) {
   if (active.controller.signal.aborted || active.approvals.size >= 12) return 'decline';
   const prompt = describe(request);
+  if (prompt && request.agentName) {
+    // Native questions show their legend instead of the general detail.
+    if (request.kind === 'item/tool/requestUserInput') {
+      for (const q of prompt.questions || []) q.label = request.agentName + ' · ' + q.label;
+    } else prompt.detail = request.agentName + ' · ' + prompt.detail;
+  }
   if (!prompt || JSON.stringify(prompt).length > 24000) {
     broadcast('status', '此操作需要其他授权方式，已拒绝');
     return 'decline';

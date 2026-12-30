@@ -8,7 +8,8 @@ import { renderArt, sceneTool } from './scene.mjs';
 import { gifInfo, loopToVideo } from './loop.mjs';
 import { splitDeepSeekProgress, usageSummary } from './activity.mjs';
 import { turnProgress } from './turn-progress.mjs';
-import { outputTool, outputWriter, workspaceFor } from './workspace.mjs';
+import { Subagents } from './subagents.mjs';
+import { forBranch, outputTool, outputWriter, workspaceFor } from './workspace.mjs';
 import { memoryTool } from './memories.mjs';
 
 const imageTool = {
@@ -380,10 +381,33 @@ export class HomeAgent {
   }
 
   async organize(chat, key, value) {
-    if (key !== 'title') await this.release(chat.id);
+    if (key !== 'title' && chat.id) await this.release(chat.id);
     for (const [provider, ref] of Object.entries(chat.native)) {
       await takeOver(() => this.historyClient(provider, chat.permission).organize(ref.id, key, value));
     }
+  }
+
+  // A fork never starts a model turn. Check the actual projected tip: older
+  // servers must not silently copy the entire thread if they ignore lastTurnId.
+  async forkThread({ threadId, lastTurnId, cwd, profile, permission, plan, created }) {
+    if (profile.provider === 'deepseek' && !this.options.deepseek) throw Error('missing_project_key');
+    const client = this.clientFor(permission, profile.provider, plan);
+    const run = async () => {
+      let child;
+      try {
+        await client.startThread({
+          cwd, profile, permission, plan,
+          fork: { threadId, lastTurnId, created(id, name) { child = id; created(id, name); } },
+        });
+        if (!child) throw Error('thread_unavailable');
+        const { value: tip } = await client.savedTurns(child, 1).next();
+        if (tip?.id !== lastTurnId || tip.status === 'inProgress') throw Error('thread_unavailable');
+        return child;
+      } finally {
+        if (child) await client.release(child);
+      }
+    };
+    return this.login ? this.login.use(client, run) : run();
   }
 
   release(id) {
@@ -415,6 +439,13 @@ export class HomeAgent {
     if (!context || context.epoch !== context.client.epoch) throw Error('too_late');
     context.steered = true;
     await context.client.steer(context.threadId, messageId, text);
+  }
+
+  async manageSubagent(id, requestId, request) {
+    const context = this.live.get(id);
+    if (!context?.running || context.plan || context.epoch !== context.client.epoch ||
+        context.team?.requestId !== requestId) throw Error('too_late');
+    return context.team.manage(request);
   }
 
   async nativeImage(prompt, reference, signal, animation, permission, client = this.clientFor(permission), cwd, onApproval, profile,
@@ -453,13 +484,14 @@ export class HomeAgent {
   }
 
   async runOnClient(client, { id, messages, emit, signal, load, save, permission = 'full', onApproval, cwd, profile, plan = false, compact = false,
-    native = {}, onNativeTurn, memory }) {
+    native = {}, onNativeTurn, memory, branch }) {
     const cfg = this.options;
     const imageQuota = this.imageQuota;
     profile ??= { model: cfg.model, effort: cfg.reasoning || 'max', provider: 'openai' };
     const provider = profile.provider || 'openai';
-    const allowOutput = provider === 'deepseek' && permission === 'full' && !cfg.sharedWorkspace &&
-      !!cwd && /^[a-f0-9]{40}$/.test(id) && cwd === workspaceFor(cfg, id);
+    const workspace = forBranch(cfg, branch);
+    const allowOutput = provider === 'deepseek' && permission === 'full' && !workspace.sharedWorkspace &&
+      !!cwd && /^[a-f0-9]{40}$/.test(id) && cwd === workspaceFor(workspace, id);
     const binding = native[provider];
     // Maintenance never starts an empty thread or imports messages from
     // another provider. Only the server's current native binding is eligible.
@@ -649,23 +681,27 @@ export class HomeAgent {
       task: provider === 'deepseek' && !plan ? last.text : undefined });
     let directImage;
     const collaboration = plan ? 'plan' : restoring && binding ? 'default' : undefined;
+    const team = context.team = !plan && client.subagents ? new Subagents({
+      client, root: context.threadId, signal, emit, config: cfg, cwd, model: profile.model, requestId: last.id, onApproval,
+      members: context.members ??= new Map(),
+    }) : undefined;
     context.running = true;
     context.steered = false;
     try {
-      let originalTurnId, latestTurnId, blocked = plan;
+      let originalTurnId, latestTurnId, blocked = plan, sawDelegation = false;
       signal.throwIfAborted();
       memory?.prepare();
       const preferences = await memory?.read();
       signal.throwIfAborted();
-      const invoke = parentTurnId => client.run(context.threadId, parentTurnId ? [] : input, {
-        signal, tool, permission, cwd, ...profile, collaboration,
+      const invoke = (parentTurnId, outcomes) => client.run(context.threadId, parentTurnId ? [] : input, {
+        signal, tool, team, permission, cwd, ...profile, collaboration, branch: !!branch,
         memoryHint: memory?.hint, preferences,
         fileInstructions: provider === 'deepseek' && !plan ? deepseekFiles(!!writer, !!messages.at(-2)?.proposal) : undefined,
         onApproval(request) {
           blocked = true;
           return onApproval?.(request);
         },
-        ...(parentTurnId ? { parentTurnId, rootTurnId: originalTurnId } : { clientUserMessageId: last.id }),
+        ...(parentTurnId ? { parentTurnId, rootTurnId: originalTurnId, outcomes } : { clientUserMessageId: last.id }),
         onStart: turnId => {
           // Bind before emitting any data. Only the app server supplies these IDs.
           const ref = native[provider] ??= { id: context.threadId, turns: {} };
@@ -693,6 +729,15 @@ export class HomeAgent {
             return;
           }
           if (method === 'turn/plan/updated') return !plan && timeline.steps(params.plan);
+          if (item?.type === 'subAgentActivity' || item?.type === 'collabAgentToolCall') {
+            if (!team) return;
+            if (method === 'item/started' || !sawDelegation) timeline.delegated();
+            sawDelegation = true;
+            team.notice(context.threadId, method, item);
+            // Keep failures with no assigned child visible on the main timeline.
+            if (method === 'item/completed' && item.status === 'failed') timeline.tool(method, params);
+            return;
+          }
           if (method === 'item/plan/delta') {
             timeline.boundary();
             return emit('proposalDelta', delta);
@@ -727,13 +772,25 @@ export class HomeAgent {
       // Only a normally completed DeepSeek turn with positive evidence of
       // missing delivery qualifies. Keep one writer and log.
       signal.throwIfAborted();
-      for (let count = 0; count < 2; count++) {
-        if (provider !== 'deepseek' || !latestTurnId || blocked || context.steered || lastFailure ||
-            written || making || directImage || blockFurther || !timeline.continueIfNeeded()) break;
+      let requestedDigest = false;
+      for (let count = 0; ; count++) {
+        const delegated = !!team?.children.size;
+        if (delegated) {
+          emit('canSteer', false);
+          await team.settle();
+          signal.throwIfAborted();
+        }
+        if (provider !== 'deepseek' || count >= 2 || requestedDigest || (sawDelegation && !delegated) ||
+            !latestTurnId || blocked ||
+            context.steered || lastFailure || written || making || directImage || blockFurther ||
+            !timeline.continueIfNeeded()) break;
+        const outcomes = delegated ? team.outcomes() : undefined;
+        if (delegated && !outcomes) break;
+        requestedDigest = !!outcomes;
         emit('canSteer', false);
         const parent = latestTurnId;
         latestTurnId = undefined;
-        await invoke(parent);
+        await invoke(parent, outcomes);
         signal.throwIfAborted();
       }
       if (writer && writer.incomplete()) throw Error('output_incomplete');
@@ -747,9 +804,12 @@ export class HomeAgent {
       }
       if (!written && lastFailure) throw lastFailure;
     } catch (e) {
+      await team?.cancelAndWait();
       this.release(id);
       throw e;
     } finally {
+      team?.dispose();
+      delete context.team;
       timeline.dispose();
       if (writer) await writer.close();
       context.running = false;

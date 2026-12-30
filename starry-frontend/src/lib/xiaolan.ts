@@ -25,6 +25,19 @@ export type Progress = string | { kind: 'update'; id?: string; text: string; upd
     updatedAt?: number; reason?: string; empty?: boolean; part?: number; bytes?: number;
     running?: boolean; command?: string; output?: string; exitCode?: number; truncated?: boolean; image?: Media; count?: number };
 export type PlanStep = { step: string; status: 'pending' | 'inProgress' | 'completed' };
+export type AgentEvent = { at: number } & (
+  { kind: 'tool'; id: string; label: string; detail?: string; running?: boolean; failed?: boolean; stopped?: boolean;
+    command?: string; reason?: string; exitCode?: number } |
+  { kind: 'direct' | 'relay' | 'update'; text: string }
+);
+export type Subagent = {
+  id: string; parentId?: string; name: string; role?: string; model: string; task: string; taskName?: string;
+  status: 'starting' | 'running' | 'waiting' | 'stopping' | 'interrupted' | 'failed' | 'completed' | 'unknown';
+  startedAt: number; endedAt?: number; steps?: PlanStep[]; activity: AgentEvent[]; truncated?: boolean;
+  caption?: string; result?: string; reason?: string; retrying?: boolean; canStop?: boolean; channel?: 'relay' | 'direct';
+};
+export type AgentAction = { action: 'stopAll' } | { action: 'stop'; agentId: string } |
+  { action: 'message'; agentId: string; id: string; text: string };
 export type Usage = { used: number; window: number };
 export type Followup = { title: string; options: string[] };
 
@@ -40,6 +53,7 @@ export interface Message {
   preview?: string;
   progress?: Progress[];
   steps?: PlanStep[];
+  agents?: Subagent[];
   proposal?: string;
   draftFrom?: string;
   usage?: Usage;
@@ -55,6 +69,7 @@ export interface Message {
 
 export interface Chat {
   sessionId: string;
+  branch?: { sessionId: string; messageId: string; limited?: boolean };
   title: string;
   messages: Message[];
   requestId?: string;
@@ -90,6 +105,7 @@ export type PermissionMode = 'ask' | 'approve' | 'full';
 
 export interface HistoryItem {
   id: string;
+  hasBranches?: boolean;
   title: string;
   updated: number;
   running: number;
@@ -135,6 +151,7 @@ export type ChatEvent =
   | { type: 'usage'; data: Usage }
   | { type: 'questions'; data: Followup[] }
   | { type: 'steps'; data: PlanStep[] }
+  | { type: 'subagent'; data: Subagent }
   | { type: 'queue'; data: Queued[] }
   | { type: 'metadata'; data: HistoryItem }
   | { type: 'runtime'; data: NonNullable<Message['runtime']> }
@@ -167,9 +184,17 @@ async function post(route: string, data: unknown, signal?: AbortSignal) {
   }
   if (!result.ok) {
     const payload = await result.json().catch(() => ({}));
+    if (route === 'fork' && result.status === 404 && payload?.error === '接口不存在。') {
+      throw new ChatError(local ? '当前小蓝服务还不支持分叉，请重启本机小蓝网关后再试。' : '请将小蓝服务更新到支持对话分叉的版本。', 404);
+    }
     throw new ChatError(payload?.error || '小蓝暂时无法回复，请稍后再试。', result.status);
   }
   return result;
+}
+
+export async function manageSubagent(sessionId: string, requestId: string, action: AgentAction):
+Promise<{ channel?: Subagent['channel']; stopped?: number; requested?: number }> {
+  return (await post('subagents', { sessionId, requestId, ...action })).json();
 }
 
 export async function openSession(sessionId?: string, fresh = false, permission?: PermissionMode, profile?: Profile,
@@ -198,6 +223,8 @@ export const saveExtensions = async (sessionId: string, moved: ReadonlyMap<strin
   (await post('sharing', { sessionId, moved: Object.fromEntries(moved) }, AbortSignal.timeout(60000))).json();
 
 export const removeSession = async (sessionId: string) => { await post('remove', { sessionId }); };
+export const forkSession = async (sessionId: string, messageId: string): Promise<{ sessionId: string; title: string }> =>
+  (await post('fork', { sessionId, messageId }, AbortSignal.timeout(90000))).json();
 export const reviseSession = async (sessionId: string, change: Change): Promise<HistoryItem> =>
   (await post('organize', { sessionId, change })).json();
 export const findSessions = async (query: string, signal: AbortSignal): Promise<HistoryItem[]> =>

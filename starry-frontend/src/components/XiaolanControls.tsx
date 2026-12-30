@@ -114,7 +114,7 @@ export function ProfileMenu({ value, models, disabled, active, toggle, onSelect 
       <div className="xl-menu-head">思考强度</div>
       {available.map(effort => <button key={effort} type="button" role="menuitemradio" aria-checked={effort === value.effort}
         className={effort === value.effort ? 'is-current' : ''} onClick={() => select({ ...value, effort }, effortTrigger)}>
-        <span>{effortNames[effort] || effort}</span>{effort === value.effort && <Icon name="tick"/>}
+        <span>{effort === 'ultra' ? 'Ultra · 自动分工' : effortNames[effort] || effort}</span>{effort === value.effort && <Icon name="tick"/>}
       </button>)}
     </XiaolanMenu>}
   </div>;
@@ -276,7 +276,8 @@ export function ExecutionDetails({ message, status, liveTitle, onPreview, onShow
   const speaking = !!(message.text || message.proposal || (message.preview && !liveTitle));
   const specificStatus = live && status && /审查操作|等待工具执行|等待你回答|等待你确认|额度不足|导出/.test(status);
   const waiting = live && !speaking && !toolRunning && (!status || /^(?:等待.*回复|正在处理|正在思考)$/.test(status));
-  const heading = waiting && (liveTitle || (status === '正在思考' ? status : ''));
+  const activeAgents = message.agents?.filter(agent => !agent.endedAt).length;
+  const heading = waiting && (liveTitle || (activeAgents ? activeAgents + ' 个子任务进行中' : status === '正在思考' ? status : ''));
   const since = waiting ? progress.reduce((time, row) =>
     Math.max(time, typeof row === 'string' ? 0 : row.updatedAt || 0), message.startedAt || 0) : message.startedAt;
   const details = waiting && !!message.startedAt && (heading || since !== message.startedAt)
